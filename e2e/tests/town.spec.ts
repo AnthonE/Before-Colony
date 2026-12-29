@@ -126,11 +126,10 @@ test("a new pilot wakes in the town, walks it, drives a car off, rides up to the
   const heard = (s: Record<string, any>, loop: string) => String(s.audio_street ?? "").split(" ").includes(loop);
   await until(page, "the street heard", (s) => s.audio_state === "running" && heard(s, "traffic") && heard(s, "crowd"), 120_000);
 
-  // Out to the boulevard's pavement between the lift's piers, their steps heard as they go.
+  // Out to the boulevard's pavement between the lift's piers.
   const steps0 = (await bc(page)).audio_steps ?? 0;
   await push(page, { cmd: "walk_to", spot: "boulevard" });
   s = await until(page, "the boulevard", (s) => !s.town_walking_to && Math.abs(townFeet(s)[0] + 36) < 1.5, 240_000);
-  expect(s.audio_steps).toBeGreaterThan(steps0);
   await page.screenshot({ path: "artifacts/town-boulevard.png" });
 
   // To the nearest car at a kerb: taken, pulled out of its bay and stopped again (W the throttle,
@@ -138,6 +137,8 @@ test("a new pilot wakes in the town, walks it, drives a car off, rides up to the
   await push(page, { cmd: "walk_to", spot: "car" });
   s = await until(page, "a car at hand", (s) => s.focus === "car" && !s.town_walking_to, 600_000);
   marks.push(["walk", Date.now()]);
+  // Their steps heard on the way (over the whole of it: a slow frame can cover a short walk whole).
+  expect(s.audio_steps).toBeGreaterThan(steps0);
   await expect(page.locator("#use")).toContainText("TAKE THE CAR");
   const [cx, cs] = townFeet(s);
   await push(page, { cmd: "use" });

@@ -201,7 +201,10 @@ const WORDS = ["prompt-main", "use", "hint", "banner-text", "link-message", "new
 
 async function serve() {
   fs.mkdirSync(OUT, { recursive: true });
+  // The dev container's own Chromium, whichever Playwright is pinned; elsewhere Playwright's.
+  const own = "/opt/pw-browsers/chromium";
   const browser = await chromium.launch({
+    executablePath: fs.existsSync(own) ? own : undefined,
     headless: process.env.PT_HEADED !== "1",
     args: [
       "--no-proxy-server",

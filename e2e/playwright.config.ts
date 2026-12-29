@@ -1,8 +1,11 @@
+import { existsSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
 
 // The server is started by scripts/e2e.sh (it needs a different mode per suite).
-// In the dev container Chromium comes from /opt/pw-browsers (PLAYWRIGHT_BROWSERS_PATH); never
+// The dev container has a Chromium of its own, used whichever Playwright is pinned here; never
 // `playwright install` there. The nightly CI job (.github/workflows/e2e.yml) installs its own.
+const own = "/opt/pw-browsers/chromium";
+const executablePath = existsSync(own) ? own : undefined;
 const common = ["--no-proxy-server", "--autoplay-policy=no-user-gesture-required"];
 
 export default defineConfig({
@@ -24,6 +27,7 @@ export default defineConfig({
       use: {
         browserName: "chromium",
         launchOptions: {
+          executablePath,
           args: [...common, "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
         },
       },
@@ -35,6 +39,7 @@ export default defineConfig({
         browserName: "chromium",
         headless: false,
         launchOptions: {
+          executablePath,
           args: [
             ...common,
             "--enable-unsafe-webgpu",
