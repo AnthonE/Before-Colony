@@ -787,19 +787,20 @@ held at the edge of the view while it's off it.
 
 | Objective | Done when | Waypoint |
 |---|---|---|
-| TAKE A CAR (survival) | at a car's wheel | in the town, the nearest car |
-| CARRY A FARE (survival) | a fare carried and paid | in the town, the fare |
-| GO UP TO YOUR SUIT (survival) | in the bay | in the town, the nearest spoke lift |
+| TAKE A CAR (survival) | at a car's wheel | none yet on foot (`NOW.md` §peers-p0) |
+| CARRY A FARE (survival) | a fare carried and paid | the radar's, to the square they asked for |
+| GO UP TO YOUR SUIT (survival) | in the bay | the top line's arrow to the nearest lift |
+| ARM YOUR SUIT (survival) | every weapon mount of the bay's suit filled (the worn Argo's beam rifle is in the stores, not on it) | flying, the dock |
+| DOWN A DRONE | a drone downed (survival: the scout off the dock, below) | the nearest drone in sight, else their patrols over the field |
+| COME HOME AND GET PAID (survival) | a sortie home, or lost, with a bounty on its sheet | the dock |
 | EARN STANDING WITH THE COLONY (survival) | standing above 0: a delivery to one of the colony's contracts or a great work | flying, the dock |
 | LAND ON FORNAX | standing on it | Fornax |
 | HIDE IN THE AFT WELL | hidden in it (the server's word) | the Aft Well |
 | MINE 200 KG OF ORE | 200 kg in the hold and in hand | the nearest big rock |
 | BRING THE ORE HOME (survival) · SELL ORE AT THE DOCK (arcade) | in the dock's ring with something aboard | the dock |
 | SELL ON THE EXCHANGE (survival) | a sale filled on the Exchange | flying, the dock |
-| ARM YOUR SUIT (survival) | every weapon mount of the bay's suit filled (the worn Argo comes without its beam rifle) | as above |
-| DOWN A DRONE | a drone downed | the nearest drone in sight, else their patrols over the field |
 | LAND ON HERMIT | standing on it | Hermit |
-| DOWN 5 DRONES | five downed, over any number of visits | as above |
+| DOWN 5 DRONES | five downed, over any number of visits | as for one |
 | DOWN ONE OF THE ALMAGEST'S ACES (survival) | an ace downed (the Charter Board's ladder says so) | the ace out now, by its callsign; else as for the drones |
 | MAKE SIDERIUM (survival) | siderium in the stores, or a job making it | flying, the dock |
 
@@ -807,6 +808,12 @@ That's survival's order. Arcade starts among the drones, so it fights first, and
 or the bay's.
 
 - **Any order.** Each is checked every frame, so doing one early counts.
+- **The first drone** (`bc_sim::sim::scouts`). The patrols keep to the field, where every squad is in reach
+  of every other's prey: a new pilot who flew out to them met them all at once. So a person who has never
+  downed a drone has one of their own out ahead of the bays' doors as they launch: a lone Corvus at a post
+  2.2 km past the dock, slow, a poor shot, a shot every 3.5 s, that hunts only them. It goes when their suit
+  does. `bc-econ/tests/first_drone.rs` flies the starter suit at it over 32 seeds, with a beginner's hands
+  too, and holds the wins. The first one downed pays 1,000 CR on top of its bounty (`FIRST_DRONE_CR`).
 - **Where each is done** (`Realm`): in the town (the car, the fare, the lift), in the bay (selling,
   standing, arming, siderium) or in space (the rest).
 - **What the HUD shows depends on where the pilot is.** Flying, it's the first not done that's done

@@ -1,8 +1,9 @@
 //! Drone AI: squads find each other and fight to a kill.
 #![allow(clippy::disallowed_types, clippy::disallowed_methods, clippy::disallowed_macros)]
 
+use bc_proto::buttons::{FLIGHT_ASSIST, GRIP};
 use bc_proto::events::Event;
-use bc_proto::{Faction, FrameId, PilotKind};
+use bc_proto::{Faction, FrameId, InputCmd, PilotKind};
 use bc_sim::math::look_rotation;
 use bc_sim::{Sim, SimConfig};
 use glam::Vec3;
@@ -111,4 +112,49 @@ fn a_drone_run_dry_at_the_sector_edge_refuels_and_comes_back() {
     let d = (sim.suits.flight[i].pos - anchor).length();
     println!("5 min on: {d:.0} m from its anchor, {:.0} kg in its tank", sim.suits.flight[i].propellant);
     assert!(d < 6_000.0, "still out at {d:.0} m");
+}
+
+/// The scout a new pilot meets first (`sim::scouts`) keeps its post off the dock, clear of the dock
+/// itself and of the colony, till they come near; it's no part of the patrols; and it goes when their
+/// suit does.
+#[test]
+fn a_new_pilots_scout_keeps_its_post_and_goes_with_their_suit() {
+    use bc_sim::content::salvage::{DOCK_CENTER, DOCK_RADIUS};
+    use bc_sim::sim::scouts::{WARY, post};
+    for slot in 0..16 {
+        let out = (post(slot) - DOCK_CENTER).length();
+        assert!(out > WARY + DOCK_RADIUS, "slot {slot}: a suit in the dock is left alone, {out} m off");
+    }
+    let mut sim = Sim::new(SimConfig { target_drones: 4, field_rocks: 0, ..SimConfig::default() });
+    let full = bc_sim::sim::Loadout::full(FrameId::Argo);
+    let me = sim.launch_from(FrameId::Argo, Faction::Colonies, PilotKind::Human, &full, 7).unwrap();
+    let scout = sim.field_scout(me).unwrap();
+    let ride = InputCmd { buttons: FLIGHT_ASSIST | GRIP, ..InputCmd::default() };
+    for _ in 0..30 * 30 {
+        sim.set_input(me, ride);
+        sim.step();
+    }
+    let i = scout.idx();
+    assert!(sim.is_scout(i) && sim.suits.alive.get(i));
+    assert!((sim.suits.flight[i].pos - post(me.idx())).length() < 1_600.0, "it left its post");
+    assert_eq!(sim.stats(i).shots, 0, "it fired at a suit in its bay");
+    let drones = sim.suits.used.iter().filter(|&j| sim.suits.pilot[j] == PilotKind::Drone).count();
+    assert_eq!(drones, 5, "a full patrol, and the scout");
+    // Another pilot right by it is left alone.
+    let at = sim.suits.flight[i].pos + Vec3::new(0.0, 0.0, 700.0);
+    let _ = sim.spawn_at(FrameId::Argo, Faction::Colonies, PilotKind::Human, at, glam::Quat::IDENTITY);
+    for _ in 0..20 * 30 {
+        sim.set_input(me, ride);
+        sim.step();
+    }
+    assert_eq!(sim.stats(i).shots, 0, "it fired at somebody else's pilot");
+    sim.leave(me);
+    for _ in 0..31 {
+        sim.step();
+    }
+    assert!(!sim.suits.valid(scout), "it stayed after its pilot had gone");
+    // A sector without drones has no scouts.
+    let mut quiet = Sim::new(SimConfig { target_drones: 0, field_rocks: 0, ..SimConfig::default() });
+    let me = quiet.launch_from(FrameId::Argo, Faction::Colonies, PilotKind::Human, &full, 7).unwrap();
+    assert!(quiet.field_scout(me).is_none());
 }

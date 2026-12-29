@@ -72,6 +72,8 @@ pub struct HangarState {
     /// Fares set down and paid this session (`Update::Fare` with none aboard and a pay;
     /// `objectives`).
     pub fares: u32,
+    /// Sorties this session whose sheet paid a bounty (`objectives`).
+    pub bounties: u32,
     /// Bumped by every update (the UI redraws when it moves).
     pub version: u64,
 }
@@ -101,6 +103,7 @@ impl HangarState {
             Update::Sortie { outcome, text, debrief } => {
                 self.sorties.push((outcome, text));
                 if let Some(d) = debrief {
+                    self.bounties += u32::from(d.lines.iter().any(|l| l.what == "BOUNTIES" && l.cr > 0));
                     self.debriefs.push(d.clone());
                     self.last_debrief = Some(d);
                 }

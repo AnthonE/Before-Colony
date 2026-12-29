@@ -55,6 +55,7 @@ fn launch(slot: u16) -> Control {
         launch: Some(bc_sector::Launch {
             loadout: Loadout::full(FrameId::Argo),
             bay: bc_sim::colony::hub::bay_of_slot(slot),
+            first: false,
         }),
     }
 }

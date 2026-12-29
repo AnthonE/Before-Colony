@@ -1901,7 +1901,11 @@
       if (c == null || faults.some((o) => o.level === "failed")) return "bad";
       return faults.length || c < 50 ? "warn" : "";
     }
-    if (slot.id === "weapons") return (line?.mounts || []).some((m, k) => m && !suit.mounts[k]) ? "warn" : "";
+    if (slot.id === "weapons") {
+      // (One missing with its weapon in the stores is the first thing to do: the console opens on it.)
+      const off = (line?.mounts || []).filter((m, k) => m && !suit.mounts[k]);
+      return off.some((m) => (con.fits || []).includes(m.weapon)) ? "bad" : off.length ? "warn" : "";
+    }
     if (slot.id === "service") {
       const tank = con.stats?.tank_kg || line?.tank || 1;
       return suit.propellant < tank / 4 ? "bad" : suit.propellant < tank / 2 ? "warn" : "";
@@ -1952,12 +1956,15 @@
     suitPick[pickKey] = chosen?.key;
     const st = con.stats || {};
 
-    // The top: the suit, whether it would launch, and its totals.
+    // The top: the suit, whether it would launch (and without its main weapon), and its totals.
+    const unarmed = line?.mounts?.[0] && !suit.mounts[0] ? line.mounts[0] : null;
     let out = `<div class="refit"><header class="refit-top">` +
       `<div class="refit-name"><span class="lbl">SUIT MAINTENANCE</span><b>${esc((line?.name || suit.line).toUpperCase())}</b><span class="des">${esc(line?.designation || "")}${line?.lodestar ? " · LODESTAR" : ""}</span></div>` +
       (con.launch
         ? `<div class="refit-launch bad"><span class="lbl">NOT READY TO LAUNCH</span>${esc(con.launch)}</div>`
-        : `<div class="refit-launch"><span class="lbl">READY TO LAUNCH</span>board at the cockpit hatch (E), up the stairs</div>`) +
+        : unarmed
+          ? `<div class="refit-launch bad"><span class="lbl">NO ${esc(unarmed.name.toUpperCase())} ON IT</span>it would launch without one</div>`
+          : `<div class="refit-launch"><span class="lbl">READY TO LAUNCH</span>board at the cockpit hatch (E), up the stairs</div>`) +
       `<div class="refit-totals">` +
       [["MASS", `${((st.mass_kg || 0) / 1000).toFixed(1)}`, "t"], ["DELTA-V", fmt(Math.round(st.delta_v || 0)), "m/s"], ["ACCEL", (st.accel_g || 0).toFixed(1), "g"], ["DAMAGE TAKEN", `×${(st.armour || 0).toFixed(2)}`, ""]]
         .map(([k, n, u]) => `<div><span class="lbl">${k}</span><b>${n}</b><span class="u">${u}</span></div>`).join("") +

@@ -276,11 +276,10 @@ async fn push_fed(sector: &SectorShared, slot: u16, fed: Option<Fed>) {
 }
 
 /// What a pilot is told the first time they wake in their bay.
-pub const ARRIVAL: &str =
-    "ARRIVAL REGISTERED · THE CHARTER BOARD ADVANCES YOU 2,000 CR AND AN ARGO · WELCOME TO THE FIRST COLONY";
+pub const ARRIVAL: &str = "ARRIVAL REGISTERED · THE CHARTER BOARD ADVANCES YOU 2,000 CR, AN ARGO AND A BEAM RIFLE FOR IT · WELCOME TO THE FIRST COLONY";
 
 /// And the first time they wake in the ring's town (`config::Start::Town`).
-pub const ARRIVAL_IN_TOWN: &str = "ARRIVAL REGISTERED · THE CHARTER BOARD ADVANCES YOU 2,000 CR AND AN ARGO · IT STANDS IN YOUR BAY, UP THE SPOKE'S LIFT";
+pub const ARRIVAL_IN_TOWN: &str = "ARRIVAL REGISTERED · THE CHARTER BOARD ADVANCES YOU 2,000 CR, AN ARGO AND A BEAM RIFLE FOR IT · THEY'RE IN YOUR BAY, UP THE SPOKE'S LIFT";
 
 impl Session<'_> {
     /// The roster's mark for the Pill.
@@ -1906,7 +1905,8 @@ impl Session<'_> {
             self.save().await;
             return Ok(());
         };
-        let launch = Launch { loadout, bay: self.bay };
+        let first = self.pilot == PilotKind::Human && !self.hangar.blooded;
+        let launch = Launch { loadout, bay: self.bay, first };
         match self.seat(line, Some(launch), Comeback::default()).await {
             Some(_) => {
                 self.place = Place::Space;

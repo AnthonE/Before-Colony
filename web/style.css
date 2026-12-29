@@ -780,7 +780,7 @@ html.front-up #boot { display: none; }
   pointer-events: none;
   text-shadow: 0 0 6px rgba(0, 0, 0, 0.9);
 }
-.use.low {
+.use.low, body:has(#debrief:not(.hidden)) .use {
   top: auto;
   bottom: 12%;
 }

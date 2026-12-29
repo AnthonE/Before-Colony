@@ -20,7 +20,7 @@ Wallet: <!-- 0x… the EVM wallet the Elo Pros board pays when this merges; dele
 
 - [ ] `scripts/quick.sh` clean, plus the tests of the crates I touched (`scripts/quick.sh bc-sim …`)
 - [ ] incompatible wire change: `PROTOCOL_VERSION` bumped (new `Request`/`Update` variants go at the end, to merge cleanly)
-- [ ] layout change: `TOWN_VERSION` or `CITY_VERSION` bumped, each golden that moved named in the commit
+- [ ] layout change: `TOWN_VERSION` or `BASE_VERSION` bumped, each golden that moved named in the commit
 - [ ] nothing in the house's "In flight" list (`docs/NOW.md`), and no edit to `crates/fx`,
       `scripts/fxstrip.mjs`, `scripts/board.mjs`, `docs/DECISIONS.md` or `docs/PHASES.md`
 - [ ] delivered on the board if I want paying: `POST /api/munus/before-colony-pr/submit` with this

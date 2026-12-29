@@ -46,29 +46,7 @@ seven nights running.
 
 `PHASES.md`, 0.2: a new pilot's first hour as good as anything in the genre. Only this is being built.
 
-The first five (`fh-`) came from playing the path end to end on 2026-12-29, in the order they block it.
-
-## fh-drone · A first drone a new pilot can kill *(sim + econ lane)*
-
-- **Read first:** `DESIGN.md`, "Objectives and the chart"; `crates/bc-econ/src/hangar.rs` (`worn_argo`).
-- **Left:** the starter Argo goes out with no beam rifle, armour at 55 to 70% and tired radiators, against
-  the whole patrol. Eight of our own pilots (`bc-bot`'s `drone`) flown in it against 24 drones lost all 9
-  sorties, 61 to 95 s after launch, with no kills. Give the first sortie a fight it can win: one drone,
-  alone, near the dock, and a suit fit to meet it.
-- **Machine check:** a test that the kit-aware pilot in the starter suit downs the first drone and gets home
-  most of the time, over a run of seeds.
-- **Look check:** `scripts/pt`, launch to a kill to the bay, flown by hand.
-- **Wire:** no.
-
-## fh-path · The objectives in the order of the hour *(client lane)*
-
-- **Read first:** `crates/bc-client-core/src/objectives.rs` (`SURVIVAL`).
-- **Left:** after GO UP TO YOUR SUIT the list turns to standing, Fornax, hiding, mining, selling and arming;
-  DOWN A DRONE is eleventh of fifteen. The hour is: a car, a fare, up to the suit, launch, down a drone,
-  come home and get paid. The rest after it.
-- **Machine check:** `scripts/quick.sh bc-client-core`; `scripts/e2e.sh hangar webgl2`.
-- **Look check:** the path played from waking to paid (`scripts/pt`), each objective leading to the next.
-- **Wire:** no.
+The first three (`fh-`) came from playing the path end to end on 2026-12-29, in the order they block it.
 
 ## fh-fare · Somebody visibly waiting for a ride *(client lane)*
 
@@ -262,3 +240,4 @@ closed them:
 |---|---|
 | pvp-range, foot-pvp, voice, rep, snd-foot, elo, livery, wt-pin | 771ee68 (#77), 2026-11-24 |
 | ring-r15 (the cylinder's inside cleared, its homes refunded) | 7f61dce and 6a35e9b, 2026-12-29 |
+| fh-drone (a first drone a new pilot can kill), fh-path (the objectives in the hour's order) | "A first drone a new pilot can win", 2026-12-29 |

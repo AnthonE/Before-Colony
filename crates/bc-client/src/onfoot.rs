@@ -617,7 +617,14 @@ fn holds_the_bay(seq: Seq, t: f32) -> bool {
 /// What using a place is called on the prompt.
 fn verb(spot: Spot, bay: Option<&Bay>) -> String {
     match (spot, bay) {
-        (Spot::Cockpit, Some(Bay::Docked { .. })) => "BOARD & LAUNCH INTO SPACE".into(),
+        (Spot::Cockpit, Some(Bay::Docked { suit })) => match suit.weapon_on(0).filter(|_| !suit.mounts[0]) {
+            // (A sortie without it is a short one.)
+            Some(w) => format!(
+                "BOARD & LAUNCH INTO SPACE · NO {} ON IT",
+                bc_econ::Item::Weapon(w).name().to_uppercase()
+            ),
+            None => "BOARD & LAUNCH INTO SPACE".into(),
+        },
         (Spot::Cockpit, Some(Bay::Out { .. })) => "COCKPIT: YOUR SUIT IS OUT".into(),
         (Spot::Cockpit, _) => "COCKPIT: THE GANTRY IS EMPTY".into(),
         (Spot::Airlock, _) => "AIRLOCK: OUT ONTO BAY ROW · Q  THE SPOKE LIFT DOWN TO THE TOWN".into(),

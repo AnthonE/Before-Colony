@@ -36,6 +36,9 @@ pub struct Comeback {
 pub struct Launch {
     pub loadout: Loadout,
     pub bay: u8,
+    /// A person who has never downed a drone: a scout keeps its post off the dock for them (`bc_sim`'s
+    /// `sim::scouts`).
+    pub first: bool,
 }
 
 /// Network → sector commands.

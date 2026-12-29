@@ -47,6 +47,12 @@ pub struct AiState {
     /// coasted on to the sector's edge, and stayed there). Unleashed, any (a drone put somewhere on
     /// purpose, an Orrery seizure, the kit-aware pilot).
     pub leash: f32,
+    /// The tick it may fire from ([`DroneProfile::rest_s`]).
+    pub fire_at: u32,
+    /// The one suit it hunts ([`NO_SLOT`]: any hostile). A scout's own pilot, till it's hurt.
+    pub only: u16,
+    /// The pilot's suit a scout was put at its post for (`sim::scouts`); a patrol's drone has none.
+    pub quarry: Option<crate::handle::SuitId>,
 }
 
 impl Default for AiState {
@@ -67,6 +73,9 @@ impl Default for AiState {
             shot_seq: 0,
             boost_spent: false,
             leash: f32::INFINITY,
+            fire_at: 0,
+            only: NO_SLOT,
+            quarry: None,
         }
     }
 }
@@ -83,6 +92,10 @@ pub struct DroneProfile {
     /// Seconds between strafe reversals: min + random span.
     pub strafe_min_s: f32,
     pub strafe_span_s: f32,
+    /// How much of the frame's cruise it moves at, 0..1.
+    pub pace: f32,
+    /// Seconds it rests between shots, over the weapon's own cooldown.
+    pub rest_s: f32,
     /// Flies the frame's whole kit (see `kit`); otherwise only the primary, like a drone.
     pub kit: bool,
 }
@@ -94,6 +107,21 @@ pub const DRONE: DroneProfile = DroneProfile {
     fire_range_frac: 0.8,
     strafe_min_s: 2.0,
     strafe_span_s: 3.0,
+    pace: 1.0,
+    rest_s: 0.0,
+    kit: false,
+};
+
+/// The scout a new pilot meets first (`sim::scouts`): close enough in to be seen and cut, a poor
+/// shot, and slow to change its mind.
+pub const SCOUT: DroneProfile = DroneProfile {
+    preferred_range: 600.0,
+    aim_error: 0.03,
+    fire_range_frac: 0.25,
+    strafe_min_s: 3.0,
+    strafe_span_s: 3.0,
+    pace: 0.15,
+    rest_s: 3.5,
     kit: false,
 };
 
@@ -104,6 +132,8 @@ pub const SEIZED: DroneProfile = DroneProfile {
     fire_range_frac: 0.9,
     strafe_min_s: 1.0,
     strafe_span_s: 1.0,
+    pace: 1.0,
+    rest_s: 0.0,
     kit: false,
 };
 
@@ -115,6 +145,8 @@ pub const PILOT: DroneProfile = DroneProfile {
     fire_range_frac: 0.85,
     strafe_min_s: 1.5,
     strafe_span_s: 2.0,
+    pace: 1.0,
+    rest_s: 0.0,
     kit: true,
 };
 
@@ -161,6 +193,9 @@ pub fn think(p: &Perception, ai: &mut AiState, tick: u32, profile: &DroneProfile
     let mut best: Option<(&Contact, f32)> = None;
     for c in p.hostiles() {
         if c.hull <= 0.0 || length(c.pos - ai.anchor) > ai.leash {
+            continue;
+        }
+        if ai.only != NO_SLOT && c.slot != ai.only {
             continue;
         }
         let mut score = 1.0 / (1.0 + c.dist / 1_500.0);
@@ -311,10 +346,14 @@ pub fn drive(
     if wants_ward(me, target, spec) {
         buttons |= MODE;
     }
+    if tick < ai.fire_at {
+        buttons &= !FIRE_PRIMARY;
+    }
     if buttons & FIRE_PRIMARY != 0 {
         ai.shot_seq = ai.shot_seq.wrapping_add(1);
+        ai.fire_at = tick + crate::config::secs(profile.rest_s);
     }
-    let local = me.rot.conjugate() * desired;
+    let local = me.rot.conjugate() * (desired * profile.pace);
     let q = |v: f32| (v.clamp(-1.0, 1.0) * 127.0) as i8;
     InputCmd {
         tick,

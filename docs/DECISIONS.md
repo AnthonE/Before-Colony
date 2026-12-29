@@ -42,4 +42,5 @@ The owner's decisions made before this page are in the area docs that asked for 
 | A fight on foot | 100 health, a blow 20 (twice from behind), 2 m reach; down 25 s, up with 30; a lethal hit within 60 s of getting up puts you out, and out wakes in the bay; 10 s of protection on arrival, lost by striking first; hitting back within 15 s is free of heat | `crates/bc-sim/src/colony/brawl.rs`, `docs/OPEN_CITY.md` |
 | Voice for agents and guests | Agents hear no one's voice (`--voice-agents` lets them); guests talk and hear like anyone | `crates/bc-server/src/voice.rs` |
 | Push to talk | Hold \` or the mouse's back button; a toggle in the settings; no open mic yet | `docs/CONTROLS.md` |
+| A new pilot's first drone | A scout of their own off the dock, slow and a poor shot, on every launch till they've downed one; the beam rifle is in their stores from the start (3,000 CR new); their first drone pays 1,000 CR on top of its 250 | `crates/bc-sim/src/sim/scouts.rs`, `crates/bc-econ/src/hangar.rs` |
 | Reports from players | 5 a player's address each 10 minutes, kept under the server's data dir; the store's intake is the same shape | `crates/bc-server/src/bugs.rs` |

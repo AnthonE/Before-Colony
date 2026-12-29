@@ -465,8 +465,11 @@ mod tests {
         assert_eq!(con["spares"]["head"]["best"], 90);
         // The torso can't come off with the rest on it.
         assert!(refit["part.torso"]["without"].is_null());
-        // The beam rifle the starter came without isn't in the stores to fit.
-        assert_eq!(refit["mount.0"]["with"], json!({}));
+        // The beam rifle in the starter's stores can go on; with it sold, there's none to fit.
+        assert!(refit["mount.0"]["with"]["weapon.beam_rifle"].is_object());
+        h.stores.take(Item::Weapon(bc_proto::WeaponKind::BeamRifle), 1);
+        let sold = console(&HangarView::of(&h, 0), bc_proto::Faction::Colonies);
+        assert_eq!(sold["refit"]["mount.0"]["with"], json!({}));
     }
 
     /// The console's swatches are the content's, in its order, with the shader's colours; a

@@ -34,6 +34,7 @@ mod mining;
 mod missile;
 mod orrery;
 mod salvage;
+pub mod scouts;
 mod sleep;
 mod specials;
 mod stagger;
@@ -45,7 +46,7 @@ use bc_proto::events::Event;
 use bc_proto::{Faction, FrameId, InputCmd, NO_SLOT, Part, PilotKind, Segment, WeaponKind};
 use glam::{Quat, Vec3};
 
-use crate::ai::{self, DRONE, SEIZED};
+use crate::ai::{self, DRONE, SCOUT, SEIZED};
 use crate::arms::{BUSY_FIRE_TICKS, busy_limb_trim};
 use crate::bodies::{Bodies, landmark_pose, landmark_touching, sweep_landmarks};
 use crate::chunks::{self, Chunks, Motion, held_pose, segment_pos, segment_rot};
@@ -421,6 +422,7 @@ impl Sim {
         self.spawn_ace(t);
         if t.is_multiple_of(30) {
             self.squad_logic();
+            self.scout_step();
         }
         self.ai_step(t);
         self.bay_law();
@@ -456,7 +458,7 @@ impl Sim {
     fn drone_count(&mut self) -> u32 {
         let mut n = 0;
         for i in self.suits.used.iter() {
-            if self.suits.pilot[i] == PilotKind::Drone {
+            if self.suits.pilot[i] == PilotKind::Drone && !self.is_scout(i) {
                 n += 1;
             }
         }
@@ -508,9 +510,11 @@ impl Sim {
         }
         for i in self.suits.alive.iter() {
             if self.suits.pilot[i] == PilotKind::Drone {
-                let sq = self.suits.ai[i].squad as usize % MAX_SQUADS;
-                self.suits.ai[i].order_target = self.squads[sq].focus;
-                self.suits.ai[i].anchor = self.squads[sq].anchor;
+                if !self.is_scout(i) {
+                    let sq = self.suits.ai[i].squad as usize % MAX_SQUADS;
+                    self.suits.ai[i].order_target = self.squads[sq].focus;
+                    self.suits.ai[i].anchor = self.squads[sq].anchor;
+                }
                 // Between fights its tank fills (from dry in DRONE_REFUEL_SECS): drones fly by the
                 // real rules, which refill nothing, and one run dry where nobody comes was out of
                 // the fight for good, and never replaced (it still counted as one of the drones).
@@ -659,7 +663,13 @@ impl Sim {
             if self.suits.pilot[i] != PilotKind::Drone && !seized {
                 continue;
             }
-            let profile = if seized { &SEIZED } else { &DRONE };
+            let profile = if seized {
+                &SEIZED
+            } else if self.suits.ai[i].quarry.is_some() {
+                &SCOUT
+            } else {
+                &DRONE
+            };
             let spec = frame(self.suits.frame[i]);
             let range = spec.loadout[0].map_or(3_000.0, |m| weapon(m.weapon).range);
             let mut ai_state = self.suits.ai[i];

@@ -297,6 +297,7 @@ fn survival_launches_docks_and_losses_never_allocate() {
         launch: Some(bc_sector::Launch {
             loadout: loadout(slot),
             bay: bc_sim::colony::hub::bay_of_slot(slot),
+            first: false,
         }),
     };
     let mut leases = Vec::new();

@@ -97,8 +97,11 @@ async fn a_pilot_works_the_bay_launches_and_docks() -> anyhow::Result<()> {
     ask(&mut b, Request::Fit { item: Item::Weapon(WeaponKind::MachineCannon) }).await?;
     ask(&mut b, Request::Fit { item: Item::Weapon(WeaponKind::BeamSaber) }).await?;
     assert_eq!(docked(&b).unwrap().mounts, [false, true, true]);
-    // A refusal says why.
-    assert!(ask(&mut b, Request::Fit { item: Item::Weapon(WeaponKind::BeamRifle) }).await.is_err());
+    // The rifle an Arrival is given goes on, and there's no second one: a refusal says why.
+    ask(&mut b, Request::Fit { item: Item::Weapon(WeaponKind::BeamRifle) }).await?;
+    assert_eq!(docked(&b).unwrap().mounts, [true, true, true]);
+    ask(&mut b, Request::Strip { slot: Slot::Mount { mount: 0 } }).await?;
+    assert!(ask(&mut b, Request::Fit { item: Item::Weapon(WeaponKind::HeavyBeamRifle) }).await.is_err());
 
     // The exchange: steel sold to the colony pays; an order above its bid waits in the book.
     let steel = Item::Material(Material::Steel);

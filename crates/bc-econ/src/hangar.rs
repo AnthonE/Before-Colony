@@ -3,7 +3,7 @@
 //! either does all of it or refuses with a sentence (nothing half-done), so the server can apply
 //! requests as they come and the tests can play whole careers.
 
-use bc_proto::{ChunkDesc, ChunkKind, FrameId, Part};
+use bc_proto::{ChunkDesc, ChunkKind, FrameId, Part, WeaponKind};
 use bc_sim::content::salvage::{is_lodestar, part_mass_kg};
 use bc_sim::content::{Grade, frame_name};
 use bc_sim::sim::{Homecoming, Loadout};
@@ -38,8 +38,15 @@ pub const SALVAGED_HULK: u8 = 40;
 /// The most batches one job may ask for.
 pub const MAX_BATCHES: u32 = 500;
 
-/// What the Charter Board hands an Arrival: a worn, second-hand Argo with no beam rifle (that's the
-/// first thing to buy or build) and half a tank.
+/// What the Charter Board pays, once, on top of the bounty for the first drone a pilot downs, CR: a
+/// first sortie comes home ahead, whatever it did to the armour.
+pub const FIRST_DRONE_CR: u64 = 1_000;
+
+/// The rifle an Arrival's Argo came without: in their stores, for them to put on it.
+const FIRST_RIFLE: Item = Item::Weapon(WeaponKind::BeamRifle);
+
+/// What the Charter Board hands an Arrival: a worn, second-hand Argo, its beam rifle not on it, and
+/// half a tank.
 fn worn_argo() -> Suit {
     let mut suit = Suit::complete(FrameId::Argo);
     suit.parts = [Some(70), Some(60), Some(55), Some(65), Some(60), Some(70)];
@@ -76,6 +83,10 @@ pub struct Hangar {
     /// When the Charter Board last advanced this pilot a suit ([`Hangar::reissue`]), unix seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reissued_at: Option<u64>,
+    /// They've downed a drone and been paid for it. Until then the scout off the dock is theirs to
+    /// meet as they launch (`bc_sim::sim::scouts`), and a suit advanced comes with a rifle again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub blooded: bool,
     /// What the Charter Board paid for the sortie under way (a patrol flown, an ace's bounty), for
     /// its payout sheet: drained into it as the sortie ends, cleared as the next one launches.
     /// Kept, so a sleeper's wake keeps it.
@@ -124,14 +135,15 @@ impl Rules {
 }
 
 impl Hangar {
-    /// What a new pilot starts with: a worn, second-hand Argo (no beam rifle: that's the first
-    /// thing to buy or build), a little propellant and munitions, and
-    /// enough credits to get going.
+    /// What a new pilot starts with: a worn, second-hand Argo, the beam rifle to put on it (their
+    /// first drone can't be had without one: `tests/first_drone.rs`), a little propellant and
+    /// munitions, and enough credits to get going.
     pub fn starter() -> Self {
         let mut stores = Stores::default();
         stores.add(PROPELLANT_ITEM, 600);
         stores.add(MUNITIONS_ITEM, 100);
         stores.add(Item::Material(Material::Steel), 200);
+        stores.add(FIRST_RIFLE, 1);
         Self { credits: 2_000, stores, bay: Bay::Docked { suit: worn_argo() }, ..Self::default() }
     }
 
@@ -155,6 +167,9 @@ impl Hangar {
             return None;
         }
         self.bay = Bay::Docked { suit: worn_argo() };
+        if !self.blooded {
+            self.stores.add(FIRST_RIFLE, 1);
+        }
         self.reissued_at = Some(now);
         Some(format!("THE CHARTER BOARD ADVANCES YOU A WORN {}", frame_name(line).to_uppercase()))
     }
@@ -607,6 +622,15 @@ impl Hangar {
         }
     }
 
+    /// A sortie that earned `bounty`: the pilot's first is paid [`FIRST_DRONE_CR`] more, once.
+    fn first_drone(&mut self, bounty: u32) {
+        if bounty > 0 && !self.blooded {
+            self.blooded = true;
+            self.credits += FIRST_DRONE_CR;
+            self.board_paid("YOUR FIRST DRONE".into(), FIRST_DRONE_CR);
+        }
+    }
+
     /// The Board's pay for the sortie, onto its sheet.
     fn drain_sortie_pay(&mut self, debrief: &mut Debrief) {
         for l in std::mem::take(&mut self.sortie_pay) {
@@ -659,6 +683,7 @@ impl Hangar {
             salvage_worth = stores_worth(&self.stores).saturating_sub(had);
         }
         if home.bounty > 0 {
+            self.first_drone(home.bounty);
             self.credits += u64::from(home.bounty);
             notes.push(format!("BOUNTY {} CR", home.bounty));
         }
@@ -691,6 +716,7 @@ impl Hangar {
             _ => None,
         };
         let mut debrief = Debrief::lost(out.as_ref(), bounty);
+        self.first_drone(bounty);
         self.drain_sortie_pay(&mut debrief);
         self.credits += u64::from(bounty);
         let text = if bounty > 0 { format!("SUIT LOST · BOUNTY {bounty} CR") } else { "SUIT LOST".into() };
@@ -896,7 +922,7 @@ impl Hangar {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bc_proto::{Faction, WeaponKind};
+    use bc_proto::Faction;
 
     fn home_as(suit: &Suit) -> Homecoming {
         let l = suit.loadout();
@@ -1102,7 +1128,7 @@ mod tests {
             h.stores.get(Item::Ore(Ore::Titanium)),
             300 + u64::from(part_mass_kg(FrameId::Argo, Part::Torso))
         );
-        assert_eq!(h.credits, 2_250);
+        assert_eq!(h.credits, 2_250 + FIRST_DRONE_CR);
         // Our right arm was shot off: the hulk's goes on in its place.
         h.fit(Item::Part(FrameId::Argo, Part::ArmR)).unwrap();
         assert_eq!(h.suit().unwrap().parts[Part::ArmR as usize], Some(40));
@@ -1130,6 +1156,7 @@ mod tests {
         let line = |what: &str| d.lines.iter().find(|l| l.what == what).map_or(0, |l| l.cr);
         let ore = Item::Ore(Ore::NickelIron);
         assert_eq!(line("BOUNTIES"), 250);
+        assert_eq!(line("YOUR FIRST DRONE"), FIRST_DRONE_CR as i64);
         assert_eq!(line("ORE"), worth(ore, value(ore), 1_200) as i64);
         let head = value(Item::Part(FrameId::Argo, Part::Head)) * u64::from(SALVAGED_LIMB) / 100;
         assert_eq!(line("SALVAGE"), head as i64);
@@ -1337,7 +1364,8 @@ mod tests {
     /// launch starts a clean one, so what the Board pays late for the last stays off it.
     #[test]
     fn the_boards_pay_goes_on_the_sorties_sheet() {
-        let mut h = Hangar::starter();
+        // (Not their first drone: that's a line of its own.)
+        let mut h = Hangar { blooded: true, ..Hangar::starter() };
         h.board_paid("ACE LYRA".into(), 1_500);
         let _ = h.launch().unwrap();
         assert!(h.sortie_pay.is_empty(), "a new sortie, a new sheet");

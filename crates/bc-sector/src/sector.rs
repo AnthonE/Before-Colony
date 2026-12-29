@@ -210,9 +210,11 @@ impl Sector {
                         // Survival: the suit its pilot built, in their bay's catapult cradle.
                         (None, Some(launch)) => {
                             self.sim.ensure_free_suits(1);
-                            self.sim
-                                .launch_from(frame, faction, pilot, &launch.loadout, launch.bay)
-                                .map(|id| (id, Outcome::Fresh))
+                            let id = self.sim.launch_from(frame, faction, pilot, &launch.loadout, launch.bay);
+                            if let Some(id) = id.filter(|_| launch.first) {
+                                let _ = self.sim.field_scout(id);
+                            }
+                            id.map(|id| (id, Outcome::Fresh))
                         }
                         // Survival: nothing to wake and nothing launched, no suit.
                         (None, None) if self.cfg.sim.survival => None,

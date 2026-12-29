@@ -253,6 +253,7 @@ pub fn update_objectives(
         smelting: h.smelting(),
         driving: onfoot.town.as_ref().is_some_and(|t| t.drive.is_some()),
         fares: h.fares,
+        bounties: h.bounties,
     };
     let (mut done, mut downed) = (settings.0.objectives_done, settings.0.drones_downed);
     let before = done;
