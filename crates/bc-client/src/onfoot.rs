@@ -31,6 +31,7 @@ use bc_econ::wire::{Outcome, Place, Request};
 use bc_econ::{Bay, Suit};
 use bc_proto::presence::PersonPose;
 use bc_sim::colony::deck::{BASE, DeckPos, RING, local_frame as deck_frame};
+use bc_sim::colony::street;
 use bc_sim::content::{Kit, Kits};
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
@@ -191,7 +192,9 @@ pub struct TownFoot {
     struck: Vec<bc_econ::wire::Down>,
     /// Someone in a lift's square their stopped car could take as a fare; and whether the fare
     /// they carry is where they asked to be set down.
-    pub hail: Option<u32>,
+    pub hail: Option<street::Rider>,
+    /// Everybody hailing a ride by the lifts round them, the nearest first, each with how far off.
+    pub hailing: Vec<(street::Rider, f32)>,
     pub fare_there: bool,
     /// Q at a lift's door rides across the hub to the square this many lifts on round the ring
     /// (R picks another).
@@ -211,6 +214,8 @@ pub struct TownFoot {
 /// heading comes round to the car's (1/s).
 const TOWN_CHASE: (f32, f32) = (7.5, 2.7);
 const TOWN_CHASE_TURN: f32 = 3.5;
+/// Into another car at more than this is a crash its driver calls in, m/s; under it, a scrape.
+const KNOCK: f32 = 9.0;
 /// A driver gets out only this slow, m/s.
 const TOWN_GET_OUT: f32 = 4.0;
 /// How far round a pilot the town's traffic minds what's in its lanes, m (`traffic::Traffic`).
@@ -246,6 +251,7 @@ impl TownFoot {
             knock_wait: 0.0,
             struck: Vec::new(),
             hail: None,
+            hailing: Vec::new(),
             fare_there: false,
             across: 1,
             mine: Default::default(),
@@ -309,7 +315,7 @@ impl TownFoot {
             let h = left.min(0.05);
             left -= h;
             let speed = v.speed.abs();
-            knocked |= town_foot::drive(v, d, h, &self.cars) && speed > 4.0;
+            knocked |= town_foot::drive(v, d, h, &self.cars) && speed > KNOCK;
         }
         v.s = DeckPos::new(RING, v.x, v.s, 0.0).wrapped().s;
         // The eye's own turn, eased back behind the car while it's moving.
@@ -719,8 +725,13 @@ pub fn drive_onfoot(
             (_, Some(Place::Town)) => {
                 if me.town.is_none() {
                     // Back where they left the town (the server's wake), else out of Hub Gate's lift.
+                    // (A new pilot, who has only just arrived: the boulevard ahead of them.)
                     let woken = g.core.hangar.wake.take().map(|w| town_foot::woken(&w));
-                    me.town = Some(woken.map_or_else(|| TownFoot::out(0), TownFoot::at));
+                    me.town = Some(match (woken, before) {
+                        (Some(w), _) => TownFoot::at(w),
+                        (None, None) => TownFoot::at(town_foot::first_light()),
+                        (None, Some(_)) => TownFoot::out(0),
+                    });
                     *town_cars = TownCars::default();
                 }
                 me.done(now);
@@ -1006,6 +1017,12 @@ pub fn drive_onfoot(
             let at = t.feet();
             t.cars.gather(at, 45.0, &town_cars.taken, &left, t.traffic.cars());
         }
+        // Who's hailing a ride round them: not those down, or riding with somebody, or run off.
+        {
+            let gone: Vec<u32> = g.core.hangar.street.iter().chain(&t.struck).map(|d| d.id).collect();
+            t.hailing = town_foot::hailing(t.feet(), &gone);
+            t.hailing.retain(|(r, _)| !t.loose.has(r.id));
+        }
         let mut got_out = false;
         // What they've done that the Watch minds that only this screen sees, this frame (the
         // server sees the rest: somebody run down, driving where people walk).
@@ -1046,21 +1063,21 @@ pub fn drive_onfoot(
                 ask(&net, &g, &Request::RunDown { pilot: id });
                 t.ran.push((id, now));
             }
-            // Fares (F): stopped in a lift's square by someone standing there, they'll ride to
-            // another gate's; stopped in that one, they're set down and pay.
+            // Fares (F): stopped at the kerb by someone hailing, they'll ride to another lift's
+            // square; stopped in that one, they're set down and pay.
             let fare = g.core.hangar.fare;
             t.fare_there =
                 t.drive.is_some_and(|v| fare.is_some_and(|(to, _)| town_foot::fare_is_there(&v, to)));
             t.hail = match (t.drive, fare) {
-                (Some(v), None) => town_foot::fare_at_hand(&v, clock, &down).map(|p| p.id),
+                (Some(v), None) => town_foot::fare_at_hand(&v, &t.hailing, t.hail.map(|r| r.id)),
                 _ => None,
             };
             if live && keys.just_pressed(KeyCode::KeyF) {
                 if t.fare_there {
                     ask(&net, &g, &Request::DropFare);
-                } else if let Some(person) = t.hail {
+                } else if let Some(r) = t.hail {
                     if t.heat == 0 {
-                        ask(&net, &g, &Request::TakeFare { person });
+                        ask(&net, &g, &Request::TakeFare { person: r.id });
                     } else {
                         ui.toast("NOBODY RIDES WITH THE WATCH AFTER YOU");
                     }
@@ -1259,8 +1276,9 @@ pub fn drive_onfoot(
                 }
             } else if level == 0 && t.pursuit.near(t.feet(), bc_sim::colony::watch::AFOOT.0) {
                 // Cleared with one of its units at hand (none lets it cool in its sight): stopped,
-                // and the fine's note is on its way. The car goes with it (the server drops it too).
-                if t.get_out().is_some() {
+                // and the fine's note is on its way. More than a ticket, the car goes with it (the
+                // server drops it too).
+                if t.heat > bc_sim::colony::watch::TICKET && t.get_out().is_some() {
                     town_cars.driving = None;
                     t.held = None;
                 }
@@ -1592,19 +1610,25 @@ pub fn drive_onfoot(
             _ => String::new(),
         },
         Seq::Walking if in_town => match me.town.as_ref() {
-            Some(TownFoot { drive: Some(v), hail, fare_there, .. }) => {
+            Some(TownFoot { drive: Some(v), hail, hailing, fare_there, heat, .. }) => {
                 let kmh = (v.speed.abs() * 3.6).round();
-                let fare = if *fare_there {
-                    " · F  SET YOUR FARE DOWN"
-                } else if hail.is_some() {
-                    " · F  TAKE A FARE"
-                } else {
-                    ""
+                let aboard = g.core.hangar.fare.is_some();
+                let near = hailing.first().is_some_and(|(_, d)| *d < town_foot::PULL_UP);
+                let fare = match hail {
+                    _ if *fare_there => " · F  SET YOUR FARE DOWN".into(),
+                    _ if aboard || !near => String::new(),
+                    _ if *heat > 0 => " · NOBODY RIDES WITH THE WATCH AFTER YOU".into(),
+                    Some(r) => bc_econ::wire::fare_for(r.id).map_or(String::new(), |(to, pay)| {
+                        let who = town_foot::person_name(r.id).to_uppercase();
+                        let to = bc_sim::colony::town::lift_name(to).to_uppercase();
+                        format!(" · F  TAKE {who} TO {to}, {pay} CR")
+                    }),
+                    None => " · PULL IN BY THEM AND STOP".into(),
                 };
                 if v.speed.abs() < TOWN_GET_OUT {
                     format!("{kmh:.0} KM/H · E  GET OUT{fare}")
                 } else {
-                    format!("{kmh:.0} KM/H")
+                    format!("{kmh:.0} KM/H{fare}")
                 }
             }
             Some(t) if let Some(k) = t.lift => {
@@ -1614,7 +1638,10 @@ pub fn drive_onfoot(
                     bc_sim::colony::town::lift_name(to).to_uppercase()
                 )
             }
-            Some(t) if t.car.is_some() => "E  TAKE THE CAR".into(),
+            Some(TownFoot { car: Some((v, left)), .. }) => {
+                let cab = left.is_none() && town_foot::kerb_of(v).is_some_and(street::is_cab);
+                if cab { "E  TAKE THE CAB" } else { "E  TAKE THE CAR" }.into()
+            }
             Some(t) if t.jack.is_some() => "E  TAKE THE CAR FROM ITS DRIVER".into(),
             _ => String::new(),
         },
@@ -1675,7 +1702,9 @@ pub fn drive_onfoot(
     let radar = me.town.as_ref().filter(|_| in_town && me.seq == Seq::Walking).map(|t| {
         let yaw = t.drive.map_or(t.walker.yaw, |v| v.yaw);
         let after: Vec<Vehicle> = t.pursuit.cars().chain(t.pursuit.hounds()).copied().collect();
-        town_foot::radar(t.feet(), yaw, &after, g.core.hangar.fare.map(|(to, _)| to))
+        let free = t.drive.is_some() && g.core.hangar.fare.is_none() && t.heat == 0;
+        let hailing: Vec<_> = t.hailing.iter().filter(|_| free).map(|(r, _)| *r).collect();
+        town_foot::radar(t.feet(), yaw, &after, g.core.hangar.fare.map(|(to, _)| to), &hailing)
     });
     if ui.radar != radar {
         ui.radar = radar;

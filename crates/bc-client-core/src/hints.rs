@@ -147,7 +147,7 @@ impl Hint {
                 "The airlock you came in by: E steps out onto Bay Row, the base's deck, where the other pilots' bays open too. E at your own door brings you back in."
             }
             Hint::Town => {
-                "E at a car by a kerb takes it. E at a spoke lift's door (Hub Gate's stands over the boulevard) rides up to your bay, where your suit is; Q there rides across the hub to another lift's square. The Watch minds knocks, and driving where people walk."
+                "E takes a cab from the rank by a lift, or any car (the Watch minds that). E at a spoke lift's door (Hub Gate's stands over the boulevard) rides up to your bay, where your suit is; Q there rides across the hub to another lift's square. It minds knocks too, and driving where people walk."
             }
             Hint::HubLanding => {
                 "Home is the docking hub: rest in its dock's ring of lights and press Enter, or arm the grip (L), land on its face near the middle and walk onto the deck hatch."

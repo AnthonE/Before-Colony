@@ -263,6 +263,15 @@ pub fn walk(phase: f32, swing: f32, running: bool) -> [Quat; 12] {
     q
 }
 
+/// Hailing a ride: standing, the right arm up, its hand waved from side to side (`phase`, radians).
+pub fn hail(phase: f32) -> [Quat; 12] {
+    let mut q = walk(0.0, 0.0, false);
+    let (x, z) = (Quat::from_rotation_x, Quat::from_rotation_z);
+    set(&mut q, Piece::UpperArmR, z(-0.3) * x(-2.75));
+    set(&mut q, Piece::ForearmR, z(0.45 * phase.sin()) * x(-0.2));
+    q
+}
+
 /// Sets piece `p`'s turn in a pose.
 fn set(q: &mut [Quat; 12], p: Piece, r: Quat) {
     q[Piece::ALL.iter().position(|x| *x == p).unwrap()] = r;

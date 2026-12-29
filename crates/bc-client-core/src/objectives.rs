@@ -308,11 +308,11 @@ impl Objective {
                     .into()
             }
             Objective::TakeACar => {
-                "Cars stand at the kerbs all over the town: walk up to one and E takes it. One stopped in the traffic can be taken from its driver too, but the Watch minds that more. W/S and A/D drive; E gets you out once it's slow."
+                "Cabs stand in a rank at the kerb by every lift: the colony's, and anyone's to drive. Walk up to one and E takes it. (Any other car is somebody's, and the Watch minds.) W/S and A/D drive; E gets you out once it's slow."
                     .into()
             }
             Objective::CarryAFare => {
-                "People wait for a ride in the lifts' squares, every other district round the ring: stop by one and F takes them. The radar points to the square they ask for; stop by its lift and F sets them down, paid by the kilometre."
+                "People hail at the kerb by every lift, an arm up: pull in beside one, stop, and F takes them. The ◆ leads on to the square they ask for: stop by its lift and F sets them down, paid by the kilometre."
                     .into()
             }
             Objective::UpToYourSuit => format!(
@@ -806,7 +806,7 @@ mod tests {
         let (mut o, mut done, mut downed) = (Objectives::default(), 0u32, 0u32);
         assert_eq!(o.step(&mut done, &mut downed, &town), Some(Objective::TakeACar));
         let how = Objective::TakeACar.how_from(true, Here::Town);
-        assert!(how.starts_with("Cars stand at the kerbs"), "{how}");
+        assert!(how.starts_with("Cabs stand in a rank"), "{how}");
         let driving = ObjectiveInput { driving: true, ..town };
         assert_eq!(o.step(&mut done, &mut downed, &driving), Some(Objective::CarryAFare));
         let paid = ObjectiveInput { fares: 1, ..driving };

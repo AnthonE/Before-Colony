@@ -53,7 +53,7 @@ impl Way {
         let block = p.id >> 4;
         let id = BlockId::new((block / u32::from(COLUMNS)) as u16, (block % u32::from(COLUMNS)) as u8);
         let r = town::block_rect(id).inset(WALK_IN);
-        if p.pose == Pose::Stand {
+        if p.pose != Pose::Walk {
             return Some(Way::Square { area: r.inset(SQUARE_IN) });
         }
         let back = p.seed & 1 == 1;

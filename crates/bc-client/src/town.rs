@@ -165,7 +165,20 @@ pub struct TownCars {
 /// The seed a parked car's look comes from.
 pub fn parked_seed(v: &Vehicle) -> u32 {
     let id = town_foot::parked_id(v);
-    town::mix(id.0 as u32, id.1 as u32, 0xC0)
+    let seed = town::mix(id.0 as u32, id.1 as u32, 0xC0) & !(1 << 31);
+    match town_foot::kerb_of(v) {
+        Some(k) if street::is_cab(k) => CAB_LOOK | (k & 0xFFFF),
+        _ => seed,
+    }
+}
+
+/// A cab from a rank has a seed over this (any other parked car's is under it): a taxi, whoever drives it
+/// and wherever it's left.
+const CAB_LOOK: u32 = 0xCAB0_0000;
+
+/// Whether a car whose look comes from `seed` is a cab from a rank.
+fn is_cab_look(seed: u32) -> bool {
+    seed >> 20 == CAB_LOOK >> 20
 }
 
 pub type TownMaterial = ExtendedMaterial<StandardMaterial, TownExt>;
@@ -937,10 +950,13 @@ fn draw_life(
     }
     let standing = |v: &Vehicle, seed: u32, id: u64, lit: bool| {
         // (One taken from the traffic keeps the look it had there.)
-        let kind = own.jacked.iter().find(|j| j.0 == seed).map_or(street::Kind::Car, |j| j.1);
+        let jacked = own.jacked.iter().find(|j| j.0 == seed).map(|j| j.1);
+        let cab = jacked.is_none() && is_cab_look(seed);
+        let kind = jacked.unwrap_or(if cab { street::Kind::Taxi } else { street::Kind::Car });
         let look = CarLook {
-            livery: plan::livery(kind, seed, district),
-            lights: Lights { parked: !lit, lamps: lit && lamps > 0.15, ..Lights::default() },
+            // (The colony's cabs are all painted alike, their signs lit.)
+            livery: plan::livery(kind, if cab { 0 } else { seed }, district),
+            lights: Lights { parked: !lit, lamps: lit && lamps > 0.15, sign: cab, ..Lights::default() },
             seed,
         };
         Seen {
@@ -1043,6 +1059,7 @@ fn draw_life(
                 // (Running, out of the crowd and scared off: the run's cycle.)
                 let g = match w.pose {
                     street::Pose::Stand => Gait::Stand,
+                    street::Pose::Hail => Gait::Hail,
                     _ if w.speed > RUNNING => Gait::Run,
                     _ => Gait::Walk,
                 };

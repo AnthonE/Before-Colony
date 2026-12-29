@@ -669,10 +669,12 @@ pub enum Gait {
     Walk,
     Run,
     Stand,
+    /// At the kerb, an arm up for a ride.
+    Hail,
 }
 
 impl Gait {
-    pub const ALL: [Gait; 3] = [Gait::Walk, Gait::Run, Gait::Stand];
+    pub const ALL: [Gait; 4] = [Gait::Walk, Gait::Run, Gait::Stand, Gait::Hail];
 
     pub fn index(self) -> usize {
         Gait::ALL.iter().position(|g| *g == self).unwrap()
@@ -685,6 +687,8 @@ impl Gait {
             (Gait::Walk, false) => 8,
             (Gait::Run, true) => 12,
             (Gait::Run, false) => 6,
+            (Gait::Hail, true) => 8,
+            (Gait::Hail, false) => 4,
             _ => 1,
         }
     }
@@ -696,6 +700,7 @@ impl Gait {
             Gait::Walk => (figure::walk(phase, figure::WALK_SWING, false), 0.0),
             Gait::Run => (figure::pose(phase, 4.0, 0.0, true, true), 0.0),
             Gait::Stand => (figure::pose(0.0, 0.0, 0.0, true, false), 0.0),
+            Gait::Hail => (figure::hail(phase), 0.0),
         }
     }
 }
@@ -904,9 +909,9 @@ mod tests {
             let most = if name.ends_with("mid") { 80 } else { 800 };
             assert!(m.triangles() <= most, "{name}: {} triangles", m.triangles());
         }
-        assert_eq!(bank_frames(true), 29);
-        assert_eq!(bank_frames(false), 15);
-        assert_eq!(bank(true).len() * CUTS + bank(false).len(), 73);
+        assert_eq!(bank_frames(true), 37);
+        assert_eq!(bank_frames(false), 19);
+        assert_eq!(bank(true).len() * CUTS + bank(false).len(), 93);
     }
 
     #[test]
@@ -1015,7 +1020,9 @@ mod tests {
             // A runner is off the ground a moment each step.
             let lift = if name.starts_with("Run") { 0.06 } else { 0.02 };
             assert!(lo.y > -0.08 && lo.y < lift, "{name}: feet on the ground, {lo:?}");
-            assert!(hi.y * 1.08 < 1.95, "{name}: {hi:?}");
+            // (Somebody hailing has an arm up.)
+            let tall = if name.starts_with("Hail") { 2.3 } else { 1.95 };
+            assert!(hi.y * 1.08 < tall, "{name}: {hi:?}");
         }
     }
 }

@@ -320,27 +320,35 @@ async fn a_fare_is_taken_in_a_lifts_square_and_lost_up_the_lift() -> anyhow::Res
     b.set_pose(standing(-3.0, 2.0));
     both(&mut a, &mut b, 1.0).await?;
     let (lx, lt) = town::out_of_the_lift(0);
-    let tick = server.status()["game"]["tick"].as_u64().unwrap() as u32;
+    // To the rank by the lift, and a cab from it: the colony's, so the Watch minds nothing.
+    let round = |t: f32| bc_sim::colony::deck::round_from(RING_DECK, town::deck_s(lt), town::deck_s(t));
+    let cab = street::cab(false, 0).expect("a cab in the rank");
+    for (dx, ds) in [(-3.0, -12.0), (-3.0, -24.0), (cab.x - lx - 2.4, round(cab.t))] {
+        b.set_pose(standing(dx, ds));
+        both(&mut a, &mut b, 1.0).await?;
+    }
+    b.request(&Request::TakeParked { kerb: cab.kerb }).await?;
+    a.wait_until(5.0, "its place empty", |c| c.hangar.taken.kerbs().any(|k| k == cab.kerb)).await?;
+    // Somebody hailing at the same kerb, short of the lift; Pagan drives up and stops beside them.
     let mut who = None;
-    street::each_person(lx - 110.0, lx - 15.0, lt + 15.0, lt + 110.0, tick, 0.0, &mut |p| {
-        if p.pose == street::Pose::Stand {
-            who = who.or(Some(*p));
+    street::each_rider(0, &mut |r| {
+        if r.dir < 0.0 && round(r.t) > 0.0 {
+            who = who.or(Some(*r));
         }
     });
-    let p = who.expect("somebody standing in Hub Gate's square");
-    // Pagan drives over and stops beside them.
-    let (dx, ds) = (p.x + 3.0 - lx, town::deck_s(p.t) - town::deck_s(lt));
-    let steps = ((dx.hypot(ds) / 20.0).ceil() as usize).max(2);
-    for k in 0..=steps {
+    let p = who.expect("somebody hailing");
+    let (from, to) = ((cab.x - lx, round(cab.t)), (p.x + 4.5 - lx, round(p.t)));
+    let steps = 4;
+    let way = |k: usize| {
         let u = k as f32 / steps as f32;
+        standing(from.0 + (to.0 - from.0) * u, from.1 + (to.1 - from.1) * u)
+    };
+    for k in 0..=steps {
         let speed = if k == steps { 0.0 } else { 12.0 };
-        b.set_pose(PersonPose {
-            ride: RIDE_CAR,
-            speed,
-            ..standing(-3.0 + (dx + 3.0) * u, 2.0 + (ds - 2.0) * u)
-        });
+        b.set_pose(PersonPose { ride: RIDE_CAR, speed, ..way(k) });
         both(&mut a, &mut b, 0.7).await?;
     }
+    assert_eq!(b.core.hangar.heat, 0, "a cab is anyone's to drive");
     let (credits, _) = (b.core.hangar.credits(), ());
     let (text, ok) = ask(&mut b, Request::TakeFare { person: p.id }).await?;
     assert!(ok && text.starts_with("A FARE FOR "), "{text}");
@@ -353,18 +361,23 @@ async fn a_fare_is_taken_in_a_lifts_square_and_lost_up_the_lift() -> anyhow::Res
     let (text, ok) = ask(&mut b, Request::DropFare).await?;
     assert!(!ok && text.contains("square"), "{text}");
     assert_eq!(b.core.hangar.credits(), credits, "nothing paid yet");
+    // A bump the Watch hears of: a ticket. The fine, and she drives on, her fare still aboard.
+    b.request(&Request::Offence { what: bc_sim::colony::watch::Offence::Knock }).await?;
+    b.wait_until(5.0, "the Watch's word", |c| c.hangar.heat == 1).await?;
+    let (text, ok) = ask(&mut b, Request::Stopped).await?;
+    assert!(ok && text.ends_with("DRIVE ON"), "{text}");
+    b.wait_until(5.0, "nothing on her", |c| c.hangar.heat == 0).await?;
+    assert_eq!(b.core.hangar.fare, Some((to, pay)), "still aboard");
+    let credits = credits - bc_econ::wire::watch_fine(1);
     // Back to the lift's door on foot and up: the fare's left behind, back on the street.
     for k in (0..=steps).rev() {
-        let u = k as f32 / steps as f32;
-        b.set_pose(PersonPose {
-            ride: RIDE_CAR,
-            speed: 12.0,
-            ..standing(-3.0 + (dx + 3.0) * u, 2.0 + (ds - 2.0) * u)
-        });
+        b.set_pose(PersonPose { ride: RIDE_CAR, speed: 12.0, ..way(k) });
         both(&mut a, &mut b, 0.7).await?;
     }
-    b.set_pose(standing(-3.0, 2.0));
-    both(&mut a, &mut b, 0.7).await?;
+    for (dx, ds) in [(cab.x - lx - 2.4, round(cab.t)), (-3.0, -24.0), (-3.0, -12.0), (-3.0, 2.0)] {
+        b.set_pose(standing(dx, ds));
+        both(&mut a, &mut b, 1.0).await?;
+    }
     b.leave_town().await?;
     assert_eq!(b.core.hangar.fare, None);
     a.wait_until(5.0, "them back", |c| c.hangar.street.is_empty()).await?;

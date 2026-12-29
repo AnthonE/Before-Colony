@@ -184,7 +184,15 @@ pub fn publish_game(
     dev.set("map_open", map.0);
     let survival = core.welcome.is_some_and(|w| w.survival);
     dev.set("objective", objectives.current.map(|o| o.title(survival)).unwrap_or_default());
-    dev.set("waypoint", objectives.waypoint.as_ref().map(|w| w.1.clone()).unwrap_or_default());
+    dev.set(
+        "waypoint",
+        objectives
+            .waypoint
+            .as_ref()
+            .map(|w| w.1.clone())
+            .or(objectives.town_mark.clone())
+            .unwrap_or_default(),
+    );
     // The chart: what's picked on it, how far out the view is; the course set, how far it goes
     // and how many turns it takes; the auto-nav; and where the suit is, to see it get there.
     dev.set("chart_selected", chart.selected.map(|p| p.name(w)).unwrap_or_default());

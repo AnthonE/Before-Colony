@@ -151,6 +151,9 @@ pub const MOST: f32 = LEVELS[LEVELS.len() - 1] + 3.0;
 /// How long without an offence before the heat falls a level, s and ticks.
 pub const COOL: f32 = 28.0;
 pub const COOL_TICKS: u32 = 28 * TICK_HZ;
+/// Stopped at this level or under it's a ticket: the fine, and they drive on, whoever's riding with
+/// them still aboard. Over it the car goes with the Watch.
+pub const TICKET: u8 = 1;
 
 /// What the Watch sends out of its stations (`docs/FREE_ROAM.md`, 4; `docs/OPEN_CITY.md`, "Heat and
 /// the Watch"): its cars, and its Sirius hounds, the drones it flies low over the roads. (Its suits,

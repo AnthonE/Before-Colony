@@ -1216,20 +1216,17 @@ impl Session<'_> {
             Request::RunDown { pilot } => self.run_down(pilot).await,
             Request::Help { pilot, on } => self.help(pilot, on).await,
             Request::TakeFare { person } => {
-                // Stopped by someone standing in a lift's square: a fare, to another gate's.
+                // Stopped by someone hailing at a lift's kerb: a fare, to another gate's square.
                 if self.place != Place::Town || self.fare.is_some() {
                     return Ok(());
                 }
                 let tick = self.game.sector.tick.load(std::sync::atomic::Ordering::Acquire);
-                let from = self
-                    .game
-                    .plaza
-                    .pose_of(self.id)
-                    .and_then(|pose| self.game.street.pick_up(person, &pose, tick));
-                let Some(from) = from else {
+                let pose = self.game.plaza.pose_of(self.id);
+                let fare = bc_econ::wire::fare_for(person)
+                    .filter(|_| pose.is_some_and(|p| self.game.street.pick_up(person, &p, tick)));
+                let Some((to, pay)) = fare else {
                     return self.note("nobody there wants a ride", false).await;
                 };
-                let (to, pay) = crate::street::fare_for(person, from);
                 self.fare = Some((person, to, pay));
                 self.send(&Update::Fare { to: Some(to), pay }).await?;
                 self.note(format!("A FARE FOR {} · {pay} CR", crate::street::gate_name(to)), true).await
@@ -1824,7 +1821,9 @@ impl Session<'_> {
         let street = &self.game.street;
         let taken = match *req {
             Request::TakeParked { kerb } => {
-                street.take_parked(kerb, &pose, tick).map(|h| (h, Some(Offence::TookACar)))
+                // (A cab from a rank is the colony's, and anyone's to drive.)
+                let theirs = !bc_sim::colony::street::is_cab(kerb);
+                street.take_parked(kerb, &pose, tick).map(|h| (h, theirs.then_some(Offence::TookACar)))
             }
             Request::Jack { car } => street.jack(car, &pose, tick).map(|(h, kind)| {
                 let o = if kind == bc_sim::colony::street::Kind::Watch {
@@ -1835,7 +1834,7 @@ impl Session<'_> {
                 (h, Some(o))
             }),
             Request::TakeLeft { id } => street.take_left(id, &pose).map(|h| {
-                let theirs = h.left_by != Some(self.id);
+                let theirs = h.left_by != Some(self.id) && !h.from.is_cab();
                 (h, theirs.then_some(Offence::TookACar))
             }),
             _ => return Ok(()),
@@ -2255,20 +2254,23 @@ impl Session<'_> {
 
     /// What a stop owes the Watch (`crate::watch::Watch::take_fine`: the level they were stopped
     /// at, by its units, `crate::dispatch`, or on the client's word): its fine, as much of it as
-    /// the bay has (their car goes with it, and whoever was riding in it). With nothing left to
-    /// fine, the Watch walks them to a lift and sends them home.
+    /// the bay has. A ticket (`watch::TICKET`) is only that; over it their car goes with the Watch, and
+    /// whoever was riding in it. With nothing left to fine, the Watch walks them to a lift and sends them
+    /// home.
     async fn pay_the_watch(&mut self) -> anyhow::Result<()> {
         let Some(heat) = self.game.watch.take_fine(self.id) else { return Ok(()) };
-        // Their car goes with the Watch, whichever way they were stopped.
-        if let Some(held) = self.car.take() {
+        let owed = wire::watch_fine(heat);
+        let fine = owed.min(self.hangar.credits);
+        let ticket = heat <= bc_sim::colony::watch::TICKET && fine == owed;
+        if !ticket && let Some(held) = self.car.take() {
             self.game.street.drop_held(held);
         }
         // Their heat is nothing now: they hear so first.
         self.send_heat().await?;
-        let owed = wire::watch_fine(heat);
-        let fine = owed.min(self.hangar.credits);
         self.hangar.credits -= fine;
-        self.lose_fare().await?;
+        if !ticket {
+            self.lose_fare().await?;
+        }
         tracing::info!(session = self.id, slot = ?self.slot(), name = %self.callsign, heat, fine, "fined by the Watch");
         if fine < owed && self.place == Place::Town {
             // Nothing left to fine: the Watch walks them to a lift and sends them home.
@@ -2284,7 +2286,8 @@ impl Session<'_> {
             self.send_hangar().await?;
             self.publish_hangar();
         } else {
-            self.note(format!("THE WATCH HAS YOU · FINED {} CR", thousands(fine)), true).await?;
+            let on = if ticket { " · DRIVE ON" } else { "" };
+            self.note(format!("THE WATCH HAS YOU · FINED {} CR{on}", thousands(fine)), true).await?;
             self.send_hangar().await?;
         }
         self.save().await;

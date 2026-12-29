@@ -1073,7 +1073,7 @@ fn town_golden_wasm() {
 
 /// Hash of the town's street life (`colony::street`, `docs/FREE_ROAM.md`, P1): every lane, and every
 /// car and everyone on foot round the whole ring at a few ticks.
-const STREET_GOLDEN: u64 = 0xbeda_4c88_7fb4_c18a;
+const STREET_GOLDEN: u64 = 0x417f_fafe_e73d_de29;
 
 fn street_hash() -> u64 {
     use bc_sim::colony::street::{self, Kind, LANES, Pose};
@@ -1248,7 +1248,7 @@ fn census_golden_wasm() {
 
 /// Hash of the cars parked at the town's kerbs (`colony::street::each_parked`): every one round the
 /// whole ring, and the bays a spread of points stand in.
-const PARKED_GOLDEN: u64 = 0xd2e1_e54e_7a9e_9e77;
+const PARKED_GOLDEN: u64 = 0xc401_fd2f_7e8d_c213;
 
 fn parked_hash() -> u64 {
     use bc_sim::colony::street;

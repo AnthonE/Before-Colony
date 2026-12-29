@@ -46,34 +46,17 @@ seven nights running.
 
 `PHASES.md`, 0.2: a new pilot's first hour as good as anything in the genre. Only this is being built.
 
-The first three (`fh-`) came from playing the path end to end on 2026-12-29, in the order they block it.
-
-## fh-fare · Somebody visibly waiting for a ride *(client lane)*
-
-- **Read first:** `crates/bc-client-core/src/town.rs` (`fare_at_hand`, `radar`).
-- **Left:** a fare looks like anyone standing in a square: no mark in the view, none on the radar, and the
-  prompt comes only once the car has stopped within 9 m of them. Have them hail, and mark them.
-- **Machine check:** `scripts/quick.sh bc-client-core`; `scripts/e2e.sh town webgl2`.
-- **Look check:** CARRY A FARE done by hand from the first car, without being told where to look.
-- **Wire:** no.
+`fh-wake` came from playing the path end to end on 2026-12-29.
 
 ## fh-wake · The first view *(town lane)*
 
 - **Read first:** `RING.md`, "The look"; `crates/bc-sim/src/content/town.rs` (Hub Gate's square).
-- **Left:** a new pilot wakes looking over an empty grey square at a building site, the town's life far
-  off. The first ten seconds should sell the ring: the floor rising ahead, people, a car at hand.
+- **Left:** a new pilot wakes facing the boulevard rising ahead, the cabs and the people hailing past them
+  (`bc_client_core::town::first_light`), but the square is still bare grey floor and the skyline a building
+  site's frames. The first ten seconds should sell the ring.
 - **Machine check:** the town's goldens move only with the layout, named in the commit.
 - **Look check:** `scripts/pt showcase town` at High from where they wake, beside the references.
 - **Wire:** only if the layout moves.
-
-## fh-law · The first thing asked isn't a crime *(town lane)*
-
-- **Read first:** `OPEN_CITY.md`, "Heat and the Watch".
-- **Left:** TAKE A CAR, the first objective, is answered by SEEN TAKING A CAR · THE WATCH IS TOLD. Either the
-  first car is theirs to take (a pool car by the lift), or the game means it and says so.
-- **Machine check:** `scripts/quick.sh bc-server`; a step in `scripts/e2e.sh town webgl2`.
-- **Look check:** `scripts/pt`, the first car taken.
-- **Wire:** no.
 
 ## fr-v1 · The town far round the ring, steady *(client lane)*
 
@@ -102,12 +85,12 @@ The first three (`fh-`) came from playing the path end to end on 2026-12-29, in 
 ## peers-p0 · The objective's door marked in the view, on foot *(client lane)*
 
 - **Read first:** `PEERS.md`, "What we take", P0 item 3 (its last line); `UI.md`'s rules.
-- **Left:** flying, the objective has a waypoint in the view (◆, held at the edge: `map.rs`); on
-  foot only the map marks the door (`bc_client_core::objectives::waypoint_at`). Mark it in the view
-  on foot too, in the town and on Bay Row, by the same rules.
-- **Machine check:** `scripts/quick.sh bc-client-core`; `scripts/e2e.sh town webgl2`.
-- **Look check:** `scripts/pt` on the street with each of the street's objectives (TAKE A CAR,
-  CARRY A FARE, GO UP TO YOUR SUIT): `scripts/pt shot` with the marker on its place.
+- **Left:** the objective has a waypoint in the view (◆, held at the edge: `map.rs`) flying, and in the
+  town (`bc_client_core::town::Mark`). On Bay Row and in the bay only the map marks the door
+  (`bc_client_core::objectives::waypoint_at`). Mark it in the view there too, by the same rules.
+- **Machine check:** `scripts/quick.sh bc-client-core`; `scripts/e2e.sh base webgl2`.
+- **Look check:** `scripts/pt` in the bay and on Bay Row with each of their objectives: `scripts/pt shot`
+  with the marker on its place.
 - **Wire:** no.
 
 ## perf-ref · 60 fps at High on the reference machine *(client lane)*
@@ -241,3 +224,4 @@ closed them:
 | pvp-range, foot-pvp, voice, rep, snd-foot, elo, livery, wt-pin | 771ee68 (#77), 2026-11-24 |
 | ring-r15 (the cylinder's inside cleared, its homes refunded) | 7f61dce and 6a35e9b, 2026-12-29 |
 | fh-drone (a first drone a new pilot can kill), fh-path (the objectives in the hour's order) | "A first drone a new pilot can win", 2026-12-29 |
+| fh-fare (people hailing at the kerb, marked), fh-law (the first car is a cab, and nobody's crime) | "Cabs to take and fares to find", 2026-12-29 |

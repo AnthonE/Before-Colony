@@ -7,6 +7,7 @@
 
 use bc_client_core::objectives::{Here, Objective, ObjectiveInput, Objectives, waypoint_at};
 use bc_client_core::palette;
+use bc_client_core::town as town_foot;
 use bc_proto::NO_CHUNK;
 use bc_proto::snapshot::{cover, own_flags};
 use bc_sim::bodies::Body;
@@ -46,6 +47,8 @@ pub struct ObjectiveState {
     pub current: Option<Objective>,
     /// The waypoint: where, and its name.
     pub waypoint: Option<(Vec3, String)>,
+    /// What's marked in the town, on foot or at the wheel there (`bc_client_core::town::Mark`).
+    pub town_mark: Option<String>,
     /// What the objectives were checked against.
     input: ObjectiveInput,
 }
@@ -199,7 +202,11 @@ pub fn update_objectives(
     mut texts: Query<(&ObjectiveText, &mut Text)>,
     mut marker: Query<(&mut Node, &mut Visibility), (With<Waypoint>, Without<ObjectivePanel>)>,
     mut label: Query<&mut Text, (With<WaypointLabel>, Without<ObjectiveText>)>,
-    onfoot: Res<crate::onfoot::OnFoot>,
+    (onfoot, town_at, town_cars): (
+        Res<crate::onfoot::OnFoot>,
+        Res<crate::town::TownAt>,
+        Res<crate::town::TownCars>,
+    ),
 ) {
     let g = game.borrow();
     let core = &g.core;
@@ -271,6 +278,24 @@ pub fn update_objectives(
     state.input = input;
     state.waypoint =
         if afoot { None } else { current.and_then(|o| waypoint_at(core, o.waypoint(), from, t)) };
+    // In the town: the car to take, whoever's hailing, or the lift; and, with a fare aboard, the square
+    // they asked for, whatever the objective.
+    let mark = onfoot.town.as_ref().filter(|_| afoot).and_then(|t| {
+        let at = t.feet();
+        let mark = match (h.fare, current) {
+            (Some((to, _)), _) => Some(town_foot::lift_mark(at, Some(to))),
+            (None, Some(Objective::TakeACar)) => town_foot::cab_mark(at, &town_cars.taken),
+            (None, Some(Objective::CarryAFare)) if t.drive.is_none() => {
+                town_foot::cab_mark(at, &town_cars.taken)
+            }
+            (None, Some(Objective::CarryAFare)) => t.hailing.first().map(|(r, _)| town_foot::rider_mark(r)),
+            (None, Some(Objective::UpToYourSuit)) => Some(town_foot::lift_mark(at, None)),
+            _ => None,
+        }?;
+        let (p, far) = town_foot::mark_seen(&mark, at, town_at.s);
+        Some((p, mark.name, far))
+    });
+    state.town_mark = mark.as_ref().map(|m| m.1.clone());
     let shown = settings.0.objectives && ((in_sector && own.is_some()) || (afoot && current.is_some()));
     // The panel: hidden under the map, which lists them all.
     let want = if shown && current.is_some() && !open.0 { Visibility::Inherited } else { Visibility::Hidden };
@@ -283,8 +308,8 @@ pub fn update_objectives(
         let n = order.iter().filter(|x| x.available(&input) && done & x.bit() != 0).count();
         let progress =
             o.progress(&input, downed).map_or(String::new(), |(a, b)| format!("   {a}/{b}{}", unit(o)));
-        let dist =
-            state.waypoint.as_ref().map_or(String::new(), |(p, _)| format!("   {}", km(p.distance(from))));
+        let far = state.waypoint.as_ref().map(|(p, _)| p.distance(from)).or(mark.as_ref().map(|m| m.2));
+        let dist = far.map_or(String::new(), |d| format!("   {}", km(d)));
         for (which, mut text) in &mut texts {
             let s = match which {
                 // (The key that works where the pilot is: the chart, flying.)
@@ -304,9 +329,10 @@ pub fn update_objectives(
 
     // The waypoint in the world: on its point, or at the edge of the view toward it.
     let Ok((mut node, mut vis)) = marker.single_mut() else { return };
-    let (Some((p, name)), true, Ok((cam, cam_tf))) =
-        (state.waypoint.clone(), shown && !open.0, camera.single())
-    else {
+    let point = state.waypoint.clone().map(|(p, name)| (p, name, p.distance(from))).or(mark);
+    // (A fare aboard is led on to their square with the objectives done, too.)
+    let shown = (shown && !open.0) || (afoot && h.fare.is_some());
+    let (Some((p, name, far)), true, Ok((cam, cam_tf))) = (point, shown, camera.single()) else {
         vis.set_if_neq(Visibility::Hidden);
         return;
     };
@@ -322,7 +348,7 @@ pub fn update_objectives(
     node.left = Val::Px(spot.x);
     node.top = Val::Px(spot.y + 8.0);
     if let Ok(mut l) = label.single_mut() {
-        let s = format!("{name} {}", km(p.distance(from)));
+        let s = format!("{name} {}", km(far));
         if l.0 != s {
             l.0 = s;
         }

@@ -81,6 +81,11 @@ pub enum Origin {
 }
 
 impl Origin {
+    /// Whether it's a cab from a rank by a lift: the colony's, and anyone's to drive.
+    pub fn is_cab(self) -> bool {
+        matches!(self, Origin::Kerb(k) if street::is_cab(k))
+    }
+
     fn of(car: &LeftCar) -> Option<Origin> {
         car.kerb.map(Origin::Kerb).or(car.car.map(Origin::Traffic))
     }
@@ -347,33 +352,29 @@ impl Street {
         true
     }
 
-    /// A pilot stopped at `pose` takes `person` as a fare: someone standing in a lift's square
-    /// within hail of their car, not down and not already gone. They're off the street from now
-    /// (till [`Street::set_down`], or [`FARE_TICKS`]); the lift whose square they stood in.
-    pub fn pick_up(&self, person: u32, pose: &PersonPose, tick: u32) -> Option<u16> {
-        if pose.floor != RING_DECK || !pose.driving() || pose.speed > 3.0 {
-            return None;
+    /// A pilot stopped at `pose` takes `person` as a fare: someone waiting for a ride by a lift
+    /// (`street::rider`) within hail of their car, not down and not already gone. They're off the
+    /// street from now (till [`Street::set_down`], or [`FARE_TICKS`]). Whether they got in.
+    pub fn pick_up(&self, person: u32, pose: &PersonPose, tick: u32) -> bool {
+        let Some(r) = street::rider(person) else { return false };
+        let s = town::deck_s(r.t);
+        if pose.floor != RING_DECK
+            || !pose.driving()
+            || pose.speed > 3.0
+            || apart((pose.x, pose.s), (r.x, s)) > HAIL
+        {
+            return false;
         }
-        let t = town::town_t(pose.s);
-        let mut found = None;
-        street::each_person(pose.x - HAIL, pose.x + HAIL, t - HAIL, t + HAIL, tick, 0.0, &mut |p| {
-            if p.id == person && p.pose == street::Pose::Stand && (p.x - pose.x).hypot(p.t - t) <= HAIL {
-                found = Some(*p);
-            }
-        });
-        let p = found?;
-        let from = lift_near(p.x, town::deck_s(p.t), SQUARE)?;
-        let mut inner = self.lock()?;
+        let Some(mut inner) = self.lock() else { return false };
         inner.get_up(tick);
         if inner.is_down(person) || inner.crowd.has(person) {
-            return None;
+            return false;
         }
-        let s = town::deck_s(p.t);
         inner.lie(
             district_at(s),
-            Down { id: p.id, x: p.x, s, yaw: p.yaw, until: tick + FARE_TICKS, away: true },
+            Down { id: r.id, x: r.x, s, yaw: 0.0, until: tick + FARE_TICKS, away: true },
         );
-        Some(from)
+        true
     }
 
     /// A fare set down (or lost): back on the street, where the town has them.
@@ -638,31 +639,12 @@ impl Street {
     }
 }
 
-/// How near a stopped car someone hails it from, m; how near a lift's step counts as its square;
-/// and how long a fare stays off the street at most, ticks.
+/// How near a stopped car someone hails it from, m, and how long a fare stays off the street at most,
+/// ticks.
 pub const HAIL: f32 = 12.0;
-pub const SQUARE: f32 = 190.0;
 pub const FARE_TICKS: u32 = 20 * 60 * TICK_HZ;
 /// How near the lift's step a fare is set down, m.
 pub const SET_DOWN: f32 = 60.0;
-
-/// The lift whose step is within `reach` m of `(x, s)` on the ring's floor, if one is.
-pub fn lift_near(x: f32, s: f32, reach: f32) -> Option<u16> {
-    (0..town::LIFTS).find(|k| {
-        let (lx, lt) = town::out_of_the_lift(*k);
-        apart((x, s), (lx, town::deck_s(lt))) <= reach
-    })
-}
-
-/// Where the fare `person` from lift `from`'s square asks to go, and what they pay: another lift's
-/// square, one to three round from theirs, [`bc_econ::wire::FARE_PER_KM`] a kilometre of the way.
-pub fn fare_for(person: u32, from: u16) -> (u16, u64) {
-    let hops = 1 + (town::mix(person, u32::from(from), 0xFA2E) % 3) as u16;
-    let back = town::mix(person, 7, 0xFA2E) & 1 == 1;
-    let to = if back { (from + town::LIFTS - hops) % town::LIFTS } else { (from + hops) % town::LIFTS };
-    let km = f32::from(hops) * town::ROUND / f32::from(town::LIFTS) / 1_000.0;
-    (to, (km * bc_econ::wire::FARE_PER_KM as f32).round() as u64)
-}
 
 /// What lift `k`'s square is called: Hub Gate, or the district it opens on.
 pub fn gate_name(k: u16) -> &'static str {
@@ -874,39 +856,45 @@ mod tests {
     }
 
     #[test]
-    fn a_fare_is_someone_standing_in_a_lifts_square_by_a_stopped_car() {
+    fn a_fare_is_someone_hailing_by_a_lift_from_a_stopped_car() {
+        use bc_econ::wire::fare_for;
         let (x, t) = town::out_of_the_lift(0);
-        let mut who = None;
+        let (mut who, mut idler) = (None, None);
+        street::each_rider(0, &mut |r| who = who.or(Some(*r)));
         street::each_person(x - 110.0, x - 15.0, t + 15.0, t + 110.0, 0, 0.0, &mut |p| {
             if p.pose == street::Pose::Stand {
-                who = who.or(Some(*p));
+                idler = idler.or(Some(*p));
             }
         });
-        let p = who.expect("somebody standing in Hub Gate's square");
+        let (p, idler) = (who.expect("somebody hailing"), idler.expect("somebody standing about"));
         let by =
             |dx: f32, speed: f32, ride: u8| PersonPose { speed, ..at(p.x + dx, town::deck_s(p.t), ride) };
         let street = Street::default();
         // Not on foot, not driving past, not from across the square.
-        assert_eq!(street.pick_up(p.id, &by(3.0, 0.0, 0), 0), None);
-        assert_eq!(street.pick_up(p.id, &by(3.0, 9.0, RIDE_CAR), 0), None);
-        assert_eq!(street.pick_up(p.id, &by(30.0, 0.0, RIDE_CAR), 0), None);
-        // Stopped beside them: taken, from Hub Gate's square; gone from the street, and not twice.
-        assert_eq!(street.pick_up(p.id, &by(3.0, 0.0, RIDE_CAR), 0), Some(0));
-        assert_eq!(street.pick_up(p.id, &by(3.0, 0.0, RIDE_CAR), 1), None);
+        assert!(!street.pick_up(p.id, &by(3.0, 0.0, 0), 0));
+        assert!(!street.pick_up(p.id, &by(3.0, 9.0, RIDE_CAR), 0));
+        assert!(!street.pick_up(p.id, &by(30.0, 0.0, RIDE_CAR), 0));
+        // Nor somebody only standing about.
+        let beside = at(idler.x, town::deck_s(idler.t), RIDE_CAR);
+        assert!(!street.pick_up(idler.id, &beside, 0) && fare_for(idler.id).is_none());
+        // Stopped beside them: taken; gone from the street, and not twice.
+        assert!(street.pick_up(p.id, &by(3.0, 0.0, RIDE_CAR), 0));
+        assert!(!street.pick_up(p.id, &by(3.0, 0.0, RIDE_CAR), 1));
         assert!(street.down(1).iter().any(|d| d.id == p.id && d.away));
         assert!(!street.hit(p.id, &by(1.0, 9.0, RIDE_CAR), 2), "nobody's there to hit");
-        // Where to: another gate, one to three round, paid by the way.
-        let (to, pay) = fare_for(p.id, 0);
-        assert!(to != 0 && to < town::LIFTS);
-        let hops = u64::from(to.min(town::LIFTS - to));
-        // (A gate to the next is a sixth of the ring: π km.)
-        assert_eq!(pay, (hops as f32 * std::f32::consts::PI * 40.0).round() as u64, "{hops} gates round");
+        // Where to: another gate, one to three on the way their side of the road runs, paid by the way.
+        street::each_rider(0, &mut |r| {
+            let (to, pay) = fare_for(r.id).expect("they want a ride");
+            assert!(to != 0 && to < town::LIFTS);
+            let hops = u64::from(if r.dir > 0.0 { to } else { town::LIFTS - to });
+            assert!((1..=3).contains(&hops), "{hops} gates on");
+            // (A gate to the next is a sixth of the ring: π km.)
+            assert_eq!(pay, (hops as f32 * std::f32::consts::PI * 40.0).round() as u64);
+        });
         assert_eq!((gate_name(0), gate_name(1)), ("HUB GATE", "TOWER HILL"));
         // Set down, they're back on the street.
         street.set_down(p.id);
         assert!(street.down(3).is_empty());
-        assert_eq!(lift_near(x, town::deck_s(t), 5.0), Some(0));
-        assert_eq!(lift_near(x, town::deck_s(t) + 800.0, SQUARE), None);
     }
 
     #[test]

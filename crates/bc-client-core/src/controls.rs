@@ -107,12 +107,12 @@ pub const BINDINGS: &[Binding] = &[
     b(
         Group::Town,
         "F (at the wheel)",
-        "A fare: stopped by someone waiting in a lift's square, take them where they're going for the fare; F again sets them down unpaid",
+        "A fare: stopped by someone hailing at the kerb by a lift, take them where they're going for the fare; F again sets them down unpaid",
     ),
     b(
         Group::Town,
         "The Watch",
-        "Knocks, driving where people walk and running someone down raise its heat (◆). Its cars come: stopped with one near, you're fined and the car goes. Out of their sight, it cools",
+        "Knocks, driving where people walk and running someone down raise its heat (◆). Its cars come: stopped with one near, you're fined, and past the first ◆ the car goes. Out of their sight, it cools",
     ),
     b(
         Group::Flight,

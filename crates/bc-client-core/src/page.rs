@@ -161,9 +161,12 @@ pub struct Radar {
     pub lifts: Vec<[f32; 2]>,
     /// The Watch's cars after them, `[x, s]`.
     pub watch: Vec<[f32; 2]>,
-    /// Where they're bound, however far, `[x, s]`: their fare's square, or the nearest lift home.
+    /// The people hailing a ride, while they could take one, `[x, s]`.
+    pub hailing: Vec<[f32; 2]>,
+    /// Where they're bound, however far, `[x, s]`: their fare's square, or the nearest of those hailing,
+    /// or the nearest lift home.
     pub goal: [f32; 2],
-    /// The goal's a fare's.
+    /// The goal's a fare's, aboard or hailing.
     pub fare: bool,
 }
 

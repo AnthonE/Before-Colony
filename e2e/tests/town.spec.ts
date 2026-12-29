@@ -6,8 +6,8 @@ import { quantiles, townSampler, townSampling, type TownSample } from "./perf";
 // The ring's town, in the browser (`scripts/e2e.sh town`: survival as the game runs it, no
 // drones; `docs/FREE_ROAM.md`). A new pilot wakes on the street at Hub
 // Gate's lift: the town is drawn round them, its traffic and its people about; they walk out to the
-// boulevard, take a car from a kerb and drive it off, get out, walk back to the lift and ride up to
-// their bay, and come back down by Q at its airlock. Two pilots in two browsers wake there and one
+// boulevard, take a cab from the rank, pick up somebody hailing past it, get out, walk back to the
+// lift and ride up to their bay, and come back down by Q at its airlock. Two pilots in two browsers wake there and one
 // sees the other in the square. The walking is the dev hook's (a guide walks the pilot's legs).
 
 const push = (page: Page, cmd: Record<string, unknown>) =>
@@ -105,15 +105,15 @@ test("a new pilot wakes in the town, walks it, drives a car off, rides up to the
   const sampler = townSampler(page);
   const loaded = Date.now();
   const marks: [string, number][] = [];
-  // Awake at Hub Gate's lift's door, on the floor of its square, in Charter Square, told where
-  // their suit is; the town drawn round them, its people and its traffic about.
+  // Awake on the floor of Hub Gate's square, by its lift, told where their suit is, the cab to take
+  // marked; the town drawn round them, its people and its traffic about.
   let s = await awake(page, "Tester");
   await expect(page.locator("#news")).toContainText("UP THE SPOKE'S LIFT", { timeout: 30_000 });
   const [x0, , h0] = townFeet(s);
-  expect(x0).toBeLessThan(-40);
-  expect(x0).toBeGreaterThan(-46);
+  expect(x0).toBeLessThan(-48);
+  expect(x0).toBeGreaterThan(-52);
   expect(Math.abs(h0)).toBeLessThan(0.2);
-  expect(s.town_district).toBe("CHARTER SQUARE");
+  await until(page, "the cab marked", (s) => s.objective === "TAKE A CAR" && s.waypoint === "CAB", 60_000);
   s = await until(page, "the town drawn", (s) => s.town_cells > 10 && s.town_tris > 20_000, 240_000);
   s = await until(page, "its life", (s) => s.town_people > 3 && s.town_cars > 3, 120_000);
   console.log(`the town: ${s.town_cells} cells, ${s.town_tris} triangles, ${s.town_people} people, ${s.town_cars} cars`);
@@ -132,14 +132,14 @@ test("a new pilot wakes in the town, walks it, drives a car off, rides up to the
   s = await until(page, "the boulevard", (s) => !s.town_walking_to && Math.abs(townFeet(s)[0] + 36) < 1.5, 240_000);
   await page.screenshot({ path: "artifacts/town-boulevard.png" });
 
-  // To the nearest car at a kerb: taken, pulled out of its bay and stopped again (W the throttle,
-  // Space the handbrake), and left where it stands.
+  // To the rank's front cab: taken, driven a little and stopped (W the throttle, Space the
+  // handbrake), and nobody minds.
   await push(page, { cmd: "walk_to", spot: "car" });
   s = await until(page, "a car at hand", (s) => s.focus === "car" && !s.town_walking_to, 600_000);
   marks.push(["walk", Date.now()]);
   // Their steps heard on the way (over the whole of it: a slow frame can cover a short walk whole).
   expect(s.audio_steps).toBeGreaterThan(steps0);
-  await expect(page.locator("#use")).toContainText("TAKE THE CAR");
+  await expect(page.locator("#use")).toContainText("TAKE THE CAB");
   const [cx, cs] = townFeet(s);
   await push(page, { cmd: "use" });
   s = await until(page, "at the wheel", (s) => s.town_driving === true, 60_000);
@@ -153,7 +153,25 @@ test("a new pilot wakes in the town, walks it, drives a car off, rides up to the
   await page.keyboard.up("Space");
   const [dx, ds] = townFeet(s);
   expect(Math.hypot(dx - cx, ds - cs)).toBeGreaterThan(1);
-  if (s.town_driving) await push(page, { cmd: "use" });
+  // On to those hailing past the rank, a nudge at a time: F has one aboard, and their stop is marked.
+  s = await until(page, "a fare marked", (s) => String(s.waypoint).startsWith("FARE"), 60_000);
+  expect(s.town_heat).toBe(0);
+  for (let k = 0; k < 12 && !s.town_hail; k++) {
+    await page.keyboard.down("KeyW");
+    await until(page, "a nudge", (s) => s.town_speed > 1.5, 120_000);
+    await page.keyboard.up("KeyW");
+    await page.keyboard.down("Space");
+    await until(page, "stopped again", (s) => Math.abs(s.town_speed) < 0.5, 120_000);
+    await page.keyboard.up("Space");
+    s = await until(page, "settled", (s) => Math.abs(s.town_speed) < 0.05, 60_000);
+  }
+  expect(s.town_hail).toBe(true);
+  await expect(page.locator("#use")).toContainText(/TAKE .+ TO .+ CR/);
+  await page.screenshot({ path: "artifacts/town-hailed.png" });
+  await page.keyboard.press("KeyF");
+  s = await until(page, "a fare aboard", (s) => s.town_fare >= 0, 60_000);
+  expect(String(s.waypoint)).not.toContain("FARE");
+  await push(page, { cmd: "use" });
   s = await until(page, "out of the car", (s) => s.town_driving === false, 60_000);
   marks.push(["drive", Date.now()]);
 

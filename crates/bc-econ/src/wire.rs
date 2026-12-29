@@ -322,6 +322,19 @@ pub struct TakenDistrict {
 /// What a fare pays for each kilometre round the ring between its two squares, credits.
 pub const FARE_PER_KM: u64 = 40;
 
+/// Where `person`, waiting for a ride by a lift (`bc_sim::colony::street::rider`), asks to go, and what
+/// they pay: another lift's square, on round the way their side of the road runs, so nobody has to
+/// turn about. The first at each kerb wants the next one; the rest up to three on. `None` if they
+/// aren't waiting for a ride.
+pub fn fare_for(person: u32) -> Option<(u16, u64)> {
+    use bc_sim::colony::{street, town};
+    let r = street::rider(person)?;
+    let hops = if person & 15 == 8 { 1 } else { 1 + (town::mix(person, 0, 0xFA2E) % 3) as u16 };
+    let to = if r.dir > 0.0 { r.lift + hops } else { r.lift + town::LIFTS - hops } % town::LIFTS;
+    let km = f32::from(hops) * town::ROUND / f32::from(town::LIFTS) / 1_000.0;
+    Some((to, (km * FARE_PER_KM as f32).round() as u64))
+}
+
 /// The Watch's fine for a pilot caught wanted at `heat` (1 to 5), credits (`bc_sim::colony::watch`'s).
 pub fn watch_fine(heat: u8) -> u64 {
     bc_sim::colony::watch::fine(heat)

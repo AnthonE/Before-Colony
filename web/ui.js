@@ -1180,6 +1180,17 @@
     }
     g.fillStyle = "#9fe8ff";
     for (const [x, s] of r.lifts) g.fillRect(x * k - 3 * dpr, -s * k - 3 * dpr, 6 * dpr, 6 * dpr);
+    // Those hailing a ride: amber, a ring round each.
+    g.fillStyle = g.strokeStyle = "#ffb547";
+    g.lineWidth = dpr;
+    for (const [x, s] of r.hailing) {
+      g.beginPath();
+      g.arc(x * k, -s * k, 2 * dpr, 0, Math.PI * 2);
+      g.fill();
+      g.beginPath();
+      g.arc(x * k, -s * k, 4 * dpr, 0, Math.PI * 2);
+      g.stroke();
+    }
     // The Watch's: red, blinking.
     if (Math.floor(performance.now() / 300) % 2 === 0 || r.watch.length === 0) g.fillStyle = "#ff5b4f";
     else g.fillStyle = "#ffd0cc";

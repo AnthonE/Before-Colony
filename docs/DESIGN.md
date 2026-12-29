@@ -787,9 +787,9 @@ held at the edge of the view while it's off it.
 
 | Objective | Done when | Waypoint |
 |---|---|---|
-| TAKE A CAR (survival) | at a car's wheel | none yet on foot (`NOW.md` §peers-p0) |
-| CARRY A FARE (survival) | a fare carried and paid | the radar's, to the square they asked for |
-| GO UP TO YOUR SUIT (survival) | in the bay | the top line's arrow to the nearest lift |
+| TAKE A CAR (survival) | at a car's wheel | the front cab of the nearest rank |
+| CARRY A FARE (survival) | a fare carried and paid | the nearest person hailing and what they'd pay (on foot, a cab); then the lift they asked for |
+| GO UP TO YOUR SUIT (survival) | in the bay | the nearest lift |
 | ARM YOUR SUIT (survival) | every weapon mount of the bay's suit filled (the worn Argo's beam rifle is in the stores, not on it) | flying, the dock |
 | DOWN A DRONE | a drone downed (survival: the scout off the dock, below) | the nearest drone in sight, else their patrols over the field |
 | COME HOME AND GET PAID (survival) | a sortie home, or lost, with a bounty on its sheet | the dock |
