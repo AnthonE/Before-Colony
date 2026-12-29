@@ -114,11 +114,15 @@ test("a pilot works their bay, launches through its doors, and docks home", asyn
   await until(page, "the terminal closed", (s) => !s.terminal, 60_000);
   await use(page, "suit");
   await until(page, "the suit's console", (s) => s.terminal === "suit", 60_000);
-  // It opens on what needs work (the torso's tired radiators), the suit in its gantry framed in
-  // the middle (the page asks the game for the view).
+  // It opens on what needs doing first (the beam rifle in their stores, not on the suit), the suit
+  // in its gantry framed in the middle (the page asks the game for the view). Enter fits it.
   await expect(page.locator("#terminal")).toHaveClass(/refitting/);
-  await expect(page.locator(".refit-slots button.active")).toContainText("TORSO");
+  await expect(page.locator(".refit-slots button.active")).toContainText("WEAPONS");
+  await expect(page.locator(".refit-launch")).toContainText("NO BEAM RIFLE ON IT");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".refit-launch")).toContainText("READY TO LAUNCH", { timeout: 30_000 });
   await expect(page.locator("#term-body")).toContainText("AS IT WOULD LAUNCH");
+  // The torso's tired radiators.
   await page.click('.refit-slots [data-slot="torso"]');
   await page.click('[data-act="overhaul"][data-part="torso"]');
   await expect(page.locator("#term-log")).toContainText("OVERHAULED RADIATORS", { timeout: 30_000 });
