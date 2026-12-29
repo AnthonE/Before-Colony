@@ -837,7 +837,7 @@ impl Predictor {
         let ground = GroundPose {
             body,
             aloft: footing == Footing::Aloft,
-            up: crate::interp::ground_up(body, p, pos, probe.map_or(Vec3::Y, |pr| pr.normal)),
+            up: p.rot * probe.map_or(Vec3::Y, |pr| pr.normal),
             rel_vel: p.rot * local.vel,
             height: probe.map_or(0.0, |pr| pr.dist),
         };

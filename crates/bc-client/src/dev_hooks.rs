@@ -54,7 +54,7 @@ fn stamp(mut status: ResMut<DevStatus>) {
 }
 
 /// Below this frame rate every frame publishes: frames come in bunches on a page drawing in
-/// software (a quick one, then one seconds long, even a minute with a terminal open over the city),
+/// software (a quick one, then one seconds long, even a minute with a terminal open),
 /// and a frame skipped for coming soon after the last would leave a test reading a state the game
 /// has left (a terminal Esc has closed) for as long as the next one takes.
 const SLOW_FPS: f32 = 8.0;
@@ -107,9 +107,8 @@ fn hide_boot_overlay() {
 }
 
 /// Dev hook (`aim_hostile`): while on, the aim follows the nearest hostile suit, as a pilot's mouse
-/// would, the crosshair (the eye's line along the aim, `bc_client_core::aimpoint`) on its middle
-/// (in the Blast Hall with none in sight, the target the pilot's drill has lit); and, on or off,
-/// how far off that suit is (`hostile_range`, m; -1: none in sight).
+/// would, the crosshair (the eye's line along the aim, `bc_client_core::aimpoint`) on its middle;
+/// and, on or off, how far off that suit is (`hostile_range`, m; -1: none in sight).
 pub fn aim_hook(
     cmds: Res<crate::page::UiCmds>,
     mut aim: ResMut<crate::input::Aim>,
@@ -140,15 +139,9 @@ pub fn aim_hook(
         .map(|tr| tr.sample(t, &w.bodies).pos - me.pos)
         .min_by(|a, b| a.length_squared().total_cmp(&b.length_squared()));
     dev.set("hostile_range", nearest.map_or(-1.0, |r| f64::from(r.length())));
-    let in_hall = core.inside() && bc_sim::colony::hall::in_hall(me.pos);
     let eye = bc_client_core::aimpoint::eye(core).map_or(me.pos, |(e, _)| e);
-    let target = || {
-        let k = t.max(0.0).floor();
-        let lit = usize::from(w.drill.lit());
-        Some(bc_sim::colony::hall::target(lit, k as u32, (t - k) as f32) - eye)
-    };
-    if *on && let Some(r) = nearest.map(|r| r + me.pos - eye).or_else(|| in_hall.then(target).flatten()) {
-        aim.dir = r.normalize_or(aim.dir);
+    if *on && let Some(r) = nearest {
+        aim.dir = (r + me.pos - eye).normalize_or(aim.dir);
     }
 }
 
@@ -169,7 +162,6 @@ pub fn publish_game(
     use bc_proto::PilotKind;
     dev.set("own_muzzles", strikes.own_muzzles);
     dev.set("own_traces", strikes.own_traces);
-    dev.set("target_flashes", strikes.target_flashes);
     use bc_sim::content::WeaponClass;
     dev.set("link", link.0.name());
     dev.set("reconnects", link.0.reconnects);
@@ -316,7 +308,6 @@ pub fn publish_game(
         match surface.map(|s| s.body) {
             Some(bc_proto::BodyRef::Rock(r)) => format!("rock:{r}"),
             Some(bc_proto::BodyRef::Landmark(k)) => format!("landmark:{k}"),
-            Some(bc_proto::BodyRef::City) => "city".to_string(),
             Some(bc_proto::BodyRef::Bay(n)) => format!("bay:{n}"),
             None => String::new(),
         },

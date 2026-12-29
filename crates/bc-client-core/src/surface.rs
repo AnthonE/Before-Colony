@@ -16,7 +16,7 @@ use bc_sim::flight::FlightState;
 use bc_sim::ground::{
     CATCH_LEAVE, CATCH_RANGE, CATCH_SPEED, Footing, LEVEL_RANGE, LEVEL_SPEED, RELEASE_SPEED, STANCE,
 };
-use glam::{Quat, Vec3};
+use glam::Vec3;
 
 /// The sector's bodies: its field of rocks (from the Welcome's seed) and the landmarks it has.
 #[derive(Clone, Debug)]

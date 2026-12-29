@@ -17,25 +17,17 @@ mod beams;
 #[cfg(target_arch = "wasm32")]
 mod blast;
 #[cfg(target_arch = "wasm32")]
-mod board;
-#[cfg(target_arch = "wasm32")]
 mod camera;
 #[cfg(target_arch = "wasm32")]
 mod chart;
 #[cfg(target_arch = "wasm32")]
 mod chat;
 #[cfg(target_arch = "wasm32")]
-mod city;
-#[cfg(target_arch = "wasm32")]
-mod city_hour;
-#[cfg(target_arch = "wasm32")]
 mod cockpit;
 #[cfg(target_arch = "wasm32")]
 mod colony;
 #[cfg(target_arch = "wasm32")]
 mod config;
-#[cfg(target_arch = "wasm32")]
-mod course;
 #[cfg(target_arch = "wasm32")]
 mod damage;
 #[cfg(target_arch = "wasm32")]
@@ -55,13 +47,11 @@ mod hangar;
 #[cfg(target_arch = "wasm32")]
 mod holo;
 #[cfg(target_arch = "wasm32")]
-mod homes;
+mod hour;
 #[cfg(target_arch = "wasm32")]
 mod hud;
 #[cfg(target_arch = "wasm32")]
 mod input;
-#[cfg(target_arch = "wasm32")]
-mod inside;
 #[cfg(target_arch = "wasm32")]
 mod instruments;
 #[cfg(target_arch = "wasm32")]
@@ -117,8 +107,6 @@ mod shade;
 #[cfg(target_arch = "wasm32")]
 mod showcase;
 #[cfg(target_arch = "wasm32")]
-mod signs;
-#[cfg(target_arch = "wasm32")]
 mod sky;
 #[cfg(target_arch = "wasm32")]
 mod station;
@@ -128,8 +116,6 @@ mod suits_vis;
 mod terminal;
 #[cfg(target_arch = "wasm32")]
 mod town;
-#[cfg(target_arch = "wasm32")]
-mod trams;
 #[cfg(target_arch = "wasm32")]
 mod transport;
 #[cfg(target_arch = "wasm32")]

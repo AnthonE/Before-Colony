@@ -1,20 +1,13 @@
-//! The launch shot: after the bay's catapult cuts to black, the camera opens outside, by where the
-//! suit comes out, and watches it go before handing over to the chase camera.
-//!
-//! - **Into space**, the suit is thrown out of its pilot's own bay door on the spinning bay ring
-//!   (`bc_sim::colony::hub`): the camera rides with it a little ahead and to the side, outside
-//!   the ring, its up toward the colony's axis (the bay's), so the open door and the ring wheel
-//!   away behind the suit.
-//! - **Into the colony** (Q at the cockpit), it comes out of the port in the end cap's inner face
-//!   behind the inner gate: the suit as drawn eases out of the port to where it really is (the
-//!   server put it by the gate), and the camera looks back at it with the cap behind.
+//! The launch shot: after the bay's catapult cuts to black, the camera opens outside, where the suit
+//! is thrown out of its pilot's own bay door on the spinning bay ring (`bc_sim::colony::hub`), and
+//! watches it go before handing over to the chase camera. It rides with the suit a little ahead and
+//! to the side, outside the ring, its up toward the colony's axis (the bay's), so the open door and
+//! the ring wheel away behind.
 //!
 //! The shot holds for [`HOLD_SECS`], then blends into the chase camera over [`BLEND_SECS`]; any
 //! flight key cuts it short. Only the drawing: the suit flies as the server flies it throughout.
 
-use bc_sim::colony::frame::up_at;
 use bc_sim::colony::hub::bay_pose;
-use bc_sim::colony::interior::INNER_PORT;
 use bevy::prelude::*;
 
 use crate::camera::MainCamera;
@@ -26,17 +19,13 @@ use crate::view::{CameraTarget, DrawnBodies};
 /// How long the shot holds outside, s, and how long it blends into the chase camera after, s.
 pub const HOLD_SECS: f32 = 2.6;
 pub const BLEND_SECS: f32 = 1.2;
-/// Inside the colony, how long the suit as drawn takes to come out of the port to where it is, s.
-const EMERGE_SECS: f32 = 1.4;
 
 /// The shot going on, if any.
 #[derive(Resource, Default, Clone, Copy, Debug)]
 pub struct LaunchShot {
     /// When it began (the page's clock, s).
     since: Option<f64>,
-    /// Into the colony (the port), rather than out of a bay door.
-    inside: bool,
-    /// The bay the suit came out of (outside).
+    /// The bay the suit came out of.
     pub bay: u8,
     /// The camera's place round the suit and its up, fixed as the shot begins (sector frame).
     ahead: Vec3,
@@ -66,18 +55,6 @@ impl LaunchShot {
         let from = self.cut.map_or(since + f64::from(HOLD_SECS), |c| c.min(since + f64::from(HOLD_SECS)));
         smoothstep(0.0, BLEND_SECS, (now - from) as f32)
     }
-
-    /// Inside the colony: how far the own suit is drawn from where it is, coming out of the port
-    /// (`pos`: where it is, in the colony's frame).
-    pub fn emerging(&self, now: f64, pos: Vec3) -> Vec3 {
-        match self.t(now) {
-            Some(t) if self.inside && t < EMERGE_SECS => {
-                let left = (1.0 - t / EMERGE_SECS).powi(3);
-                Vec3::X * ((INNER_PORT.x - pos.x) * left)
-            }
-            _ => Vec3::ZERO,
-        }
-    }
 }
 
 fn smoothstep(lo: f32, hi: f32, x: f32) -> f32 {
@@ -106,30 +83,20 @@ pub fn begin_launch_shot(
         return;
     }
     let now = crate::net::now_s();
-    let inside = g.core.welcome.is_some_and(|w| w.interior);
     let bay = g.core.hangar.bay;
-    let (ahead, side, up) = if inside {
-        // Down the colony, its up toward the axis.
-        let at = g.core.own_view().map_or(bc_sim::colony::interior::INNER_GATE, |v| v.pos);
-        let up = up_at(at);
-        (Vec3::X, Vec3::X.cross(up).normalize_or(Vec3::Z), up)
-    } else {
-        // Out of the door, its up toward the axis, the side the way the spin carries the bay.
-        let tick = bodies.t.max(0.0);
-        let p = bay_pose(bay, tick.floor() as u32, tick.fract() as f32);
-        (p.rot * -Vec3::X, p.rot * Vec3::Z, p.rot * -Vec3::Y)
-    };
-    *shot = LaunchShot { since: Some(now), inside, bay, ahead, side, up, cut: None, count: shot.count + 1 };
-    if !inside {
-        ui.news(
-            format!("BAY {bay:02} · OUT OF ITS DOOR · HOME: AT REST IN THE DOCK'S RING OFF THE HUB'S MOUTH"),
-            false,
-        );
-    }
+    // Out of the door, its up toward the axis, the side the way the spin carries the bay.
+    let tick = bodies.t.max(0.0);
+    let p = bay_pose(bay, tick.floor() as u32, tick.fract() as f32);
+    let (ahead, side, up) = (p.rot * -Vec3::X, p.rot * Vec3::Z, p.rot * -Vec3::Y);
+    *shot = LaunchShot { since: Some(now), bay, ahead, side, up, cut: None, count: shot.count + 1 };
+    ui.news(
+        format!("BAY {bay:02} · OUT OF ITS DOOR · HOME: AT REST IN THE DOCK'S RING OFF THE HUB'S MOUTH"),
+        false,
+    );
 }
 
-/// While the shot is on, the camera: placed round the suit as drawn, looking back at it (the door,
-/// or the port, behind it), then easing into the chase camera `follow` placed this frame.
+/// While the shot is on, the camera: placed round the suit as drawn, looking back at it (the door
+/// behind it), then easing into the chase camera `follow` placed this frame.
 pub fn launch_camera(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -153,11 +120,8 @@ pub fn launch_camera(
     // Ahead of the suit and to the side, swinging round behind it as the hold goes on.
     let u = smoothstep(0.0, HOLD_SECS, t);
     let (ahead, side, up) = (shot.ahead, shot.side, shot.up);
-    let (near, far) = if shot.inside {
-        (ahead * 70.0 + side * 30.0 + up * 12.0, ahead * 20.0 + side * 45.0 + up * 18.0)
-    } else {
-        (ahead * 55.0 + side * 40.0 + up * 18.0, ahead * 15.0 + side * 55.0 + up * 22.0)
-    };
+    let near = ahead * 55.0 + side * 40.0 + up * 18.0;
+    let far = ahead * 15.0 + side * 55.0 + up * 22.0;
     let eye = suit.pos + near.lerp(far, u);
     let held = Transform::from_translation(eye).looking_at(suit.pos, up);
     let k = shot.handover(now);
@@ -175,7 +139,7 @@ pub fn open_bay_doors(
 ) {
     let g = game.borrow();
     let now = crate::net::now_s();
-    let open = g.core.predict.bay().or((shot.active(now) && !shot.inside).then_some(shot.bay));
+    let open = g.core.predict.bay().or(shot.active(now).then_some(shot.bay));
     for (door, mut vis) in &mut doors {
         let want = if Some(door.0) == open { Visibility::Hidden } else { Visibility::Inherited };
         vis.set_if_neq(want);

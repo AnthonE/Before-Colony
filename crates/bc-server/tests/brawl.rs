@@ -172,8 +172,7 @@ async fn blows_put_a_pilot_down_for_all_to_see_and_one_more_carries_them_up() ->
     a.wait_until(5.0, "an answer", |c| c.hangar.notes.len() > n).await?;
     let (text, ok) = note_since(&a, n).unwrap();
     assert!(!ok && text.contains("JUST GOT HERE"), "{text}");
-    // A blow at one of the store's traders: nothing. From metres off where Maren stands: refused.
-    a.request(&strike(bc_proto::presence::VISITOR_BASE + 1, &pa)).await?;
+    // From metres off where Maren stands: refused.
     all(&mut [&mut a, &mut b, &mut c], SHIELD_SECS).await?;
     let n = a.core.hangar.notes.len();
     let far = PersonPose { x: pa.x - 6.0, ..pa };

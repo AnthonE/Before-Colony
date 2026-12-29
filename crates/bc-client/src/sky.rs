@@ -191,8 +191,8 @@ fn setup_sky(
             ..default()
         },
         Transform::default().looking_to(-SUN_DIR, Vec3::Y),
-        // Space's sun, and inside the colony the strip's (the city's own layer).
-        bevy::camera::visibility::RenderLayers::from_layers(&[0, crate::city::CITY_LAYER]),
+        // Space's sun, and the town's (on its own layer).
+        bevy::camera::visibility::RenderLayers::from_layers(&[0, crate::town::TOWN_LAYER]),
     ));
     let (diffuse, specular) = environment_maps(&mut images);
     commands.insert_resource(SkyMaps { diffuse, specular });
@@ -212,23 +212,21 @@ fn apply_light_tier(
     mut skies: Query<&SkyDome>,
     mut sky_materials: ResMut<Assets<SkyMaterial>>,
     mut floods: Query<(&mut SpotLight, &crate::hangar::Flood)>,
-    city: Res<crate::city::CityView>,
     set: Res<crate::hangar::IndoorSet>,
     (base, town): (Res<crate::base::BaseView>, Res<crate::town::TownView>),
 ) {
     if !gfx.is_changed()
         && added.is_empty()
         && !indoors.is_changed()
-        && !city.is_changed()
         && !set.is_changed()
         && !base.is_changed()
         && !town.is_changed()
     {
         return;
     }
-    // Inside the colony, its own light (`city::light_city`); on the base's deck, the base's
-    // (`base::light_base`); in the ring's town, the town's (`town::light_town`).
-    if city.active || base.active || town.active {
+    // On the base's deck, the base's own light (`base::light_base`); in the ring's town, the town's
+    // (`town::light_town`).
+    if base.active || town.active {
         return;
     }
     let s = gfx.settings;
@@ -318,12 +316,12 @@ fn sun_visibility(p: Vec3) -> f32 {
 fn eclipse(
     time: Res<VisTime>,
     indoors: Res<crate::hangar::Indoors>,
-    (city, base, town): (Res<crate::city::CityView>, Res<crate::base::BaseView>, Res<crate::town::TownView>),
+    (base, town): (Res<crate::base::BaseView>, Res<crate::town::TownView>),
     cams: Query<&Transform, With<MainCamera>>,
     mut suns: Query<&mut DirectionalLight, With<Sun>>,
     mut vis: Local<Option<f32>>,
 ) {
-    if city.active || base.active || town.active {
+    if base.active || town.active {
         *vis = None;
         return;
     }

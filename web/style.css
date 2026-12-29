@@ -116,7 +116,7 @@ canvas#bc {
   inherits: true;
   initial-value: 12px;
 }
-.card, .front-pane, .frame, .prompt, .debrief, .map, .report, .term-body .slot, .term-body .step-n, .refit .rc, .refit .callout, .refit-pad {
+.card, .front-pane, .frame, .prompt, .debrief, .report, .term-body .slot, .refit .rc, .refit .callout, .refit-pad {
   --ticks:
     linear-gradient(var(--tick), var(--tick)) left top / var(--tick-len) 1px no-repeat,
     linear-gradient(var(--tick), var(--tick)) left top / 1px var(--tick-len) no-repeat,
@@ -436,7 +436,7 @@ button.launch.filling, button.launch.filling:disabled {
 .front-boot .boot-error pre { color: var(--white); opacity: 0.75; font-size: var(--t-small); white-space: pre-wrap; max-height: 30vh; overflow: auto; }
 
 /* THE COLONY: the sector now, a table; the Proving Ground's board, two columns. */
-.colony-now > div, .colony-board > div > div:not(.head) {
+.colony-now > div {
   display: flex;
   justify-content: space-between;
   gap: var(--s3);
@@ -445,12 +445,6 @@ button.launch.filling, button.launch.filling:disabled {
   border-bottom: 1px solid var(--hair);
 }
 .colony-now > div > span:first-child { color: var(--label); letter-spacing: 0.12em; }
-.colony-board { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s5); }
-.colony-board .head { font-family: var(--label-font); font-weight: 600; font-size: var(--t-label); letter-spacing: var(--track); color: var(--label); margin-bottom: var(--s1); }
-.colony-board span:nth-child(1) { opacity: 0.5; width: 1.4em; flex: none; }
-.colony-board span:nth-child(2) { flex: 1; }
-.colony-board span:nth-child(3) { color: var(--cyan); }
-.colony-board .none { font-size: var(--t-small); opacity: 0.55; }
 #front-controls:empty::before { content: "The controls come with the game: a moment."; font-size: var(--t-small); opacity: 0.6; }
 
 /* The foot: the build, and the download while it comes. */
@@ -1164,24 +1158,7 @@ html.front-up #boot { display: none; }
   .refit .rc { transition: none; }
 }
 /* A desk read as steps (the Proving Ground's): a number, a heading, a plain line to act on. */
-.term-body .steps { display: flex; flex-direction: column; gap: var(--s4); }
-.term-body .step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: var(--s3); margin-bottom: 0; }
-.term-body .step-n {
-  width: 26px;
-  height: 26px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--cyan);
-  background: var(--ticks);
-  --tick: var(--cyan);
-  --tick-len: 6px;
-  font-family: var(--label-font);
-  font-weight: 600;
-  font-size: 12px;
-}
 .term-body .say { font-size: 12px; line-height: 1.6; opacity: 0.85; margin-bottom: var(--s1); }
-.term-body .step .filters { margin: var(--s2) 0 0; }
 .term-body .form { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; margin: var(--s2) 0; font-size: 12px; }
 .term-body .form label { display: flex; gap: 6px; align-items: center; }
 .term-body svg.spark { width: 100%; height: 60px; display: block; margin: 6px 0 var(--s3); }
@@ -1217,39 +1194,6 @@ html.front-up #boot { display: none; }
 @keyframes bc-fade {
   from { opacity: 0; }
   to { opacity: 1; }
-}
-
-/* In the colony: the map (M). */
-.map {
-  position: fixed;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(1100px, calc(100vw - 32px));
-  box-sizing: border-box;
-  background: var(--ticks), var(--scan), var(--glass-deep);
-  padding: var(--s3) var(--s4) var(--s4);
-  color: var(--white);
-  pointer-events: none;
-}
-.map-head {
-  display: flex;
-  justify-content: space-between;
-  font-family: var(--label-font);
-  font-weight: 600;
-  letter-spacing: 0.26em;
-  font-size: var(--t-small);
-  color: var(--label);
-  margin-bottom: var(--s2);
-}
-.map canvas { display: block; width: 100%; }
-#map-strip { margin-bottom: var(--s2); }
-.map-sights {
-  margin-top: var(--s2);
-  font-family: var(--label-font);
-  letter-spacing: 0.16em;
-  font-size: var(--t-label);
-  color: var(--label);
 }
 
 /* The gallery (`?gallery`, gallery.js): the page's screens with made-up data and no game. A dim

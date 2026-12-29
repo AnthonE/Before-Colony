@@ -857,18 +857,6 @@ mod tests {
     }
 
     #[test]
-    fn word_for_a_pilot_waits_in_their_record() {
-        let mut r = PilotRecord::new(&id(11));
-        // None kept: none written.
-        let none = serde_json::to_value(&r).unwrap();
-        assert!(none.get("word").is_none(), "{none}");
-        assert_eq!(serde_json::from_value::<PilotRecord>(none).unwrap().word, Vec::<String>::new());
-        r.word.push("THE COLONY'S TUGS BROUGHT YOUR SUIT IN".into());
-        let again: PilotRecord = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
-        assert_eq!(again, r);
-    }
-
-    #[test]
     fn where_a_pilot_left_the_town_is_kept_and_they_wake_there_clear_of_its_walls() {
         use bc_sim::colony::town;
         let mut r = PilotRecord::new(&id(14));

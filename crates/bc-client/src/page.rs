@@ -6,11 +6,11 @@
 //! - the page pushes commands ([`UiCmd`]) onto `window.bcInbox` (an array), drained once a frame
 //!   into [`UiCmds`];
 //! - Rust sends what the page should show ([`View`]) through `window.bcUi.update(view)`, whenever
-//!   it changes, and the static lists ([`Init`]: the frames, the controls, the city's map) once
-//!   through `window.bcUi.init(...)`. The hangar's terminals get their data through `terminal.rs`.
+//!   it changes, and the static lists ([`Init`]: the frames, the controls) once through
+//!   `window.bcUi.init(...)`. The hangar's terminals get their data through `terminal.rs`.
 
 use bc_client_core::bay::Spot;
-use bc_client_core::page::{Init, MapAt, PanelKind, View};
+use bc_client_core::page::{Init, PanelKind, View};
 use bevy::prelude::*;
 use js_sys::{Array, Function, JSON, Reflect};
 use wasm_bindgen::{JsCast, JsValue};
@@ -56,15 +56,6 @@ pub enum Panel {
     },
     /// One of the hangar bay's terminals (survival rules).
     Terminal(Spot),
-    /// The Charter Board (survival rules): the terminals' panel, on its own tab.
-    Board,
-    /// The Proving Ground's board, at the Blast Hall's desk: the terminals' panel, on its tab.
-    Proving,
-    /// The Most Wanted, pinned up behind the bar at The Arrival: the terminals' panel, on its tab.
-    Arrival,
-    /// A home's door or its panel, in the city (`bc_sim::colony::homes::HomeId`): the terminals'
-    /// panel, on its tab.
-    Home(u32),
 }
 
 /// The page's state, as Rust decides it.
@@ -104,16 +95,12 @@ pub struct Ui {
     pub retry_in: u32,
     toast_seq: u32,
     toast: String,
-    /// Survival rules: where the pilot is (`hangar`, `space`, `city`, or empty: arcade, or not yet
-    /// told), and whether they're walking about the bay or the city (no sequence going on).
+    /// Survival rules: where the pilot is (`hangar`, `space`, `base`, `town`, or empty: arcade, or not
+    /// yet told), and whether they're walking about (no sequence going on).
     pub place: &'static str,
     pub on_foot: bool,
-    /// At the wheel in the city: `car` or `scooter` (empty: not).
-    pub driving: &'static str,
-    /// Flying inside the colony (its own sector), and in a trainer from the Blast Hall's gantry:
-    /// leaving there, the colony's tugs bring the suit back to the bay (a trainer, to its gantry).
-    pub inside: bool,
-    pub trainer: bool,
+    /// At the wheel in the town.
+    pub driving: bool,
     /// A launch or homecoming is playing (nothing to click, nothing to fly).
     pub sequence: bool,
     /// On foot: what the pilot can use where they stand ("E  FABRICATOR"), and their bay's line
@@ -122,16 +109,6 @@ pub struct Ui {
     pub bay_line: String,
     /// In the ring's town: the radar.
     pub radar: Option<bc_client_core::page::Radar>,
-    /// In the colony: the map (M) is up, and where the pilot stands on it (strip, `x` along, `s`
-    /// across, heading in the map's terms: radians from +x towards −s).
-    pub map: bool,
-    /// When Esc last closed the map (the browser's lock going, and the page's key, are one Esc).
-    map_closed_at: Option<f64>,
-    pub map_at: Option<[f32; 4]>,
-    /// The objective's place on the map, by slug (its door gets the ◆).
-    pub map_goal: Option<&'static str>,
-    /// The sights found (`bc_client_core::sights`): the map marks them, and lists them.
-    pub map_found: u32,
     /// A sortie's news, shown large for a few seconds.
     news_seq: u32,
     news: String,
@@ -171,19 +148,6 @@ impl Ui {
         }
     }
 
-    /// Esc with the colony's map up closes it, as M does. Chrome keeps the Esc that ends a pointer
-    /// lock to itself (the lock going would open the menu) and other browsers pass it on too:
-    /// whichever comes first closes the map, and the other, a moment later, is the same Esc.
-    pub fn esc_closes_map(&mut self) -> bool {
-        let now = now_s();
-        if self.map && self.panel == Panel::None {
-            self.map = false;
-            self.map_closed_at = Some(now);
-            return true;
-        }
-        self.map_closed_at.is_some_and(|at| now - at < 0.4)
-    }
-
     fn close_settings(&mut self, from_pause: bool) {
         self.panel = if from_pause && self.playing() { Panel::Pause } else { Panel::None };
     }
@@ -218,13 +182,7 @@ impl Ui {
 
     /// The terminals' tab to open on (empty: no terminal is open).
     pub fn terminal_tab(&self) -> &'static str {
-        match self.panel {
-            Panel::Board => "charter",
-            Panel::Proving => "proving",
-            Panel::Arrival => "wanted",
-            Panel::Home(_) => "home",
-            _ => self.terminal().map_or("", Spot::slug),
-        }
+        self.terminal().map_or("", Spot::slug)
     }
 }
 
@@ -265,16 +223,10 @@ pub fn apply_ui_cmds(cmds: Res<UiCmds>, mut ui: ResMut<Ui>, mut map: ResMut<crat
                 } else if map.0 && ui.panel == Panel::None {
                     // Esc closes the chart, as M does.
                     map.0 = false;
-                } else if ui.esc_closes_map() {
-                    // The colony's map, likewise.
                 } else {
                     match ui.panel {
                         Panel::Settings { from_pause } => ui.close_settings(from_pause),
-                        Panel::Terminal(_)
-                        | Panel::Board
-                        | Panel::Proving
-                        | Panel::Arrival
-                        | Panel::Home(_) => ui.panel = Panel::None,
+                        Panel::Terminal(_) => ui.panel = Panel::None,
                         Panel::None if ui.playing() => ui.open_pause(),
                         // Esc that belonged to the browser dropping the lock (which opened the
                         // menu) must not close it again.
@@ -303,17 +255,7 @@ pub fn apply_ui_cmds(cmds: Res<UiCmds>, mut ui: ResMut<Ui>, mut map: ResMut<crat
         }
     }
     // The menu and the terminals are the world's; settings may open over the title too.
-    if !ui.playing()
-        && matches!(
-            ui.panel,
-            Panel::Pause
-                | Panel::Terminal(_)
-                | Panel::Board
-                | Panel::Proving
-                | Panel::Arrival
-                | Panel::Home(_)
-        )
-    {
+    if !ui.playing() && matches!(ui.panel, Panel::Pause | Panel::Terminal(_)) {
         ui.panel = Panel::None;
     }
     if !ui.playing() && ui.panel == (Panel::Settings { from_pause: true }) {
@@ -329,9 +271,7 @@ fn view_of(ui: &Ui) -> View {
             Panel::None => PanelKind::None,
             Panel::Pause => PanelKind::Pause,
             Panel::Settings { .. } => PanelKind::Settings,
-            Panel::Terminal(_) | Panel::Board | Panel::Proving | Panel::Arrival | Panel::Home(_) => {
-                PanelKind::Terminal
-            }
+            Panel::Terminal(_) => PanelKind::Terminal,
         },
         help: ui.help,
         click_to_fly: ui.click_to_fly,
@@ -354,14 +294,9 @@ fn view_of(ui: &Ui) -> View {
         place: ui.place,
         on_foot: ui.on_foot,
         driving: ui.driving,
-        inside: ui.inside,
-        trainer: ui.trainer,
         sequence: ui.sequence,
         prompt: ui.prompt.clone(),
         bay_line: ui.bay_line.clone(),
-        map: ui.map_at.filter(|_| ui.map).map(|[strip, x, s, heading]| MapAt { strip, x, s, heading }),
-        map_goal: ui.map_goal.filter(|_| ui.map),
-        map_found: ui.map_found,
         radar: ui.radar.clone(),
         news_seq: ui.news_seq,
         news: ui.news.clone(),

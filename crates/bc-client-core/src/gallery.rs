@@ -10,7 +10,6 @@
 
 use bc_econ::exchange::Exchange;
 use bc_econ::faults::Faults;
-use bc_econ::proving::{Board, Feat};
 use bc_econ::stores::PartUnit;
 use bc_econ::wire::{HangarView, MarketView, Place};
 use bc_econ::{Bay, Hangar, Item, Material, Ore, Side};
@@ -20,7 +19,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::hangar::HangarState;
-use crate::page::{Init, MapAt, PanelKind, Screen, SettingsView, View};
+use crate::page::{Init, PanelKind, Screen, SettingsView, View};
 use crate::settings::Settings;
 
 /// One screen, as the game would have it.
@@ -82,8 +81,7 @@ fn scene(name: &'static str, about: &'static str, expect: &'static str, view: Vi
     Scene { name, about, expect, view, hangar: None, front: None, slot: None, report: None }
 }
 
-/// A server's `/status`, as much of it as the front screen reads: its rules, who's up, and the
-/// Proving Ground's board.
+/// A server's `/status`, as much of it as the front screen reads: its rules and who's up.
 fn status(survival: bool) -> Value {
     serde_json::json!({
         "mode": "game",
@@ -91,15 +89,6 @@ fn status(survival: bool) -> Value {
         "game": {
             "rules": if survival { "survival" } else { "arcade" },
             "flight": "anime",
-            "colony": true,
-            "proving": {
-                "course": [
-                    { "name": "VEGA-7", "ms": 71_420 },
-                    { "name": "KESTREL", "ms": 74_900 },
-                    { "name": "HALCYON", "ms": 82_310 },
-                ],
-                "drill": [{ "name": "VEGA-7", "ms": 38_250 }],
-            },
         },
     })
 }
@@ -110,8 +99,8 @@ fn front(name: &'static str, about: &'static str, expect: &'static str, front: V
 }
 
 /// A pilot's hangar a few sorties in: the starter bay with ore and steel in its stores, a job at the
-/// fabricator, the exchange with the colony's quotes and an order of theirs resting, the Charter
-/// Board's contracts and the Proving Ground's board.
+/// fabricator, the exchange with the colony's quotes and an order of theirs resting, and the Charter
+/// Board's contracts.
 fn hangar_state(place: Place) -> HangarState {
     hangar_state_with(place, |_| {})
 }
@@ -141,12 +130,6 @@ fn hangar_state_with(place: Place, tweak: impl Fn(&mut Hangar)) -> HangarState {
     ex.seed_missing();
     let _ = ex.place(ME, Item::Ore(Ore::NickelIron), Side::Sell, 1_200, 4_000, 0, true);
     let watched = Item::Ore(Ore::NickelIron);
-    let mut board = Board::default();
-    for (feat, name, ms) in
-        [(Feat::Course, "VEGA-7", 71_420), (Feat::Course, "KESTREL", 74_900), (Feat::Drill, "VEGA-7", 38_250)]
-    {
-        board.record(feat, name, name, ms, NOW);
-    }
     tweak(&mut h);
     HangarState {
         place: Some(place),
@@ -154,9 +137,8 @@ fn hangar_state_with(place: Place, tweak: impl Fn(&mut Hangar)) -> HangarState {
         view: Some(HangarView::of(&h, NOW)),
         market: Some(MarketView::of(&ex, &ME.to_string())),
         charter: Some(bc_econ::charter::Board::new().view(ME, NOW)),
-        proving: Some(board.view(ME, NOW)),
         book: Some((ex.depth(watched, 8), ex.history(watched))),
-        // Forty minutes of food left in them: time for The Arrival.
+        // Forty minutes of food left in them: time for the kitchen.
         body: Some(bc_econ::body::BodyView {
             fed: bc_sim::content::body::Fed::Peckish,
             food_s: 40 * 60,
@@ -167,12 +149,12 @@ fn hangar_state_with(place: Place, tweak: impl Fn(&mut Hangar)) -> HangarState {
 }
 
 /// The terminal's word, with a line or two in its log.
-fn hangar(place: Place, colony: bool, home: Option<(u32, bool)>) -> Value {
+fn hangar() -> Value {
     let log =
         [("MADE 2 × STEEL".to_string(), true), ("not enough nickel-iron for 6 batches".to_string(), false)]
             .into_iter()
             .collect();
-    crate::terminal::hangar_json(&hangar_state(place), &log, colony, home, bc_proto::Faction::Colonies)
+    crate::terminal::hangar_json(&hangar_state(Place::Hangar), &log, bc_proto::Faction::Colonies)
 }
 
 /// The suit's console, open on `slot`, with the bay as `tweak` leaves it.
@@ -181,41 +163,19 @@ fn suit(name: &'static str, about: &'static str, slot: &'static str, tweak: fn(&
     let state = hangar_state_with(Place::Hangar, tweak);
     Scene {
         slot: Some(slot),
-        hangar: Some(crate::terminal::hangar_json(&state, &log, true, None, bc_proto::Faction::Colonies)),
-        ..terminal(name, about, "hangar", "suit", None)
+        hangar: Some(crate::terminal::hangar_json(&state, &log, bc_proto::Faction::Colonies)),
+        ..terminal(name, about, "suit")
     }
 }
 
-/// A flat to let on strip 0 (the first building of flats with one on its ground floor).
-fn a_home() -> u32 {
-    use bc_sim::colony::city::{CITY, ROWS, Stage, block, lots};
-    use bc_sim::colony::homes::{Kind, plan};
-    (CITY.0..CITY.1)
-        .flat_map(|bx| (1..=ROWS).filter_map(move |row| block(0, bx, row, Stage(0))))
-        .find_map(|b| {
-            lots(&b).as_slice().iter().find_map(|bd| {
-                let p = plan(&b, bd).filter(|p| p.kind == Kind::Flats)?;
-                p.home(0, 0)
-            })
-        })
-        .map_or(0, |h| h.id.0)
-}
-
-fn terminal(
-    name: &'static str,
-    about: &'static str,
-    place: &'static str,
-    tab: &'static str,
-    home: Option<(u32, bool)>,
-) -> Scene {
-    let at = if place == "city" { Place::City } else { Place::Hangar };
-    let view = View { panel: PanelKind::Terminal, terminal: tab, on_foot: true, ..survival(place) };
+fn terminal(name: &'static str, about: &'static str, tab: &'static str) -> Scene {
+    let view = View { panel: PanelKind::Terminal, terminal: tab, on_foot: true, ..survival("hangar") };
     Scene {
         name,
         about,
         expect: "#terminal",
         view,
-        hangar: Some(hangar(at, true, home)),
+        hangar: Some(hangar()),
         front: None,
         slot: None,
         report: None,
@@ -224,7 +184,6 @@ fn terminal(
 
 pub fn gallery() -> Gallery {
     let paused = |v: View| View { panel: PanelKind::Pause, ..v };
-    let home = a_home();
     let scenes = vec![
         front(
             "title",
@@ -257,7 +216,7 @@ pub fn gallery() -> Gallery {
         ),
         front(
             "title-colony",
-            "THE COLONY: the setting, the sector now and the Proving Ground's best.",
+            "THE COLONY: the setting, and the sector now.",
             "#colony-now",
             serde_json::json!({ "pane": "colony", "status": status(true) }),
         ),
@@ -374,10 +333,10 @@ pub fn gallery() -> Gallery {
             }),
         ),
         scene(
-            "pause-city",
-            "The menu, on foot in the city.",
+            "pause-town",
+            "The menu, on foot in the town.",
             "#pause",
-            paused(View { on_foot: true, ..survival("city") }),
+            paused(View { on_foot: true, ..survival("town") }),
         ),
         scene("help", "The controls sheet, flying.", "#help", View { help: true, ..playing() }),
         Scene {
@@ -403,9 +362,9 @@ pub fn gallery() -> Gallery {
                 radio: vec![
                     ("KESTREL".into(), "anyone selling steel? paying 2k a tonne".into()),
                     ("VEGA-7".into(), "on the book at 1,950".into()),
-                    ("COLONY".into(), "THE CANAL STRIP'S CAP LIFT IS RUNNING AGAIN".into()),
+                    ("COLONY".into(), "THE SPOKES' LIFTS ARE RUNNING AGAIN".into()),
                 ],
-                ..survival("city")
+                ..survival("town")
             },
         ),
         scene(
@@ -443,20 +402,8 @@ pub fn gallery() -> Gallery {
             "#use",
             View { on_foot: true, prompt: "E  FABRICATOR".into(), ..survival("hangar") },
         ),
-        scene(
-            "map",
-            "The colony's map (M), with an objective.",
-            "#map",
-            View {
-                on_foot: true,
-                map: Some(MapAt { strip: 0.0, x: 1_400.0, s: 700.0, heading: 0.6 }),
-                map_goal: Some("exchange"),
-                map_found: 0b101,
-                ..survival("city")
-            },
-        ),
-        terminal("fabricator", "The bay's fabricator.", "hangar", "fabricator", None),
-        terminal("stores", "The bay's stores.", "hangar", "stores", None),
+        terminal("fabricator", "The bay's fabricator.", "fabricator"),
+        terminal("stores", "The bay's stores.", "stores"),
         suit(
             "suit",
             "The suit's console on its torso: the radiators to overhaul, its parts' armour.",
@@ -507,20 +454,9 @@ pub fn gallery() -> Gallery {
                 h.bay = Bay::Out { suit };
             }
         }),
-        terminal("exchange-bay", "The Colony Exchange, from the bay's terminal.", "hangar", "exchange", None),
-        terminal("exchange-desk", "The Exchange floor's counter, in the city.", "city", "exchange", None),
-        terminal("charter", "The Charter Board's desk.", "city", "charter", None),
-        terminal("proving", "The Proving Ground's desk, at the Blast Hall.", "city", "proving", None),
-        terminal("wanted", "The Most Wanted, behind The Arrival's bar.", "city", "wanted", None),
-        terminal(
-            "menu",
-            "The Arrival's menu: the staff's kitchen, and how fed the pilot is.",
-            "city",
-            "menu",
-            None,
-        ),
-        terminal("home-door", "A free home's door.", "city", "home", Some((home, false))),
-        terminal("home-inside", "Inside a home.", "city", "home", Some((home, true))),
+        terminal("exchange", "The Colony Exchange, from the bay's terminal.", "exchange"),
+        terminal("charter", "The Charter Board's tab.", "charter"),
+        terminal("menu", "The kitchen: the staff's dishes, and how fed the pilot is.", "menu"),
     ];
     Gallery {
         init: Init::new("VEGA-7".into(), String::new(), false),

@@ -30,18 +30,17 @@ pub fn pose_of(w: &Walker) -> PersonPose {
     let at = DeckPos::from_walker(BASE, w.feet);
     let flat = Vec3::new(w.vel.x, 0.0, w.vel.z).length();
     PersonPose {
-        strip: BASE_DECK,
+        floor: BASE_DECK,
         x: at.x,
         s: at.s,
         h: at.h,
         yaw: w.yaw,
         pitch: w.pitch,
-        roll: 0.0,
         speed: flat,
         grounded: w.grounded,
         running: flat > 5.0,
         ride: 0,
-        jets: 0,
+        strike: false,
         heat: 0,
     }
 }
@@ -117,7 +116,7 @@ mod tests {
             assert!(!at_the_airlock(&w, bay % BAYS as u8 + 1), "bay {bay}: not the next bay's door");
             let p = pose_of(&w);
             let at = deck::out_of_the_airlock(bay);
-            assert_eq!(p.strip, BASE_DECK);
+            assert_eq!(p.floor, BASE_DECK);
             assert!((p.x - at.x).abs() < 1e-3 && (p.s - at.s).abs() < 1e-3 && p.h.abs() < 0.02, "{p:?}");
         }
     }

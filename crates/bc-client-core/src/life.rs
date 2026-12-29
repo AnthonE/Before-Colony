@@ -387,8 +387,6 @@ pub struct LifeTier {
     pub near_cars: Level,
     /// The rings' cars past the near pool (two boxes and their lamps).
     pub mid_cars: Level,
-    /// The cars parked for good past the near pool.
-    pub bay_cars: Level,
 }
 
 const fn level(cap: usize, reach: f32) -> Level {
@@ -403,7 +401,6 @@ pub const TIERS: [LifeTier; 4] = [
         mid_people: level(40, 60.0),
         near_cars: level(12, 40.0),
         mid_cars: level(24, 150.0),
-        bay_cars: level(24, 50.0),
     },
     LifeTier {
         people: 90.0,
@@ -411,7 +408,6 @@ pub const TIERS: [LifeTier; 4] = [
         mid_people: level(96, 90.0),
         near_cars: level(24, 70.0),
         mid_cars: level(64, 250.0),
-        bay_cars: level(64, 110.0),
     },
     LifeTier {
         people: 130.0,
@@ -419,7 +415,6 @@ pub const TIERS: [LifeTier; 4] = [
         mid_people: level(192, 130.0),
         near_cars: level(40, 110.0),
         mid_cars: level(128, 400.0),
-        bay_cars: level(128, 200.0),
     },
     LifeTier {
         people: 180.0,
@@ -427,16 +422,8 @@ pub const TIERS: [LifeTier; 4] = [
         mid_people: level(288, 180.0),
         near_cars: level(64, 150.0),
         mid_cars: level(192, 600.0),
-        bay_cars: level(192, 300.0),
     },
 ];
-
-impl LifeTier {
-    /// Each pool's level, by index.
-    pub fn levels(&self) -> [Level; 5] {
-        [self.near_people, self.mid_people, self.near_cars, self.mid_cars, self.bay_cars]
-    }
-}
 
 #[cfg(test)]
 mod tests {

@@ -51,8 +51,7 @@ pub fn update_pointer(
         }
         Grab::Leave => {}
     }
-    // The lock going with the colony's map up (Esc) closes the map instead of opening the menu.
-    if out.open_pause && !ui.esc_closes_map() {
+    if out.open_pause {
         ui.open_pause();
     }
     if out.refused {

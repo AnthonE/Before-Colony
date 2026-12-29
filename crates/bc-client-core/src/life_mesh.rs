@@ -743,16 +743,7 @@ fn civilian_piece(piece: Piece, cut: usize) -> LifeMesh {
     match piece {
         Piece::Hips => {
             m.cuboid(Vec3::new(-0.15, -0.1, -0.1), Vec3::new(0.15, 0.1, 0.1), one(slot::BOTTOM), none, flat);
-            if skirt && seated {
-                // Over the lap, to the knees.
-                m.cuboid(
-                    Vec3::new(-0.19, -0.1, -0.11),
-                    Vec3::new(0.19, 0.03, 0.44),
-                    one(slot::BOTTOM),
-                    none,
-                    flat,
-                );
-            } else if skirt {
+            if skirt {
                 m.skirt(0.06, 0.17, -0.44, 0.25, 8, ink(slot::BOTTOM, 0.0));
             }
         }
@@ -861,8 +852,9 @@ mod tests {
     /// How long, wide and tall a kind of car is, m.
     fn size(k: Kind) -> (f32, f32, f32) {
         match k {
-            Kind::Car | Kind::Taxi | Kind::Watch => (4.4, 1.8, 1.5),
-            Kind::Van => (5.6, 2.1, 2.5),
+            Kind::Car => (4.4, 1.8, 1.5),
+            Kind::Taxi | Kind::Watch => (4.6, 1.8, 1.55),
+            Kind::Van => (5.2, 2.0, 2.1),
         }
     }
 

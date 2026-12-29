@@ -5,15 +5,11 @@
 //! The objectives themselves (what they are, when each is done, where its waypoint is) are
 //! `bc_client_core::objectives`; this draws them, and keeps what's done in the settings.
 
-use bc_client_core::objectives::{
-    self as obj, Here, Objective, ObjectiveInput, Objectives, Realm, Waypoint as Goal, waypoint_at,
-};
+use bc_client_core::objectives::{Here, Objective, ObjectiveInput, Objectives, waypoint_at};
 use bc_client_core::palette;
-use bc_econ::wire::Place;
 use bc_proto::NO_CHUNK;
 use bc_proto::snapshot::{cover, own_flags};
 use bc_sim::bodies::Body;
-use bc_sim::content::city::PLACES;
 use bc_sim::ground::Footing;
 use bevy::prelude::*;
 use bevy::text::LetterSpacing;
@@ -140,18 +136,12 @@ pub fn setup_objectives(
 
 /// M opens and closes the chart; it closes by itself when the pilot leaves the sector.
 pub fn toggle_map(
-    game: NonSend<GameClient>,
     keys: Res<ButtonInput<KeyCode>>,
-    mut ui: ResMut<Ui>,
+    ui: Res<Ui>,
     indoors: Res<crate::hangar::Indoors>,
     mut open: ResMut<MapOpen>,
 ) {
-    // The chart is space's: inside the colony, the gate's marker shows the way home.
-    let inside = game.borrow().core.welcome.is_some_and(|w| w.interior);
-    if inside && keys.just_pressed(MAP_KEY) && ui.playing() && !ui.on_foot {
-        ui.toast("THE CHART IS FOR SPACE: INSIDE, FOLLOW THE INNER GATE'S MARKER");
-    }
-    let can = ui.playing() && !indoors.0 && !ui.on_foot && !inside;
+    let can = ui.playing() && !indoors.0 && !ui.on_foot;
     if !can {
         if open.0 {
             open.0 = false;
@@ -210,7 +200,6 @@ pub fn update_objectives(
     mut marker: Query<(&mut Node, &mut Visibility), (With<Waypoint>, Without<ObjectivePanel>)>,
     mut label: Query<&mut Text, (With<WaypointLabel>, Without<ObjectiveText>)>,
     onfoot: Res<crate::onfoot::OnFoot>,
-    course: Res<crate::course::CourseState>,
 ) {
     let g = game.borrow();
     let core = &g.core;
@@ -221,8 +210,6 @@ pub fn update_objectives(
     let feet = crate::hud::footed(core);
     let survival = core.welcome.is_some_and(|w| w.survival);
     let in_sector = ui.playing() && !indoors.0 && !ui.on_foot;
-    // Flying inside the colony: no objectives in there, and the waypoint is the inner gate.
-    let inside = in_sector && core.welcome.is_some_and(|w| w.interior);
     let landed_on = match (feet.footing, feet.body) {
         (Footing::Grounded, Body::Landmark(k)) => Some(k),
         _ => None,
@@ -233,23 +220,16 @@ pub fn update_objectives(
         .filter(|o| o.held != NO_CHUNK)
         .and_then(|o| core.world.objects.get(usize::from(o.held))?.as_ref())
         .map_or(0, |c| c.desc.mass_kg);
-    // On foot: in the bay (riding the lift down, still), or down in the city on one of its strips.
+    // On foot: in the bay (riding the lift down, still), on Bay Row, or down in the town.
     let afoot = ui.playing() && ui.on_foot;
     let here = if !afoot {
         Here::Space
-    } else if core.hangar.in_city() {
-        Here::City(onfoot.city.as_ref().map_or(core.hangar.strip.unwrap_or(0), |c| c.strip))
     } else if onfoot.deck.is_some() {
         Here::Deck
     } else if onfoot.town.is_some() {
         Here::Town
     } else {
         Here::Bay
-    };
-    // Down in the city, at place `k`'s door.
-    let at_door = |k: u8| {
-        core.hangar.place == Some(Place::City)
-            && onfoot.city.as_ref().is_some_and(|c| c.focus == Some(usize::from(k)))
     };
     let h = &core.hangar;
     let input = ObjectiveInput {
@@ -266,21 +246,11 @@ pub fn update_objectives(
         cargo_kg: own.map_or(0, |o| o.cargo_kg.iter().map(|kg| u32::from(*kg)).sum::<u32>()) + held,
         docked: own.is_some_and(|o| o.flags & own_flags::DOCKED != 0),
         drone_kills: core.world.drone_kills,
-        colony: core.welcome.is_some_and(|w| w.colony),
-        in_city: h.place == Some(Place::City),
-        at_exchange: at_door(obj::exchange()),
-        at_proving: at_door(obj::proving_ground()),
         sales: h.sales,
-        certified: h.has_certificate(),
-        at_charter: at_door(obj::charter()),
-        at_arrival: at_door(obj::bar()),
         standing: h.standing() > 0,
         armed: h.armed(),
         aces: h.aces_downed() > 0,
-        // Flying one of the colony's new lines off the test range.
-        tried_prototype: h.trainer && own.is_some_and(|o| bc_sim::content::salvage::is_lodestar(o.frame)),
         smelting: h.smelting(),
-        waiting: h.board_holds(),
         driving: onfoot.town.as_ref().is_some_and(|t| t.drive.is_some()),
         fares: h.fares,
     };
@@ -298,85 +268,32 @@ pub fn update_objectives(
     let from = view.map_or(Vec3::ZERO, |v| v.pos);
     state.current = current;
     state.input = input;
-    // On foot, the way is on the page's map (M): the place's door, and how far off where it's used
-    // is (its counter, in through its door). In the city, one that's the bay's or space's is up
-    // this strip's Hub Gate's lift.
-    let goal = current
-        .and_then(|o| match (o.waypoint(), o.realm(), here) {
-            (Goal::Place(k), ..) => Some(k),
-            (_, Realm::Bay | Realm::Space, Here::City(strip)) => Some(obj::hub_gate_on(strip)),
-            _ => None,
-        })
-        .and_then(|k| PLACES.get(usize::from(k)).map(|p| (usize::from(k), p)));
-    ui.map_goal = goal.filter(|_| afoot).map(|(_, p)| p.slug);
-    let to_door = goal
-        .zip(onfoot.city.as_ref())
-        .filter(|((_, p), c)| p.strip == c.strip)
-        .map(|((i, _), c)| to_door(c, i));
     state.waypoint =
         if afoot { None } else { current.and_then(|o| waypoint_at(core, o.waypoint(), from, t)) };
-    // Flying inside the colony: no objectives in there. The panel is the Proving Ground's
-    // (`course.rs`), and the waypoint the course's next ring, or else where the suit docks: the inner
-    // gate, or a trainer's gantry in the Blast Hall.
-    if inside {
-        state.waypoint = course.waypoint.clone().or_else(|| {
-            Some(if core.hangar.trainer {
-                (bc_sim::colony::hall::gantry(), "GANTRY: DOCK AT REST ON ITS PAD".into())
-            } else {
-                (bc_sim::colony::interior::INNER_GATE, "INNER GATE: DOCK AT REST IN ITS RING".into())
-            })
-        });
-    }
-    let course_lines = course.lines.as_ref().filter(|_| inside);
-
-    let shown =
-        settings.0.objectives && ((in_sector && own.is_some() && !inside) || (afoot && current.is_some()));
+    let shown = settings.0.objectives && ((in_sector && own.is_some()) || (afoot && current.is_some()));
     // The panel: hidden under the map, which lists them all.
-    let listed = (shown && current.is_some()) || (settings.0.objectives && course_lines.is_some());
-    let want = if listed && !open.0 { Visibility::Inherited } else { Visibility::Hidden };
+    let want = if shown && current.is_some() && !open.0 { Visibility::Inherited } else { Visibility::Hidden };
     for mut v in &mut panel {
         v.set_if_neq(want);
     }
-    if let Some(lines) = course_lines {
-        for (which, mut text) in &mut texts {
-            let s = match which {
-                ObjectiveText::Heading => &lines[0],
-                ObjectiveText::Title => &lines[1],
-                ObjectiveText::How => &lines[2],
-            };
-            if text.0 != *s {
-                text.0.clone_from(s);
-            }
-        }
-    } else if let Some(o) = current {
-        let order = Objective::order(survival, input.colony);
+    if let Some(o) = current {
+        let order = Objective::order(survival);
         let count = order.iter().filter(|o| o.available(&input)).count();
-        // Those done but this one (the Charter Board's desk is shown again, done, while the Board
-        // holds something there).
-        let n = order.iter().filter(|x| x.available(&input) && done & x.bit() != 0 && **x != o).count();
+        let n = order.iter().filter(|x| x.available(&input) && done & x.bit() != 0).count();
         let progress =
             o.progress(&input, downed).map_or(String::new(), |(a, b)| format!("   {a}/{b}{}", unit(o)));
-        let dist = match (&state.waypoint, to_door) {
-            (Some((p, _)), _) => format!("   {}", km(p.distance(from))),
-            (None, Some(d)) => format!("   {}", km(d)),
-            _ => String::new(),
-        };
+        let dist =
+            state.waypoint.as_ref().map_or(String::new(), |(p, _)| format!("   {}", km(p.distance(from))));
         for (which, mut text) in &mut texts {
             let s = match which {
-                // The keys that work where the pilot is: the city's map (and G walks there), the
-                // chart flying; nothing in the bay.
+                // (The key that works where the pilot is: the chart, flying.)
                 ObjectiveText::Heading => {
-                    let keys = match (afoot, onfoot.city.is_some()) {
-                        (true, true) => "   M - MAP   G - WALK THERE",
-                        (true, false) => "",
-                        (false, _) => "   M - CHART",
-                    };
+                    let keys = if afoot { "" } else { "   M - CHART" };
                     format!("OBJECTIVE {}/{count}{keys}", n + 1)
                 }
                 ObjectiveText::Title => format!("{}{progress}{dist}", o.title(survival)),
-                // From where the pilot is: the way there first (down in the city on another strip
-                // than its place's, up and down the lifts).
-                ObjectiveText::How => o.how_from(survival, input.colony, here),
+                // From where the pilot is: the way there first.
+                ObjectiveText::How => o.how_from(survival, here),
             };
             if text.0 != s {
                 text.0 = s;
@@ -387,7 +304,7 @@ pub fn update_objectives(
     // The waypoint in the world: on its point, or at the edge of the view toward it.
     let Ok((mut node, mut vis)) = marker.single_mut() else { return };
     let (Some((p, name)), true, Ok((cam, cam_tf))) =
-        (state.waypoint.clone(), (shown || inside) && !open.0, camera.single())
+        (state.waypoint.clone(), shown && !open.0, camera.single())
     else {
         vis.set_if_neq(Visibility::Hidden);
         return;
@@ -410,14 +327,6 @@ pub fn update_objectives(
         }
     }
     vis.set_if_neq(Visibility::Inherited);
-}
-
-/// How far the pilot on foot is from place `i`'s door, along the floor: what the objective's panel
-/// and its sign over the door both say.
-pub fn to_door(c: &crate::onfoot::CityFoot, i: usize) -> f32 {
-    let ((s, x), _) = bc_client_core::city_nav::use_spot(i);
-    let at = c.feet();
-    Vec2::new(at.s - s, at.x - x).length()
 }
 
 pub fn km(d: f32) -> String {

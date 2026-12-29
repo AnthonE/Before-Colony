@@ -358,13 +358,11 @@ pub fn play_sound(
     game: NonSend<GameClient>,
     drives: Query<(&crate::view::SuitDrive, Option<&crate::anim::Anim>)>,
     camera: Query<&GlobalTransform, With<MainCamera>>,
-    (city, origin, town_at, town_cars, crowd, clock): (
-        Res<crate::city::CityView>,
-        Res<crate::city::RenderOrigin>,
+    (town_at, town_cars, crowd, clock): (
         Res<crate::town::TownAt>,
         Res<crate::town::TownCars>,
         Res<crate::people::Crowd>,
-        Res<crate::trams::TramClock>,
+        Res<crate::town::TownClock>,
     ),
     time: Res<Time<Real>>,
     indoors: Res<crate::hangar::Indoors>,
@@ -397,13 +395,9 @@ pub fn play_sound(
         }
     }
 
-    // The world's events. Inside the colony the camera is drawn relative to the render origin;
-    // the suits it hears are where they are.
-    let at = |c: &GlobalTransform| {
-        if city.active { (origin.0 + c.translation().as_dvec3()).as_vec3() } else { c.translation() }
-    };
+    // The world's events.
     let listener = camera.single().map_or(Listener { pos: [0.0; 3], right: [1.0, 0.0, 0.0] }, |c| Listener {
-        pos: v3(at(c)),
+        pos: v3(c.translation()),
         right: v3(c.right().as_vec3()),
     });
     let ears = Vec3::from(listener.pos);
@@ -550,7 +544,7 @@ pub fn play_sound(
             let others: f32 = crowd
                 .0
                 .iter()
-                .filter(|(_, _, p)| p.strip == bc_proto::presence::RING_DECK && !p.driving())
+                .filter(|(_, _, p)| p.floor == bc_proto::presence::RING_DECK && !p.driving())
                 .map(|(_, _, p)| {
                     let ds = bc_sim::colony::deck::round_from(bc_sim::colony::deck::RING, at.s, p.s);
                     bc_client_core::town::crowd_weight((p.x - at.x).hypot(ds))

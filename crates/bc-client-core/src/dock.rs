@@ -103,7 +103,6 @@ mod tests {
     /// over the field, it doesn't.
     #[test]
     fn out_in_the_sector_enter_docks_at_the_dock_and_its_deck_hatch_only() {
-        let dock = Home::Dock;
         assert!(docks(true, None), "docked, wherever it's drawn");
         assert!(docks(false, Some(DOCK_CENTER + Vec3::Y * (DOCK_RADIUS * 0.9))));
         assert!(docks(false, Some(DOCK_CENTER - Vec3::X * DOCK_RADIUS * 1.3)), "coming in");

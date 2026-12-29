@@ -1,11 +1,10 @@
 //! The hangar's terminals as the page takes them (survival rules), as JSON: the catalogue, once
 //! (every item by slug: its name, whether it's counted in kilograms, what the colony values it at,
 //! whether it's Lodestar technology; every recipe; each frame line's tank and weapon mounts; the
-//! staff's dishes at The Arrival, and how much food a pilot holds), and
+//! staff's dishes, and how much food a pilot holds), and
 //! the pilot's hangar, with what the suit's console works out from it (what could be fitted, what
 //! repairs and overhauls would take, the suit's stat sheet, whether it would launch), the exchange
-//! and the book they're watching, the Charter Board, the home whose door or panel is open, and the
-//! log of what the server said. The browser's `web/ui.js` draws them; the server decides
+//! and the book they're watching, the Charter Board, and the log of what the server said. The browser's `web/ui.js` draws them; the server decides
 //! everything, and the page only shows its word.
 
 use std::collections::VecDeque;
@@ -201,7 +200,7 @@ pub fn catalogue() -> Value {
         .map(|s| json!({ "slug": s.slug(), "name": s.name(), "tag": s.tag(), "part": part_slug(s.part()) }))
         .collect();
     let mounts: Vec<&str> = MOUNTS.iter().map(|p| part_slug(*p)).collect();
-    // The Arrival's kitchen: the colony's staff cook every dish.
+    // The kitchen: the colony's staff cook every dish.
     let dishes: Vec<Value> = Dish::ALL
         .iter()
         .map(|d| json!({ "slug": d.slug(), "name": d.name(), "food_s": d.food_s(), "price": d.price() }))
@@ -406,65 +405,14 @@ fn console(v: &HangarView, side: bc_proto::Faction) -> Value {
     })
 }
 
-/// The home whose door or panel is open, as the page shows it (`docs/OPEN_CITY.md`): its address,
-/// what it is and what it costs (the city's own numbers), the register's word on it if it's held,
-/// and whether the pilot's at its door or in it.
-fn home_json(h: &HangarState, id: u32, inside: bool) -> Value {
-    use bc_sim::colony::homes::{HomeId, Kind, View, home};
-    use bc_sim::content::homes::{FURNITURE, FURNITURE_BACK_PCT, MAX_PIECES, bought, price, rent, sell_back};
-    let Some(home) = home(HomeId(id)) else { return Value::Null };
-    let view = match home.view {
-        View::Yard => "a yard",
-        View::Street => "the street",
-        View::Plaza => "a plaza",
-        View::Park => "a park",
-        View::Canal => "the canal",
-        View::Avenue => "the avenue",
-        View::Window => "the window bank",
-    };
-    let what = match home.kind {
-        Kind::Houses => format!("A HOUSE OF {} STOREYS", home.storeys),
-        Kind::Flats if home.top => "A FLAT ON ITS BUILDING'S TOP STOREY".to_string(),
-        Kind::Flats => "A FLAT".to_string(),
-    };
+/// The hangar as the page takes it; `side`: the side they fly for (whose colours a suit nobody
+/// painted wears).
+pub fn hangar_json(h: &HangarState, log: &VecDeque<(String, bool)>, side: bc_proto::Faction) -> Value {
     json!({
-        "id": id,
-        "address": bc_econ::homes::address(&home),
-        "about": format!("{what} · {:.0} M² · LOOKING ONTO {}", home.area, view.to_uppercase()),
-        "bought": bought(&home),
-        "rent": rent(&home),
-        "price": price(&home),
-        "sell_back": sell_back(&home),
-        "line": crate::homes::line(&h.homes, home.id),
-        "at": if inside { "inside" } else { "door" },
-        "furniture": FURNITURE
-            .iter()
-            .map(|f| json!({ "slug": f.slug, "name": f.name, "price": f.price, "holds": f.holds }))
-            .collect::<Vec<_>>(),
-        "max_pieces": MAX_PIECES,
-        "furniture_back_pct": FURNITURE_BACK_PCT,
-    })
-}
-
-/// The hangar as the page takes it; `colony`: the colony's open (the Welcome's COLONY flag), so the
-/// bay's terminals point at the desks in the city for what only they do; `home`: the home whose
-/// door or panel is open, and whether the pilot's in it; `side`: the side they fly for (whose
-/// colours a suit nobody painted wears).
-pub fn hangar_json(
-    h: &HangarState,
-    log: &VecDeque<(String, bool)>,
-    colony: bool,
-    home: Option<(u32, bool)>,
-    side: bc_proto::Faction,
-) -> Value {
-    json!({
-        "home": home.map(|(id, inside)| home_json(h, id, inside)),
         "bay": h.bay,
-        "colony": colony,
         "view": h.view,
         "market": h.market,
         "charter": h.charter,
-        "proving": h.proving,
         "book": h.book.as_ref().map(|(depth, history)| json!({ "depth": depth, "history": history })),
         "console": h.view.as_ref().map(|v| console(v, side)),
         "body": h.body,

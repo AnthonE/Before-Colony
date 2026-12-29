@@ -34,15 +34,13 @@ const POD_SECS: f32 = 12.0;
 pub struct Seen {
     hits: HashSet<(u32, u16, u8)>,
     kills: HashSet<(u32, u16)>,
-    /// Beams that have splashed on the colony's hull, a rock or a hall target, by their key.
+    /// Beams that have splashed on the colony's hull or a rock, by their key.
     splashes: HashSet<u32>,
     /// Beams whose muzzle flash has been shown, by their key.
     fired: HashSet<u32>,
     /// The pilot's own shots heard of without being predicted, by key: when (the own clock) and
     /// where they were first drawn leaving the gun.
     rebased: HashMap<u32, (f64, Vec3)>,
-    /// Training rounds' strikes on the hall's targets already shown, by (tick, target).
-    strikes: HashSet<(u32, u8)>,
     clashes: HashSet<(u32, u16, u16)>,
     rock_breaks: HashSet<(u32, u16)>,
     /// Missile bursts shown, by (tick, missile).
@@ -75,15 +73,8 @@ fn thrust_estimate(
     let accel = match (now.ground, before.ground) {
         (Some(g), _) if !g.aloft => return Vec3::ZERO,
         (Some(g), Some(b)) if b.body == g.body => {
-            // The grip's pull, or over the colony's city, the colony's.
-            let pull = match g.body {
-                bc_sim::bodies::Body::City => {
-                    let r = Vec2::new(now.pos.y, now.pos.z).length();
-                    bc_sim::colony::frame::gravity(bc_sim::colony::frame::RADIUS - r)
-                }
-                _ => GRIP_ACCEL,
-            };
-            let a = (g.rel_vel - b.rel_vel) * TICK_HZ as f32 + g.up * pull;
+            // (The grip's pull.)
+            let a = (g.rel_vel - b.rel_vel) * TICK_HZ as f32 + g.up * GRIP_ACCEL;
             // Falling at the brake's limit, nothing pushes along the normal.
             if g.rel_vel.dot(g.up) <= -(LAND_SPEED_MAX - 0.25) { a - g.up * a.dot(g.up) } else { a }
         }
@@ -130,7 +121,6 @@ pub fn sync_view(
     mut pods: ResMut<PodFeed>,
     mut events: ResMut<FxEvents>,
     mut target: ResMut<CameraTarget>,
-    shot: Res<crate::launch_shot::LaunchShot>,
     mut strikes: ResMut<crate::view::Strikes>,
     mut seen: Local<Seen>,
 ) {
@@ -140,12 +130,8 @@ pub fn sync_view(
     let now = vis.now;
     // Everyone else, and every body, on the view clock.
     let t_render = bodies.t;
-    // The own suit as drawn this frame (between the ticks predicted), and the time it's drawn at;
-    // launched into the colony, coming out of the port in the end cap first (`launch_shot`).
-    let drawn = core
-        .own_view()
-        .copied()
-        .map(|v| bc_client_core::OwnView { pos: v.pos + shot.emerging(now, v.pos), ..v });
+    // The own suit as drawn this frame (between the ticks predicted), and the time it's drawn at.
+    let drawn = core.own_view().copied();
     let t_own = drawn.map_or(core.clock.own_tick(now) - 1.0, |v| v.t);
     let own_slot = world.own_slot();
 
@@ -342,9 +328,7 @@ pub fn sync_view(
     // --- Beams: the own suit's on its own clock (leaving the muzzle as the suit is drawn there),
     // others on the render clock. ---
     // The server removes beams that strike the colony, a rock or a landmark without telling
-    // anyone, so they end, and splash, there (a landmark as it's drawn). Inside the colony only
-    // the Blast Hall's training rounds fly: they end at its walls, its doors, or a target.
-    let inside = core.inside();
+    // anyone, so they end, and splash, there (a landmark as it's drawn).
     beams.0.clear();
     // The wards standing, where they're drawn, and whose: a hostile beam stops where it
     // crosses into one, as the server's do (`bc_sim::sim::ward`).
@@ -384,16 +368,15 @@ pub fn sync_view(
     for b in &world.beams {
         let own = Some(b.shooter) == own_slot;
         let t = if own { t_own } else { t_render };
-        // The pilot's own shot heard of late is drawn leaving the gun when it's first seen, judged
-        // against the hall where the server flew it.
-        let (origin, spawn, judge) = if own && b.rebase {
+        // The pilot's own shot heard of late is drawn leaving the gun when it's first seen.
+        let (origin, spawn) = if own && b.rebase {
             let &mut (at, from) =
                 seen.rebased.entry(b.key).or_insert_with(|| (t, own_muzzle(b.weapon).unwrap_or(b.origin)));
-            (from, at, at - b.spawn_tick)
+            (from, at)
         } else {
-            (b.origin, b.spawn_tick, b.judge)
+            (b.origin, b.spawn_tick)
         };
-        let Some(sample) = bc_client_core::beam_view::sample(b, origin, spawn, judge, t, inside) else {
+        let Some(sample) = bc_client_core::beam_view::sample(b, origin, spawn, t) else {
             continue;
         };
         let dir = sample.dir;
@@ -416,26 +399,13 @@ pub fn sync_view(
                 strikes.own_muzzles += 1;
             }
         }
-        if let Some((at, what, normal)) = sample.stop {
-            use bc_client_core::beam_view::Ended;
+        // On a suit: the hit itself is the server's news (`World::hits`).
+        if let Some(at) = sample.stop {
             if seen.splashes.insert(b.key) {
                 // Its whole line flashes where it flew, from the gun to what stopped it.
                 events.0.push(FxEvent::BeamTrace { from: origin, to: at, weapon: b.weapon });
                 if own {
                     strikes.own_traces += 1;
-                }
-                if what != Ended::Suit {
-                    events.0.push(FxEvent::Hit {
-                        pos: at,
-                        weapon: b.weapon,
-                        normal: Some(normal),
-                        target: None,
-                    });
-                }
-                if let Ended::Target(k) = what {
-                    strikes.strike(k, now, own);
-                }
-                if own && what == Ended::Suit {
                     strikes.marker_at = now;
                 }
             }
@@ -445,13 +415,12 @@ pub fn sync_view(
         let travelled = sample.travelled;
         let field = &core.predict.field;
         let radius = bc_sim::content::weapon(b.weapon).radius;
-        let rock = field.sweep(origin, head, radius).map(|(t, i)| (t * travelled, i)).filter(|_| !inside);
-        let hull = crate::colony::ray_hit(origin, dir).filter(|d| !inside && travelled >= *d);
+        let rock = field.sweep(origin, head, radius).map(|(t, i)| (t * travelled, i));
+        let hull = crate::colony::ray_hit(origin, dir).filter(|d| travelled >= *d);
         let k = bodies.t.max(0.0).floor();
         let landmark =
             sweep_landmarks(bodies.set.landmarks(), origin, head, radius, k as u32, (bodies.t - k) as f32)
-                .map(|(s, id)| (s * travelled, id))
-                .filter(|_| !inside);
+                .map(|(s, id)| (s * travelled, id));
         // A field stops the beams of whoever may set its sights on its suit, as the server's do
         // (`bc_sim::colony::reach::hostile`): the shooter where the beam left it.
         let by = if own {
@@ -461,7 +430,7 @@ pub fn sync_view(
         };
         let ward = fields
             .iter()
-            .filter(|(_, f)| by.is_some_and(|by| hostile(world.law, by, *f)) && !inside)
+            .filter(|(_, f)| by.is_some_and(|by| hostile(world.law, by, *f)))
             .filter_map(|&(c, _)| {
                 bc_sim::collide::sphere_entry(origin, head, c, bc_sim::content::WARD_RADIUS)
                     .map(|s| (s * travelled, c))
@@ -505,15 +474,6 @@ pub fn sync_view(
     seen.fired.retain(|k| world.beams.iter().any(|b| b.key == *k));
     seen.splashes.retain(|k| world.beams.iter().any(|b| b.key == *k));
     seen.rebased.retain(|k, _| world.beams.iter().any(|b| b.key == *k));
-    // Strikes on the hall's targets the server tells of (stream weapons' rounds aren't beams, and
-    // anyone's are shown): a target flashes as the news arrives.
-    for h in &world.target_hits {
-        if seen.strikes.insert((h.tick, h.target)) {
-            strikes.strike(h.target, now, h.by_me);
-        }
-    }
-    seen.strikes
-        .retain(|&(tick, target)| world.target_hits.iter().any(|h| h.tick == tick && h.target == target));
     // A hit of the pilot's own on a suit marks the reticle.
     if world.my_hits != strikes.hits_seen {
         if world.my_hits > strikes.hits_seen {

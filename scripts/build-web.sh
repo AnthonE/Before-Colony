@@ -39,12 +39,10 @@ commit="$(git rev-parse --short=10 HEAD 2>/dev/null || echo unknown)"
 if [ "$commit" != unknown ] && [ -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ]; then
   commit="${commit}-dirty"
 fi
-cp web/index.html web/config.js web/boot.js web/loader.js web/ui.js web/floor.js web/gallery.js web/style.css web/favicon.svg web/dist/
+cp web/index.html web/config.js web/boot.js web/loader.js web/ui.js web/gallery.js web/style.css web/favicon.svg web/dist/
 # Proximity voice: the page's codec and its microphone tap (an AudioWorklet module, fetched by name).
 cp web/voice.js web/voice-worklet.js web/dist/
 mkdir -p web/dist/fonts && cp web/fonts/* web/dist/fonts/
-# The store's traders' avatars (bc_client_core::avatar), fetched when one is in view.
-mkdir -p web/dist/assets && cp -r web/assets/. web/dist/assets/
 # The page's gallery (`?gallery`): every screen with made-up data (bc_client_core::gallery).
 cargo run -q -p bc-client-core --example page_gallery > web/dist/gallery.json
 [ -n "$last_stamp" ] && printf '%s\n' "$last_stamp" >>web/dist/config.js

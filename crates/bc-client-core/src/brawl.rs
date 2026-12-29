@@ -117,12 +117,11 @@ mod tests {
         let ahead = at(x + 1.6, s, FRAC_PI_2);
         let near_down = PersonPose { ride: RIDE_DOWN, ..at(x + 1.0, s, 0.0) };
         let driving = PersonPose { ride: RIDE_CAR, ..at(x + 0.8, s, 0.0) };
-        let trader = at(x + 0.5, s, 0.0);
-        let people = [(4, near_down), (5, ahead), (6, driving), (VISITOR_BASE + 2, trader)];
+        let people = [(4, near_down), (5, ahead), (6, driving)];
         // Their back to them: twice a blow.
         assert_eq!(target(&me, &people), Some((5, BLOW * BEHIND)));
         assert_eq!(target(&me, &[(4, near_down)]), Some((4, BLOW)), "somebody down, if nobody's up");
-        assert_eq!(target(&me, &[(6, driving), (VISITOR_BASE + 2, trader)]), None);
+        assert_eq!(target(&me, &[(6, driving)]), None);
         assert_eq!(target(&PersonPose { yaw: -FRAC_PI_2, ..me }, &people), None, "facing away");
     }
 

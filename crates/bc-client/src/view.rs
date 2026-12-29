@@ -211,48 +211,22 @@ pub enum FxEvent {
 #[derive(Resource, Default)]
 pub struct FxEvents(pub Vec<FxEvent>);
 
-/// Shots landing, by when they were seen (the page's clock, s): each of the Blast Hall's targets
-/// struck (by anyone; it flashes), and the pilot's own landing on a suit or a target (the
-/// reticle's hit marker).
+/// The pilot's shots landing.
 #[derive(Resource, Clone, Copy, Debug)]
 pub struct Strikes {
-    pub target_at: [f64; bc_sim::colony::hall::TARGETS],
+    /// When one last landed on a suit (the page's clock, s): the reticle's hit marker.
     pub marker_at: f64,
     /// The pilot's hits counted so far (`World::my_hits`): a new one marks the reticle.
     pub hits_seen: u32,
-    /// Counts for the browser tests (`window.__bc`): the pilot's own shots seen leaving the gun,
-    /// their lines flashed as they ended, and strikes on the hall's targets shown.
+    /// Counts for the browser tests (`window.__bc`): the pilot's own shots seen leaving the gun, and
+    /// their lines flashed as they ended.
     pub own_muzzles: u32,
     pub own_traces: u32,
-    pub target_flashes: u32,
 }
 
 impl Default for Strikes {
     fn default() -> Self {
-        Self {
-            target_at: [f64::NEG_INFINITY; bc_sim::colony::hall::TARGETS],
-            marker_at: f64::NEG_INFINITY,
-            hits_seen: 0,
-            own_muzzles: 0,
-            own_traces: 0,
-            target_flashes: 0,
-        }
-    }
-}
-
-impl Strikes {
-    /// Target `k` struck at `now`; `mine`: by the pilot's own round.
-    pub fn strike(&mut self, k: u8, now: f64, mine: bool) {
-        if let Some(at) = self.target_at.get_mut(usize::from(k)) {
-            // (A round predicted to strike and the server's news of it are one strike.)
-            if now - *at > 0.3 {
-                self.target_flashes += 1;
-            }
-            *at = now;
-        }
-        if mine {
-            self.marker_at = now;
-        }
+        Self { marker_at: f64::NEG_INFINITY, hits_seen: 0, own_muzzles: 0, own_traces: 0 }
     }
 }
 

@@ -1,9 +1,9 @@
 //! Shooter controls (the default, `settings::FlightControls::Shooter`): flying free, the suit
 //! handles as a first-person shooter's player moves, not as a spacecraft does.
 //!
-//! - **An upright view.** The view's up settles onto the ground's ([`ground`]): away from the
-//!   sector's out in space (`bc_sim::world::up_at`, the lock-on's ground too), toward its axis
-//!   inside it, and onto the surface an armed grip is bringing the suit down to. The mouse turns
+//! - **An upright view.** The view's up settles onto the ground's ([`ground`]): the
+//!   sector's out in space (`bc_sim::world::up_at`, the lock-on's ground too), and the surface an
+//!   armed grip is bringing the suit down to. The mouse turns
 //!   the aim about that up, as on foot, and never past [`PITCH_LIMIT`] of the horizon ([`turn`]).
 //!   Q / E roll the view off it while they're held; let go, and it levels out ([`level`]).
 //! - **Moving where you look** ([`shape`]). W flies along the crosshair, A / D strafe square to it
@@ -19,19 +19,17 @@
 //!   and goes where the crosshair is soon after.
 //!
 //! It stands aside where the keys mean something else ([`flies`]): on a body, flight assist off,
-//! the Orrery flying the suit, and Aquila (a fighter's controls), and falling inside the colony with
-//! the grip armed (the hover's keys are its own). The view's up then follows the suit's own. The
+//! the Orrery flying the suit, and Aquila (a fighter's controls). The view's up then follows the suit's own. The
 //! auto-nav flies its own command; locked on, the lock-on's shaping moves the suit about its target
 //! (`crate::lockon::shape`) and this only turns it.
 
-use bc_proto::buttons::{BURST, FLIGHT_ASSIST, GRIP, RCS_SHARP};
+use bc_proto::buttons::{BURST, FLIGHT_ASSIST, RCS_SHARP};
 use bc_proto::snapshot::orrery_mode;
 use bc_proto::{FrameId, InputCmd, LockOn};
-use bc_sim::colony::frame::up_at;
 use bc_sim::content::frame;
 use bc_sim::flight::ROLL_LEVEL_GAIN;
 use bc_sim::ground::{Footing, lockon_assist};
-use bc_sim::world::up_at as space_up;
+use bc_sim::world::up_at;
 use glam::{Quat, Vec3};
 
 use crate::InputContext;
@@ -63,13 +61,14 @@ pub fn flies(p: &Predictor, world: &World, buttons: u16) -> bool {
         && p.form.frame != FrameId::Aquila
 }
 
-/// The ground's up where the predicted suit is, at tick `tick`: with the grip armed (`grip`), the surface it's coming down to; else the sector's.
+/// The ground's up where the predicted suit is, at tick `tick`: with the grip armed (`grip`), the
+/// surface it's coming down to; else the sector's.
 pub fn ground(p: &Predictor, tick: u32, grip: bool) -> Vec3 {
     let s = &p.state;
     if grip && let Some(h) = surface_hint(&p.bodies(tick), s) {
         return h.normal;
     }
-    space_up(s.pos)
+    up_at(s.pos)
 }
 
 /// `up` turned toward `to` by at most `step`, rad.

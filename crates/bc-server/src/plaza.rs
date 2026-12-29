@@ -679,7 +679,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_strip_and_the_near_are_shown() {
+    fn only_those_on_the_floor_and_heard_from_are_shown() {
         let plaza = Plaza::default();
         let t0 = Instant::now();
         let (s, x) = road();
@@ -902,8 +902,7 @@ mod tests {
         let back = deck::deck_at(here).expect("over the deck");
         assert_eq!(back.deck, BASE);
         assert!((back.walker() - front).length() < 0.05, "{back:?}");
-        let (city, by_strip, _, base) = plaza.counts();
-        assert_eq!((city, by_strip, base), (1, [1, 0, 0], 2));
+        assert_eq!((plaza.in_town(), plaza.counts().0), (1, 2));
     }
 
     #[test]

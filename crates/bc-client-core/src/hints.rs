@@ -1,71 +1,61 @@
 //! First-flight hints: one short line at a time, each gone once the pilot does what it says (or
 //! after a while), and never shown again once seen (the seen set is kept with the settings).
-//! Flying hints come while flying, and the hangar bay's (survival rules) while on foot in it, the
-//! colony's city's while on foot there. The surface's come when they mean something: arming the
-//! grip near a body, walking once on one, hiding once in a hide spot; and the way home when it's
-//! near (the docking hub's face to land on, the inner gate inside the colony); and on foot, hungry,
-//! where meals are served.
+//! Flying hints come while flying, the hangar bay's (survival rules) while on foot in it, and the
+//! town's while down there. The surface's come when they mean something: arming the grip near a
+//! body, walking once on one, hiding once in a hide spot; and the way home when it's near (the
+//! docking hub's face to land on); and on foot, hungry, where meals are served.
 
-/// A hint. Each one's bit in the seen set is its discriminant: new ones go at the end.
+/// A hint. Each one's bit in the seen set is its discriminant, kept in players' browsers: a number
+/// never moves, and a retired one's (18, 19, 21, 22) is never used again. New ones go at the end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum Hint {
-    Thrust,
-    Boost,
-    Fire,
-    FlightAssist,
-    Salvage,
-    Menu,
+    Thrust = 0,
+    Boost = 1,
+    Fire = 2,
+    FlightAssist = 3,
+    Salvage = 4,
+    Menu = 5,
     /// On foot: walking and looking; using what's in view; boarding at the hatch.
-    Walk,
-    Use,
-    Launch,
+    Walk = 6,
+    Use = 7,
+    Launch = 8,
     /// Survival rules, flying: docking to go home.
-    Dock,
+    Dock = 9,
     /// Flying: the cockpit view (players from other games press V, which is flight assist here).
-    Camera,
+    Camera = 10,
     /// Flying near something to land on: arming the grip.
-    Grip,
+    Grip = 11,
     /// On a body: walking, hopping, crouching, letting go.
-    Surface,
+    Surface = 12,
     /// In a hide spot: hiding.
-    Hide,
+    Hide = 13,
     /// Flying: the map, and the objective's waypoint.
-    Map,
+    Map = 14,
     /// Flying with a hostile near: locking on.
-    Lock,
+    Lock = 15,
     /// Locked on: the burst step.
-    Step,
-    /// On foot in the bay (survival): the airlock, onto Bay Row (the colony closed) or the cap lift
-    /// down into the city (open).
-    Airlock,
-    /// On foot in the colony's city: its map, the trams, the cars, and the lift back up.
-    City,
-    /// Flying inside the colony: going home by the inner gate.
-    InnerGate,
+    Step = 16,
+    /// On foot in the bay (survival): the airlock, onto Bay Row.
+    Airlock = 17,
     /// Flying near the docking hub (survival): home by its dock, or landing on its face and
     /// walking in at the deck hatch.
-    HubLanding,
-    /// Flying inside the colony: its pull, hovering and falling to land (the grip, L).
-    Hover,
-    /// Flying one of the Charter Board's trainers: home is its gantry in the Blast Hall.
-    Gantry,
+    HubLanding = 20,
     /// On foot, hungry or starving (`docs/LIFE.md`): where meals are served.
-    Hungry,
+    Hungry = 23,
     /// On foot in the ring's town (`docs/FREE_ROAM.md`): the cars at its kerbs, the Watch, and the
     /// lift up to the bay.
-    Town,
+    Town = 24,
 }
 
 impl Hint {
     /// In the order they're shown.
-    pub const ALL: [Hint; 25] = [
+    pub const ALL: [Hint; 21] = [
         Hint::Walk,
         // Woken in the town: what's there, and the way up to the bay.
         Hint::Town,
         Hint::Use,
-        // Down into the city first (the Proving Ground is there), then out.
         Hint::Airlock,
-        Hint::City,
         Hint::Launch,
         Hint::Hungry,
         Hint::Thrust,
@@ -78,9 +68,6 @@ impl Hint {
         Hint::FlightAssist,
         Hint::Salvage,
         Hint::Dock,
-        Hint::Hover,
-        Hint::InnerGate,
-        Hint::Gantry,
         Hint::Grip,
         Hint::HubLanding,
         Hint::Surface,
@@ -92,41 +79,28 @@ impl Hint {
         1 << self as u32
     }
 
-    /// Shown on foot, in the hangar bay or the colony's city (else while flying).
+    /// Shown on foot, in the hangar bay or the town (else while flying).
     fn on_foot(self) -> bool {
-        matches!(
-            self,
-            Hint::Walk | Hint::Use | Hint::Launch | Hint::Airlock | Hint::City | Hint::Hungry | Hint::Town
-        )
+        matches!(self, Hint::Walk | Hint::Use | Hint::Launch | Hint::Airlock | Hint::Hungry | Hint::Town)
     }
 
-    /// Whether it's where it belongs: the bay's in the bay, the city's in the city, the inner gate's
-    /// inside the colony and the dock's outside it.
+    /// Whether it's where it belongs: the bay's in the bay, the town's in the town.
     fn in_place(self, i: &HintInput) -> bool {
         match self {
-            Hint::Use | Hint::Launch | Hint::Airlock => !i.in_city && !i.on_deck && !i.in_town,
-            Hint::City => i.in_city,
+            Hint::Use | Hint::Launch | Hint::Airlock => !i.on_deck && !i.in_town,
             Hint::Town => i.in_town,
-            Hint::InnerGate => i.inside && !i.trainer,
-            Hint::Hover => i.inside,
-            Hint::Gantry => i.inside && i.trainer,
-            Hint::Dock | Hint::HubLanding => !i.inside,
             _ => true,
         }
     }
 
     /// Whether it means something now: the surface's hints wait for their moment, the bay's for
-    /// the bay and the city's for the city.
+    /// the bay and the town's for the town.
     fn due(self, i: &HintInput) -> bool {
         match self {
-            Hint::Use | Hint::Launch => !i.in_city && !i.on_deck && !i.in_town,
-            Hint::Airlock => !i.in_city && !i.on_deck && !i.in_town && i.survival,
-            Hint::City => i.in_city,
+            Hint::Use | Hint::Launch => !i.on_deck && !i.in_town,
+            Hint::Airlock => !i.on_deck && !i.in_town && i.survival,
             Hint::Town => i.in_town,
-            Hint::Dock => i.survival && !i.inside,
-            Hint::InnerGate => i.inside && !i.trainer,
-            Hint::Hover => i.inside,
-            Hint::Gantry => i.inside && i.trainer,
+            Hint::Dock => i.survival,
             Hint::HubLanding => i.survival && i.near_hub,
             Hint::Grip => i.near_surface && !i.gripping,
             Hint::Surface => i.grounded,
@@ -138,10 +112,9 @@ impl Hint {
         }
     }
 
-    /// What it says; `colony`: the colony is open (the launch's way into it, Q, is offered only
-    /// then); `shooter`: the pilot flies with shooter controls (`crate::upright`), not the
+    /// What it says; `shooter`: the pilot flies with shooter controls (`crate::upright`), not the
     /// simulator's.
-    pub fn text(self, colony: bool, shooter: bool) -> &'static str {
+    pub fn text(self, shooter: bool) -> &'static str {
         match self {
             Hint::Thrust if shooter => {
                 "W A S D fly where you look, Space / C (or Ctrl) rise and sink. The mouse aims; the view stays upright."
@@ -167,32 +140,14 @@ impl Hint {
                 "Look at a terminal and press E: the fabricator and the stores on the right, the \
                  exchange by the doors, the suit's console at its feet."
             }
-            Hint::Launch if colony => {
-                "Up the stairs to the catwalk: at the cockpit hatch E launches the suit out of your bay's door into space (Q, into the colony)."
-            }
             Hint::Launch => {
                 "Up the stairs to the catwalk: at the cockpit hatch E launches the suit out of your bay's door into space."
-            }
-            Hint::Airlock if colony => {
-                "The airlock you came in by: E rides the cap lift down into the colony's city, on foot. Q chooses another strip's lift."
             }
             Hint::Airlock => {
                 "The airlock you came in by: E steps out onto Bay Row, the base's deck, where the other pilots' bays open too. E at your own door brings you back in."
             }
-            Hint::City => {
-                "M is the city's map. Walk onto a platform to ride a tram, E at a motor pool takes a car (R a Markab: it drives up walls); E at Hub Gate's lift goes back up to your bay."
-            }
             Hint::Town => {
                 "E at a car by a kerb takes it. E at a spoke lift's door (Hub Gate's stands over the boulevard) rides up to your bay, where your suit is; Q there rides across the hub to another lift's square. The Watch minds knocks, and driving where people walk."
-            }
-            Hint::InnerGate => {
-                "To go home from in here, come to rest inside the inner gate's ring of lights and press Enter."
-            }
-            Hint::Hover => {
-                "The colony pulls you down. L: hover (Space climbs, C sinks); again: drop, and you land on your feet."
-            }
-            Hint::Gantry => {
-                "To finish, come to rest on the gantry's ring in the Blast Hall and press Enter: you climb out at its hatch."
             }
             Hint::HubLanding => {
                 "Home is the docking hub: rest in its dock's ring of lights and press Enter, or arm the grip (L), land on its face near the middle and walk onto the deck hatch."
@@ -211,9 +166,6 @@ impl Hint {
                 "Y (or the middle button) locks on: W closes in, A / D circle it, ◆ shows where to lead. Hold Y to let go."
             }
             Hint::Step => "Double-tap a direction (W A S D, Space, C) to burst-step that way: a quick dodge.",
-            Hint::Hungry if colony => {
-                "Hungry, you bear less G in flight. The Arrival, off Charter Square, serves meals: its MENU."
-            }
             Hint::Hungry => "Hungry, you bear less G in flight. Your bay's terminal serves meals: its MENU.",
         }
     }
@@ -222,15 +174,7 @@ impl Hint {
     fn max_secs(self) -> f64 {
         match self {
             Hint::Thrust | Hint::Fire | Hint::Walk => 20.0,
-            Hint::Use
-            | Hint::Launch
-            | Hint::Airlock
-            | Hint::City
-            | Hint::HubLanding
-            | Hint::Hungry
-            | Hint::Town => 30.0,
-            Hint::InnerGate | Hint::Gantry => 15.0,
-            Hint::Hover => 18.0,
+            Hint::Use | Hint::Launch | Hint::Airlock | Hint::HubLanding | Hint::Hungry | Hint::Town => 30.0,
             Hint::Dock | Hint::Camera | Hint::Grip | Hint::Hide | Hint::Map | Hint::Lock | Hint::Step => 15.0,
             Hint::Surface => 20.0,
             _ => 9.0,
@@ -278,21 +222,14 @@ pub struct HintInput {
     pub locked: bool,
     /// Asked for a burst step.
     pub stepped: bool,
-    /// The colony is open (its cap lifts run), and on foot it's the city's streets rather than the
-    /// bay underfoot; or flying inside the colony.
-    pub colony: bool,
-    pub in_city: bool,
-    pub inside: bool,
-    /// On foot out on Bay Row, the base's deck (the colony closed).
+    /// On foot out on Bay Row, the base's deck.
     pub on_deck: bool,
     /// On foot (or at the wheel) down in the ring's town.
     pub in_town: bool,
-    /// Rode the cap lift down (or used the airlock).
+    /// Used the airlock.
     pub went_down: bool,
-    /// Flying within a couple of kilometres of the docking hub's mouth, outside the colony.
+    /// Flying within a couple of kilometres of the docking hub's mouth.
     pub near_hub: bool,
-    /// Flying one of the Charter Board's trainers (it docks on its gantry, not at the inner gate).
-    pub trainer: bool,
     /// The pilot's body is hungry or starving (survival: the server's word).
     pub hungry: bool,
 }
@@ -322,7 +259,7 @@ impl Hints {
     /// Steps once a frame; `seen` is the settings' seen set, and is updated. Returns the hint to
     /// show.
     pub fn step(&mut self, seen: &mut u32, now: f64, dt: f64, i: &HintInput) -> Option<Hint> {
-        // Done, whether or not its hint was up: the cockpit boarded, the cap lift taken.
+        // Done, whether or not its hint was up: the cockpit boarded, the airlock used.
         if i.boarding {
             *seen |= Hint::Launch.bit() | LAUNCHED;
         }
@@ -336,7 +273,7 @@ impl Hints {
         if let Some((h, _)) = self.current
             && (h.on_foot() != i.walking || !h.in_place(i))
         {
-            // Its place is elsewhere (flying, or on foot; the bay, the city, inside the colony):
+            // Its place is elsewhere (flying, or on foot; the bay, the town):
             // it steps aside, unseen, to come again there, and one due here may come meanwhile
             // (kept up, it held off every flying hint through a sortie launched under it).
             self.current = None;
@@ -361,10 +298,7 @@ impl Hints {
                 Hint::Lock => i.locked,
                 Hint::Step => i.stepped,
                 Hint::Airlock => i.went_down,
-                Hint::City => i.opened_map,
                 Hint::Town => i.using,
-                Hint::InnerGate | Hint::Gantry => i.docking,
-                Hint::Hover => false,
                 Hint::HubLanding => i.docking || i.gripping,
                 // Fed again.
                 Hint::Hungry => !i.hungry,
@@ -385,9 +319,6 @@ impl Hints {
                     | Hint::Lock
                     | Hint::Step
                     | Hint::Airlock
-                    | Hint::City
-                    | Hint::InnerGate
-                    | Hint::Gantry
                     | Hint::HubLanding
                     | Hint::Hungry
             );
@@ -408,10 +339,10 @@ impl Hints {
         if now < self.next_at {
             return None;
         }
-        // With the colony closed, Bay Row has nothing yet to keep a new pilot from their first
+        // Bay Row has nothing yet to keep a new pilot from their first
         // sortie: its airlock's hint waits until they've launched once (not merely seen the
         // launch's hint: that one goes by itself after a while).
-        let waits = |h: Hint| h == Hint::Airlock && !i.colony && *seen & LAUNCHED == 0;
+        let waits = |h: Hint| h == Hint::Airlock && *seen & LAUNCHED == 0;
         let h = Hint::ALL
             .into_iter()
             .find(|&h| *seen & h.bit() == 0 && h.on_foot() == i.walking && h.due(i) && !waits(h))?;
@@ -479,68 +410,42 @@ mod tests {
     }
 
     #[test]
-    fn the_way_into_the_colony_and_home_is_hinted_where_it_means_something() {
-        let (mut h, mut seen, mut t) = (Hints::default(), 0u32, 0.0);
-        let bay = HintInput { walking: true, survival: true, colony: true, ..Default::default() };
-        for x in [Hint::Walk, Hint::Use, Hint::Launch] {
-            seen |= x.bit();
-        }
-        // In the bay with the colony open: the airlock, gone once the pilot rides down.
+    fn the_way_out_and_home_is_hinted_where_it_means_something() {
+        let bay = HintInput { walking: true, survival: true, ..Default::default() };
+        let walked = Hint::Walk.bit() | Hint::Use.bit();
+        // Launched once: the airlock onto Bay Row, gone once it's used; out there, none of the bay's.
+        let (mut h, mut seen, mut t) = (Hints::default(), walked | Hint::Launch.bit() | LAUNCHED, 0.0);
         assert_eq!(run(&mut h, &mut seen, &mut t, 0.1, bay), Some(Hint::Airlock));
+        assert!(Hint::Airlock.text(false).contains("Bay Row"));
         run(&mut h, &mut seen, &mut t, 0.05, HintInput { went_down: true, ..bay });
         assert!(seen & Hint::Airlock.bit() != 0);
-        // Not the city's in the bay; in the city, its map.
-        assert_eq!(run(&mut h, &mut seen, &mut t, GAP + 0.2, bay), None);
-        let city = HintInput { in_city: true, ..bay };
-        assert_eq!(run(&mut h, &mut seen, &mut t, 0.1, city), Some(Hint::City));
-        run(&mut h, &mut seen, &mut t, 0.05, HintInput { opened_map: true, ..city });
-        assert!(seen & Hint::City.bit() != 0);
-        // With the colony closed the airlock leads onto Bay Row, and says so; out there, none of
-        // the bay's.
-        let (mut h2, mut seen2, mut t2) =
-            (Hints::default(), Hint::Walk.bit() | Hint::Use.bit() | Hint::Launch.bit() | LAUNCHED, 0.0);
-        let closed = HintInput { colony: false, ..bay };
-        assert_eq!(run(&mut h2, &mut seen2, &mut t2, 0.1, closed), Some(Hint::Airlock));
-        assert!(Hint::Airlock.text(false, false).contains("Bay Row"));
-        assert!(!Hint::Airlock.text(false, false).contains("cap lift"));
-        let (mut h4, mut seen4, mut t4) = (Hints::default(), Hint::Walk.bit(), 0.0);
-        assert_eq!(run(&mut h4, &mut seen4, &mut t4, 0.1, HintInput { on_deck: true, ..closed }), None);
+        let (mut h, mut seen, mut t) = (Hints::default(), Hint::Walk.bit(), 0.0);
+        assert_eq!(run(&mut h, &mut seen, &mut t, 0.1, HintInput { on_deck: true, ..bay }), None);
+        // Down in the town, its own.
+        let town = HintInput { in_town: true, ..bay };
+        assert_eq!(run(&mut h, &mut seen, &mut t, 0.1, town), Some(Hint::Town));
         // Arcade has no bay to step out of.
-        let (mut h5, mut seen5, mut t5) = (Hints::default(), Hint::Walk.bit() | Hint::Use.bit(), 0.0);
-        let arcade = HintInput { survival: false, ..closed };
-        assert_ne!(run(&mut h5, &mut seen5, &mut t5, 0.1, arcade), Some(Hint::Airlock));
+        let (mut h, mut seen, mut t) = (Hints::default(), walked, 0.0);
+        let arcade = HintInput { survival: false, ..bay };
+        assert_ne!(run(&mut h, &mut seen, &mut t, 0.1, arcade), Some(Hint::Airlock));
         // Before the first launch, the launch's hint comes first; Bay Row's after it, and not
         // before a launch however long the launch's hint stays up unheeded.
-        let (mut h7, mut seen7, mut t7) = (Hints::default(), Hint::Walk.bit() | Hint::Use.bit(), 0.0);
-        assert_eq!(run(&mut h7, &mut seen7, &mut t7, 0.1, closed), Some(Hint::Launch));
-        run(&mut h7, &mut seen7, &mut t7, 31.0, closed);
-        assert!(seen7 & Hint::Launch.bit() != 0);
-        assert_eq!(run(&mut h7, &mut seen7, &mut t7, GAP + 0.2, closed), None);
-        let (mut h6, mut seen6, mut t6) = (Hints::default(), Hint::Walk.bit() | Hint::Use.bit(), 0.0);
-        assert_eq!(run(&mut h6, &mut seen6, &mut t6, 0.1, closed), Some(Hint::Launch));
-        run(&mut h6, &mut seen6, &mut t6, 0.1, HintInput { boarding: true, ..closed });
-        assert_eq!(run(&mut h6, &mut seen6, &mut t6, GAP + 0.2, closed), Some(Hint::Airlock));
-        // Flying near the hub, the way home by landing; inside the colony, the inner gate.
-        let mut flying_seen = (0..Hint::ALL.len()).fold(0u32, |a, k| a | 1 << k)
-            & !(Hint::HubLanding.bit() | Hint::InnerGate.bit() | Hint::Hover.bit() | Hint::Gantry.bit());
-        let (mut h3, mut t3) = (Hints::default(), 0.0);
+        let (mut h, mut seen, mut t) = (Hints::default(), walked, 0.0);
+        assert_eq!(run(&mut h, &mut seen, &mut t, 0.1, bay), Some(Hint::Launch));
+        run(&mut h, &mut seen, &mut t, 31.0, bay);
+        assert!(seen & Hint::Launch.bit() != 0);
+        assert_eq!(run(&mut h, &mut seen, &mut t, GAP + 0.2, bay), None);
+        let (mut h, mut seen, mut t) = (Hints::default(), walked, 0.0);
+        assert_eq!(run(&mut h, &mut seen, &mut t, 0.1, bay), Some(Hint::Launch));
+        run(&mut h, &mut seen, &mut t, 0.1, HintInput { boarding: true, ..bay });
+        assert_eq!(run(&mut h, &mut seen, &mut t, GAP + 0.2, bay), Some(Hint::Airlock));
+        // Flying near the hub, the way home by landing.
+        let mut seen = Hint::ALL.iter().fold(0, |a, h| a | h.bit()) & !Hint::HubLanding.bit();
+        let (mut h, mut t) = (Hints::default(), 0.0);
         let near = HintInput { flying: true, survival: true, near_hub: true, ..Default::default() };
-        assert_eq!(run(&mut h3, &mut flying_seen, &mut t3, 0.1, near), Some(Hint::HubLanding));
-        run(&mut h3, &mut flying_seen, &mut t3, 0.05, HintInput { gripping: true, ..near });
-        let inside = HintInput { flying: true, survival: true, inside: true, ..Default::default() };
-        // Inside, its pull and the hover first, then the way home: the inner gate's, or a
-        // trainer's gantry.
-        let mut trainer_seen = flying_seen;
-        let mut t4 = t3;
-        assert_eq!(run(&mut h3, &mut flying_seen, &mut t3, GAP + 0.2, inside), Some(Hint::Hover));
-        flying_seen |= Hint::Hover.bit();
-        let (mut h3, mut t3) = (Hints::default(), t3 + 30.0);
-        assert_eq!(run(&mut h3, &mut flying_seen, &mut t3, GAP + 0.2, inside), Some(Hint::InnerGate));
-        trainer_seen |= Hint::Hover.bit();
-        t4 += 30.0;
-        let mut h4 = Hints::default();
-        let trainer = HintInput { trainer: true, ..inside };
-        assert_eq!(run(&mut h4, &mut trainer_seen, &mut t4, GAP + 0.2, trainer), Some(Hint::Gantry));
+        assert_eq!(run(&mut h, &mut seen, &mut t, 0.1, near), Some(Hint::HubLanding));
+        run(&mut h, &mut seen, &mut t, 0.05, HintInput { gripping: true, ..near });
+        assert!(seen & Hint::HubLanding.bit() != 0);
     }
 
     #[test]
@@ -580,40 +485,32 @@ mod tests {
 
     #[test]
     fn a_sortie_launched_under_a_bay_hint_still_gets_the_flying_ones() {
-        // The colony open: the airlock's hint is up when the pilot boards at the hatch instead.
+        // The launch's own hint is up when the pilot boards at the hatch.
         let (mut h, mut seen, mut t) = (Hints::default(), 0u32, 0.0);
-        let walking = HintInput { walking: true, survival: true, colony: true, ..Default::default() };
+        let walking = HintInput { walking: true, survival: true, ..Default::default() };
         run(&mut h, &mut seen, &mut t, 1.2, HintInput { strolling: true, ..walking });
         run(&mut h, &mut seen, &mut t, GAP + 0.2, walking);
         run(&mut h, &mut seen, &mut t, 0.2, HintInput { using: true, ..walking });
-        assert_eq!(run(&mut h, &mut seen, &mut t, GAP + 0.2, walking), Some(Hint::Airlock));
+        assert_eq!(run(&mut h, &mut seen, &mut t, GAP + 0.2, walking), Some(Hint::Launch));
         run(&mut h, &mut seen, &mut t, 0.1, HintInput { boarding: true, ..walking });
         // Flying, the first flight's hints come.
-        let flying = HintInput { flying: true, survival: true, colony: true, ..Default::default() };
-        assert_eq!(run(&mut h, &mut seen, &mut t, 0.5, flying), Some(Hint::Thrust));
+        let flying = HintInput { flying: true, survival: true, ..Default::default() };
+        assert_eq!(run(&mut h, &mut seen, &mut t, GAP + 0.2, flying), Some(Hint::Thrust));
         // Home again: the airlock's hint, not the launch's (that's done).
         assert!(seen & Hint::Launch.bit() != 0);
-        assert!(seen & Hint::Airlock.bit() == 0);
         assert_eq!(run(&mut h, &mut seen, &mut t, GAP + 0.2, walking), Some(Hint::Airlock));
-    }
-
-    #[test]
-    fn the_launch_offers_the_colony_only_when_it_is_open() {
-        assert!(Hint::Launch.text(true, true).contains("(Q, into the colony)"));
-        assert!(!Hint::Launch.text(false, true).contains('Q'));
-        assert!(!Hint::Launch.text(false, false).contains("colony"));
     }
 
     #[test]
     fn the_flight_hints_teach_the_controls_flown() {
-        assert!(Hint::Thrust.text(false, true).contains("where you look"));
-        assert!(Hint::Thrust.text(false, false).contains("Q / E roll"));
+        assert!(Hint::Thrust.text(true).contains("where you look"));
+        assert!(Hint::Thrust.text(false).contains("Q / E roll"));
         // The shooter's RCS turns by itself, and its V is held.
-        assert!(!Hint::Boost.text(false, true).contains('R'));
-        assert!(Hint::Boost.text(false, false).contains("R turns fast"));
-        assert!(Hint::FlightAssist.text(false, true).starts_with("Hold V"));
+        assert!(!Hint::Boost.text(true).contains('R'));
+        assert!(Hint::Boost.text(false).contains("R turns fast"));
+        assert!(Hint::FlightAssist.text(true).starts_with("Hold V"));
         for h in Hint::ALL {
-            assert!(!h.text(true, true).is_empty() && !h.text(false, false).is_empty());
+            assert!(!h.text(true).is_empty() && !h.text(false).is_empty());
         }
     }
 
@@ -627,8 +524,11 @@ mod tests {
     }
 
     #[test]
-    fn the_surfaces_hints_take_the_next_bits() {
+    fn the_seen_bits_never_move() {
+        // Old settings keep their meanings (the retired city's are left empty).
         assert_eq!((Hint::Grip.bit(), Hint::Surface.bit(), Hint::Hide.bit()), (1 << 11, 1 << 12, 1 << 13));
+        assert_eq!((Hint::Airlock.bit(), Hint::HubLanding.bit()), (1 << 17, 1 << 20));
+        assert_eq!((Hint::Hungry.bit(), Hint::Town.bit()), (1 << 23, 1 << 24));
         let mut bits: Vec<u32> = Hint::ALL.iter().map(|h| h.bit()).collect();
         bits.sort_unstable();
         bits.dedup();
@@ -636,26 +536,20 @@ mod tests {
     }
 
     #[test]
-    fn a_hungry_pilot_on_foot_is_sent_to_the_arrival() {
-        assert_eq!(Hint::Hungry.bit(), 1 << 23, "appended: the seen bits before it hold");
+    fn a_hungry_pilot_on_foot_is_sent_to_the_menu() {
         let (mut h, mut t) = (Hints::default(), 0.0);
         let mut seen = Hint::ALL.iter().filter(|h| **h != Hint::Hungry).fold(0, |a, h| a | h.bit());
-        let bay = HintInput { walking: true, survival: true, colony: true, ..Default::default() };
+        let bay = HintInput { walking: true, survival: true, ..Default::default() };
         assert_eq!(run(&mut h, &mut seen, &mut t, 5.0, bay), None, "fed: nothing");
         // Hungry, flying: it waits for their feet.
         let flying = HintInput { flying: true, survival: true, hungry: true, ..Default::default() };
         assert_eq!(run(&mut h, &mut seen, &mut t, 5.0, flying), None);
         let hungry = HintInput { hungry: true, ..bay };
         assert_eq!(run(&mut h, &mut seen, &mut t, 0.1, hungry), Some(Hint::Hungry));
-        // In the city too, and gone once they've eaten.
-        assert_eq!(
-            run(&mut h, &mut seen, &mut t, 0.1, HintInput { in_city: true, ..hungry }),
-            Some(Hint::Hungry)
-        );
-        run(&mut h, &mut seen, &mut t, 0.05, HintInput { in_city: true, ..bay });
+        // Gone once they've eaten.
+        run(&mut h, &mut seen, &mut t, 0.05, bay);
         assert!(seen & Hint::Hungry.bit() != 0);
-        assert!(Hint::Hungry.text(true, true).contains("The Arrival, off Charter Square"));
-        assert!(Hint::Hungry.text(false, true).contains("bay's terminal"));
+        assert!(Hint::Hungry.text(true).contains("bay's terminal"));
     }
 
     #[test]

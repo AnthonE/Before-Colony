@@ -1,38 +1,32 @@
-//! Objectives: what a pilot can set out to do in the sector and the colony. The HUD shows one at a
-//! time with a waypoint to fly to (◆), and the map (M) lists them all. They're the Charter Board's
-//! first jobs for a new Arrival, after `docs/TRAINING.md`'s first ten minutes: with the colony open,
-//! ride the cap lift down, report to the Proving Ground and earn a flight certificate there, then a
-//! straight walk down the avenue to the Exchange floor and the Charter Board's desk, standing with
-//! the colony, and home to arm the suit with the Board's beam rifle. Then out: land on the resource
-//! satellite and hide in its well, mine ore and bring it home, sell it, down a drone, reach
-//! Hermit, down five, read the Almagest's Most Wanted at The Arrival and down one of its aces, try a new
-//! Lodestar on the test range, and make siderium.
+//! Objectives: what a pilot can set out to do in the town, the bay and the sector. The HUD shows one
+//! at a time with a waypoint to fly to (◆), and the map (M) lists them all. A new pilot's are the
+//! first hour (`docs/FREE_ROAM.md`): a car and a fare in the ring's town, up the spoke to the suit,
+//! standing with the colony at the bay's terminals; then out: land on the resource satellite and
+//! hide in its well, mine ore, bring it home and sell it, arm the suit with what it fetched, down a
+//! drone, reach Hermit, down five and one of the Almagest's aces, and make siderium.
 //!
 //! They can be done in any order: each is checked every frame, and what's done is kept with the
 //! settings (a bit per [`Objective`], and how many drones the pilot has downed), so it carries over
 //! from one visit to the next in the same browser. Which one the HUD shows depends on where the
 //! pilot is ([`Here`]): flying, the first not done that's done in space (so a pilot who launches
 //! first is never pulled home while one is open); on foot, the first not done in the rules' order,
-//! passing over one in space the pilot has flown past, and back to the Charter Board's desk while
-//! the Board holds something for them there. Each has a [`Realm`], where it's done, and its
-//! how-line begins with the way there from where the pilot is ([`Objective::how_from`]).
+//! passing over one in space the pilot has flown past. Each has a [`Realm`], where it's done, and
+//! its how-line begins with the way there from where the pilot is ([`Objective::how_from`]).
 //!
 //! Everything they're checked against is what the client already knows: where the suit stands and
-//! what it holds, its cover, the dock's flag and its kills, and the server's word on the hangar,
-//! the Charter Board and the Proving Ground. None of it is a reward: bounties, sales, the
-//! certificate's rifle are the server's, as ever. These point the way to them.
+//! what it holds, its cover, the dock's flag and its kills, and the server's word on the hangar and
+//! the Charter Board. None of it is a reward: bounties and sales are the server's, as ever. These
+//! point the way to them.
 
 use bc_proto::FrameId;
 use bc_sim::bodies::Body;
 use bc_sim::content::aces::ACES;
-use bc_sim::content::city::{PLACES, PlaceKind};
 use bc_sim::content::landmarks::LANDMARKS;
 use bc_sim::content::salvage::DOCK_CENTER;
 use bc_sim::field::FIELD_CENTER;
 use glam::Vec3;
 
 use crate::ClientCore;
-use crate::bay::Lift;
 
 /// Ore in the hold that counts as having mined, kg.
 pub const MINE_KG: u32 = 200;
@@ -42,55 +36,43 @@ pub const FIVE_DRONES: u32 = 5;
 /// holds tonnes.
 const BIG_ROCK: f32 = 10.0;
 
-/// One objective. Its bit in the done set is its discriminant: new ones go at the end.
+/// One objective. Its bit in the done set is its discriminant, kept in players' browsers: a number
+/// never moves, and a retired one's (7, 8, 10-12, 15, 17) is never used again. New ones go at the
+/// end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum Objective {
     /// Land on the resource satellite (the first landmark).
-    LandStation,
+    LandStation = 0,
     /// Hide in its well.
-    Hide,
+    Hide = 1,
     /// Mine [`MINE_KG`] of ore.
-    Mine,
+    Mine = 2,
     /// Bring it to the dock (survival: home; arcade: sell it).
-    Deliver,
+    Deliver = 3,
     /// Down a drone.
-    Bounty,
+    Bounty = 4,
     /// Land on Hermit (the second landmark).
-    Hermit,
+    Hermit = 5,
     /// Down [`FIVE_DRONES`] drones.
-    FiveDrones,
-    /// Ride a cap lift down from the bays into the colony (the colony open).
-    RideDown,
-    /// Find the Colony Exchange's floor in the city.
-    ExchangeFloor,
+    FiveDrones = 6,
     /// Sell something on the Exchange.
-    Sell,
-    /// Report to the Proving Ground, the Blast Hall off Hub Gate's square (`docs/TRAINING.md`).
-    ProvingGround,
-    /// Earn a flight certificate there: a time on its board, the drill's or the course's (the
-    /// server's word). The Charter Board trusts a certified pilot with a beam rifle.
-    Certify,
-    /// Report to the Charter Board's desk, in its hall on Charter Square.
-    CharterDesk,
+    Sell = 9,
     /// Earn standing with the colony: deliver to its contracts or its great works.
-    Standing,
+    Standing = 13,
     /// Arm the bay's suit: every weapon its frame carries fitted (the worn Argo an Arrival is handed
     /// came without its beam rifle).
-    Arm,
-    /// Read the Almagest's Most Wanted, pinned up behind the bar at The Arrival.
-    MostWanted,
+    Arm = 14,
     /// Down one of the Almagest's aces (the Charter Board's count).
-    AlmagestAce,
-    /// Fly a new Lodestar off the test range, from the Blast Hall's gantry.
-    TryPrototype,
+    AlmagestAce = 16,
     /// Make siderium (or have it in the making) at the colony's zero-G foundry.
-    Siderium,
+    Siderium = 18,
     /// Take a car in the ring's town (`docs/FREE_ROAM.md`: a new pilot's first hour is the street).
-    TakeACar,
+    TakeACar = 19,
     /// Carry a fare from one lift's square to another's, and set them down there.
-    CarryAFare,
+    CarryAFare = 20,
     /// Ride a spoke's lift up from the town to the bay, where the suit stands.
-    UpToYourSuit,
+    UpToYourSuit = 21,
 }
 
 /// Where an objective is done.
@@ -100,24 +82,19 @@ pub enum Realm {
     Space,
     /// On foot in the pilot's own bay.
     Bay,
-    /// On foot in the colony's city.
-    City,
-    /// On foot at any terminal: in the bay, or at a desk in the city.
-    Afoot,
     /// On foot or at the wheel in the ring's town.
     Town,
 }
 
 /// Where the pilot is, for the objectives: flying (or not yet anywhere), on foot in their bay, out
-/// on Bay Row (the base's deck, the colony closed), on foot on strip `n` of the city, or down in
-/// the ring's town (`docs/FREE_ROAM.md`: where a new pilot wakes).
+/// on Bay Row (the base's deck), or down in the ring's town (`docs/FREE_ROAM.md`: where a new pilot
+/// wakes).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Here {
     #[default]
     Space,
     Bay,
     Deck,
-    City(u8),
     Town,
 }
 
@@ -134,13 +111,10 @@ pub enum Waypoint {
     Drones,
     /// The nearest of the Almagest's aces in sight (by its name on the roster), else as [`Waypoint::Drones`].
     Ace,
-    /// A place in the colony's city (an index into `content::city::PLACES`): flying, the way
-    /// home to the dock comes first; on foot, its door.
-    Place(u8),
 }
 
 impl Objective {
-    pub const ALL: [Objective; 22] = [
+    pub const ALL: [Objective; 15] = [
         Objective::LandStation,
         Objective::Hide,
         Objective::Mine,
@@ -148,58 +122,20 @@ impl Objective {
         Objective::Bounty,
         Objective::Hermit,
         Objective::FiveDrones,
-        Objective::RideDown,
-        Objective::ExchangeFloor,
         Objective::Sell,
-        Objective::ProvingGround,
-        Objective::Certify,
-        Objective::CharterDesk,
         Objective::Standing,
         Objective::Arm,
-        Objective::MostWanted,
         Objective::AlmagestAce,
-        Objective::TryPrototype,
         Objective::Siderium,
         Objective::TakeACar,
         Objective::CarryAFare,
         Objective::UpToYourSuit,
     ];
 
-    /// Survival's order: `docs/TRAINING.md`'s first ten minutes, a new Arrival on foot in their bay
-    /// with a worn Argo: down the cap lift, and a straight walk along the avenue from Hub Gate past
-    /// the Blast Hall to the Exchange floor and the Charter Board's hall; then home to arm the suit,
-    /// and out. The ore brought home is sold; then the drones, and their aces.
-    const SURVIVAL: [Objective; 22] = [
-        Objective::RideDown,
-        Objective::ProvingGround,
-        Objective::Certify,
-        Objective::ExchangeFloor,
-        Objective::CharterDesk,
-        Objective::Standing,
-        Objective::Arm,
-        Objective::LandStation,
-        Objective::Hide,
-        Objective::Mine,
-        Objective::Deliver,
-        Objective::Sell,
-        Objective::Bounty,
-        Objective::Hermit,
-        Objective::FiveDrones,
-        Objective::MostWanted,
-        Objective::AlmagestAce,
-        Objective::TryPrototype,
-        Objective::Siderium,
-        Objective::TakeACar,
-        Objective::CarryAFare,
-        Objective::UpToYourSuit,
-    ];
-    /// Survival's with the colony closed (`docs/RING.md`): the Board's rifle for a flight
-    /// certificate is the city's, so a new Arrival can't arm the suit until they've the credits.
-    /// Standing at the bay's terminals, then out to mine, bring the ore home and sell it, and arm
-    /// the suit with what it fetched; then the drones and their aces. The city's come last (they
-    /// don't show while it's closed). First of all, the street a new pilot wakes in
-    /// (`docs/FREE_ROAM.md`): a car, a fare, and up the spoke to the suit.
-    const SURVIVAL_CLOSED: [Objective; 22] = [
+    /// Survival's order: the street a new pilot wakes in (`docs/FREE_ROAM.md`): a car, a fare, and up
+    /// the spoke to the suit. Standing at the bay's terminals, then out to mine, bring the ore home
+    /// and sell it, and arm the suit with what it fetched; then the drones and their aces.
+    const SURVIVAL: [Objective; 15] = [
         Objective::TakeACar,
         Objective::CarryAFare,
         Objective::UpToYourSuit,
@@ -215,17 +151,10 @@ impl Objective {
         Objective::FiveDrones,
         Objective::AlmagestAce,
         Objective::Siderium,
-        Objective::RideDown,
-        Objective::ProvingGround,
-        Objective::Certify,
-        Objective::ExchangeFloor,
-        Objective::CharterDesk,
-        Objective::MostWanted,
-        Objective::TryPrototype,
     ];
     /// Arcade's: a pilot launches by the field, in whatever suit they like, among the drones (and
-    /// the colony is closed: what's the colony's or the bay's doesn't show).
-    const ARCADE: [Objective; 22] = [
+    /// what's the bay's or the town's doesn't show).
+    const ARCADE: [Objective; 15] = [
         Objective::Bounty,
         Objective::Mine,
         Objective::Deliver,
@@ -233,17 +162,10 @@ impl Objective {
         Objective::Hide,
         Objective::Hermit,
         Objective::FiveDrones,
-        Objective::RideDown,
-        Objective::ProvingGround,
-        Objective::ExchangeFloor,
         Objective::Sell,
-        Objective::Certify,
-        Objective::CharterDesk,
         Objective::Standing,
         Objective::Arm,
-        Objective::MostWanted,
         Objective::AlmagestAce,
-        Objective::TryPrototype,
         Objective::Siderium,
         Objective::TakeACar,
         Objective::CarryAFare,
@@ -255,37 +177,25 @@ impl Objective {
     }
 
     /// In the order the rules show them.
-    /// The order for the rules, the colony open or not.
-    pub fn order(survival: bool, colony: bool) -> &'static [Objective; 22] {
-        match (survival, colony) {
-            (true, true) => &Self::SURVIVAL,
-            (true, false) => &Self::SURVIVAL_CLOSED,
-            (false, _) => &Self::ARCADE,
-        }
+    pub fn order(survival: bool) -> &'static [Objective; 15] {
+        if survival { &Self::SURVIVAL } else { &Self::ARCADE }
     }
 
-    /// Whether the sector has what it needs (a landmark, rocks, the colony open, a hangar).
+    /// Whether the sector has what it needs (a landmark, rocks, a hangar, the town).
     pub fn available(self, i: &ObjectiveInput) -> bool {
         match self {
             Objective::LandStation | Objective::Hide => i.landmarks >= 1,
             Objective::Hermit => i.landmarks >= 2,
             Objective::Mine => i.rocks,
-            Objective::RideDown
-            | Objective::ProvingGround
-            | Objective::ExchangeFloor
-            | Objective::Certify
-            | Objective::CharterDesk
-            | Objective::MostWanted
-            | Objective::TryPrototype => i.colony,
-            // The bay's terminals have the Exchange's tab, the colony open or not.
             Objective::Sell
             | Objective::Standing
             | Objective::Arm
             | Objective::AlmagestAce
-            | Objective::Siderium => i.survival,
+            | Objective::Siderium
+            | Objective::TakeACar
+            | Objective::CarryAFare
+            | Objective::UpToYourSuit => i.survival,
             Objective::Deliver | Objective::Bounty | Objective::FiveDrones => true,
-            // The ring's town is survival's, under the spokes (the old inside closed).
-            Objective::TakeACar | Objective::CarryAFare | Objective::UpToYourSuit => i.survival && !i.colony,
         }
     }
 
@@ -300,14 +210,7 @@ impl Objective {
             | Objective::Hermit
             | Objective::FiveDrones
             | Objective::AlmagestAce => Realm::Space,
-            Objective::RideDown | Objective::Arm | Objective::Siderium => Realm::Bay,
-            Objective::ProvingGround
-            | Objective::Certify
-            | Objective::ExchangeFloor
-            | Objective::CharterDesk
-            | Objective::MostWanted
-            | Objective::TryPrototype => Realm::City,
-            Objective::Sell | Objective::Standing => Realm::Afoot,
+            Objective::Sell | Objective::Standing | Objective::Arm | Objective::Siderium => Realm::Bay,
             Objective::TakeACar | Objective::CarryAFare | Objective::UpToYourSuit => Realm::Town,
         }
     }
@@ -324,17 +227,10 @@ impl Objective {
             Objective::Bounty => format!("DOWN A {}", drone().to_uppercase()),
             Objective::Hermit => format!("LAND ON {}", LANDMARKS[1].name),
             Objective::FiveDrones => format!("DOWN {FIVE_DRONES} {}S", drone().to_uppercase()),
-            Objective::RideDown => "RIDE THE CAP LIFT DOWN".into(),
-            Objective::ExchangeFloor => "FIND THE EXCHANGE FLOOR".into(),
             Objective::Sell => "SELL ON THE EXCHANGE".into(),
-            Objective::ProvingGround => "REPORT TO THE PROVING GROUND".into(),
-            Objective::Certify => "EARN A FLIGHT CERTIFICATE".into(),
-            Objective::CharterDesk => "REPORT TO THE CHARTER BOARD".into(),
             Objective::Standing => "EARN STANDING WITH THE COLONY".into(),
             Objective::Arm => "ARM YOUR SUIT".into(),
-            Objective::MostWanted => "READ THE MOST WANTED".into(),
             Objective::AlmagestAce => "DOWN ONE OF THE ALMAGEST'S ACES".into(),
-            Objective::TryPrototype => format!("TRY A NEW {} ON THE TEST RANGE", proto().to_uppercase()),
             Objective::Siderium => "MAKE SIDERIUM".into(),
             Objective::TakeACar => "TAKE A CAR".into(),
             Objective::CarryAFare => "CARRY A FARE".into(),
@@ -342,8 +238,8 @@ impl Objective {
         }
     }
 
-    /// How to go about it: one plain line, under survival or arcade rules, the colony open or not.
-    pub fn how(self, survival: bool, colony: bool) -> String {
+    /// How to go about it: one plain line, under survival or arcade rules.
+    pub fn how(self, survival: bool) -> String {
         let station = LANDMARKS[0].name;
         match self {
             Objective::LandStation => {
@@ -374,63 +270,23 @@ impl Objective {
                 "Every one is a bounty paid, and counts toward a patrol you hold. Five, and the Almagest's aces are next."
                     .into()
             }
-            Objective::RideDown => {
-                "Home in your bay, walk to the airlock and press E: the cap lift rides down the end cap into the colony."
-                    .into()
-            }
-            Objective::ExchangeFloor => {
-                "From Hub Gate, along the avenue: M shows the city, ◆ marks the Exchange's door. Its floor is where an order at your own price waits on the book."
-                    .into()
-            }
-            Objective::Sell if !colony => {
-                "At your bay's terminals, the EXCHANGE tab: sell what you brought home to the colony's desk or to another pilot."
-                    .into()
-            }
             Objective::Sell => {
-                "At any terminal's EXCHANGE tab, your bay's or the Exchange floor's: sell what you brought home to the colony's desk or to another pilot."
-                    .into()
-            }
-            Objective::ProvingGround => {
-                "The Blast Hall, off Hub Gate's square: M shows the city, ◆ marks its blast doors. Its desk (E) has the board; its gantry, a trainer to fly."
-                    .into()
-            }
-            Objective::Certify => format!(
-                "In the Blast Hall, the gantry is the amber ring left of the blast doors: E at its hatch boards one of the Board's {}s. Clear the drill (strike the target pulsing cyan) or fly the course from the inner gate. Any time the Board takes is a certificate, and it trusts a certified pilot with a beam rifle.",
-                argo()
-            ),
-            Objective::CharterDesk => {
-                "Its hall is on Charter Square, past the Exchange floor: M shows the city, ◆ marks its door. What the Board holds for you is paid out at its desk (E), and contracts are posted, patrols taken and the charter signed there."
+                "At your bay's terminals, the EXCHANGE tab: sell what you brought home to the colony's desk or to another pilot."
                     .into()
             }
             // What the works still need is the board's to say: the colony's needs are met in time,
             // and once the charter's signed its works are done.
-            Objective::Standing if !colony => {
+            Objective::Standing => {
                 "At your bay's terminals, the CHARTER BOARD tab: deliver to a contract or a great work (while one is short of steel, the 200 kg you came with will do). Paid over its value, and in standing."
                     .into()
             }
-            Objective::Standing => {
-                "Deliver to one of the colony's contracts or a great work, at the Charter Board's desk or its tab on your bay's terminals: the board lists what each still needs, and while a great work is short of steel the 200 kg you came with will do. Paid over its value, and in standing."
-                    .into()
-            }
-            Objective::Arm if colony => format!(
-                "Your {} came without its beam rifle. At the suit's console in your bay (E at its feet), fit one from your stores: the Charter Board's for a flight certificate (paid out at its desk, on Charter Square), or one bought on the Exchange or built at the fabricator.",
-                argo()
-            ),
             Objective::Arm => format!(
                 "Your {} came without its beam rifle. At the suit's console in your bay (E at its feet), fit one from your stores: one bought on the Exchange or built at the fabricator.",
                 argo()
             ),
-            Objective::MostWanted => {
-                "The Almagest's aces are pinned up behind the bar at The Arrival, off Charter Square (E at its counter): who's out, the bounty on each, and your terms for it."
-                    .into()
-            }
             Objective::AlmagestAce => format!(
                 "One flies among the {}s at a time, its callsign on your lock (Y), its ◆ on your HUD. The Charter Board pays its bounty; or, on your terms, the tugs bring its wreck home.",
                 drone()
-            ),
-            Objective::TryPrototype => format!(
-                "At the Proving Ground's desk, pick a new {} on THE TEST RANGE and the gantry readies it: board it at the hatch (E) and fly it. Nothing of yours is at stake, and it's what you're building towards.",
-                proto()
             ),
             Objective::Siderium => {
                 "Only the colony's zero-G foundry makes it, from titanium alloy and exotics, for a fee: queue it at your bay's fabricator. Exotics are in the field's rarest rocks."
@@ -451,39 +307,12 @@ impl Objective {
         }
     }
 
-    /// How to go about it on foot on strip `strip` of the city (`None`: not down there):
-    /// [`Objective::how`], unless its place is on another strip. Then the way there: back up to the
-    /// bay, and down that strip's cap lift.
-    pub fn how_on(self, survival: bool, colony: bool, strip: Option<u8>) -> String {
-        let place = match self.waypoint() {
-            Waypoint::Place(k) => PLACES.get(usize::from(k)),
-            _ => None,
-        };
-        match (place, strip) {
-            (Some(p), Some(here)) if p.strip != here => {
-                let lift = Lift::to(p.strip);
-                let down = if lift == Lift::default() {
-                    format!("from your airlock E rides lift {} down to it", lift.number())
-                } else {
-                    format!("at your airlock Q chooses lift {}, and E rides it down", lift.number())
-                };
-                format!(
-                    "It's on the {} strip: ride the lift up from Hub Gate here (E), and {down}.",
-                    word(lift.name())
-                )
-            }
-            _ => self.how(survival, colony),
-        }
-    }
-
-    /// The panel's how-line from where the pilot is: [`Objective::how`] where it's done (on
-    /// another strip of the city, [`Objective::how_on`]'s way there), else the way there first.
-    pub fn how_from(self, survival: bool, colony: bool, here: Here) -> String {
+    /// The panel's how-line from where the pilot is: [`Objective::how`] where it's done, else the way
+    /// there first.
+    pub fn how_from(self, survival: bool, here: Here) -> String {
         let first = match (self.realm(), here) {
-            (Realm::Space, Here::Space)
-            | (Realm::Bay | Realm::Afoot, Here::Bay)
-            | (Realm::Town, Here::Town) => {
-                return self.how(survival, colony);
+            (Realm::Space, Here::Space) | (Realm::Bay, Here::Bay) | (Realm::Town, Here::Town) => {
+                return self.how(survival);
             }
             (Realm::Town, Here::Bay) => "Down to the town first: Q at your airlock rides a spoke's lift. ",
             (Realm::Town, Here::Space) => {
@@ -492,36 +321,21 @@ impl Objective {
             (Realm::Town, Here::Deck) => {
                 "Back into your bay (E at its airlock's door), and Q at its airlock rides a spoke's lift down. "
             }
-            (Realm::Town, Here::City(_)) => {
-                "Back up to your bay (E at Hub Gate's lift), and Q at its airlock rides a spoke's lift down. "
-            }
-            (Realm::City | Realm::Afoot, Here::City(strip)) => {
-                return self.how_on(survival, colony, Some(strip));
-            }
-            (Realm::City, Here::Bay) => "At your airlock, E rides the cap lift down. ",
-            (Realm::Bay, Here::City(_)) => "Back up to your bay first: E at Hub Gate's lift. ",
             (Realm::Space, Here::Bay) => "Up the stairs: E at the cockpit's hatch launches. ",
-            (Realm::Space, Here::City(_)) => {
-                "Back up to your bay (E at Hub Gate's lift), and launch from its cockpit. "
-            }
-            (Realm::Bay | Realm::Afoot, Here::Deck) => "Back into your bay first: E at its airlock's door. ",
+            (Realm::Bay, Here::Deck) => "Back into your bay first: E at its airlock's door. ",
             (Realm::Space, Here::Deck) => {
                 "Back into your bay (E at its airlock's door), and launch from its cockpit. "
             }
-            (Realm::City, Here::Deck) => "Back into your bay, and E at its airlock rides the cap lift down. ",
             // Down in the ring's town: everything else is up the spoke, from the bay.
-            (Realm::Bay | Realm::Afoot, Here::Town) => {
+            (Realm::Bay, Here::Town) => {
                 "Up to your bay first: E at a spoke lift's door (Hub Gate's stands over the boulevard). "
             }
             (Realm::Space, Here::Town) => {
                 "Up to your bay (E at a spoke lift's door: Hub Gate's stands over the boulevard), and launch from its cockpit. "
             }
-            (Realm::City, Here::Town) => {
-                "Up to your bay (E at a spoke lift's door), and E at its airlock rides the cap lift down. "
-            }
-            (Realm::City | Realm::Bay | Realm::Afoot, Here::Space) => "Home first: dock at the ◆. ",
+            (Realm::Bay, Here::Space) => "Home first: dock at the ◆. ",
         };
-        format!("{first}{}", self.how(survival, colony))
+        format!("{first}{}", self.how(survival))
     }
 
     pub fn waypoint(self) -> Waypoint {
@@ -530,6 +344,8 @@ impl Objective {
             Objective::Hide => Waypoint::HideSpot(0, 0),
             Objective::Mine => Waypoint::Rock,
             Objective::Deliver
+            | Objective::Sell
+            | Objective::Standing
             | Objective::Arm
             | Objective::Siderium
             | Objective::TakeACar
@@ -538,13 +354,6 @@ impl Objective {
             Objective::Bounty | Objective::FiveDrones => Waypoint::Drones,
             Objective::AlmagestAce => Waypoint::Ace,
             Objective::Hermit => Waypoint::Landmark(1),
-            Objective::RideDown => Waypoint::Place(hub_gate()),
-            Objective::ExchangeFloor | Objective::Sell => Waypoint::Place(exchange()),
-            Objective::ProvingGround | Objective::Certify | Objective::TryPrototype => {
-                Waypoint::Place(proving_ground())
-            }
-            Objective::CharterDesk | Objective::Standing => Waypoint::Place(charter()),
-            Objective::MostWanted => Waypoint::Place(bar()),
         }
     }
 
@@ -558,61 +367,14 @@ impl Objective {
     }
 }
 
-/// The index in `PLACES` of the first place of kind `kind`.
-fn place_of(kind: PlaceKind) -> u8 {
-    PLACES.iter().position(|p| p.kind == kind).unwrap_or(0) as u8
-}
-
-/// Where the browser's cap lift comes down (`PLACES`' index): the first strip's Hub Gate.
-fn hub_gate() -> u8 {
-    hub_gate_on(0)
-}
-
-/// Strip `strip`'s Hub Gate (`PLACES`' index): its cap lift, the way up to the bays.
-pub fn hub_gate_on(strip: u8) -> u8 {
-    PLACES.iter().position(|p| p.kind == PlaceKind::HubGate && p.strip == strip).unwrap_or(0) as u8
-}
-
-/// The Exchange floor's index in `PLACES`.
-pub fn exchange() -> u8 {
-    place_of(PlaceKind::Exchange)
-}
-
-/// The Proving Ground's index in `PLACES`.
-pub fn proving_ground() -> u8 {
-    place_of(PlaceKind::Proving)
-}
-
-/// The Charter Board's hall's index in `PLACES`.
-pub fn charter() -> u8 {
-    place_of(PlaceKind::Charter)
-}
-
-/// The Arrival's (the bar off Charter Square) index in `PLACES`.
-pub fn bar() -> u8 {
-    place_of(PlaceKind::Bar)
-}
-
-/// A name as it's written in a sentence: "CHARTER" is "Charter".
-fn word(name: &str) -> String {
-    let lower = name.to_lowercase();
-    let mut chars = lower.chars();
-    chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
-}
-
 /// What the pilotless suits are called.
 fn drone() -> &'static str {
     bc_sim::content::drone_name()
 }
 
-/// What the Charter Board's suits (an Arrival's worn one, its trainers) are called.
+/// What the Charter Board's suits (an Arrival's worn one) are called.
 fn argo() -> &'static str {
     bc_sim::content::frame_name(FrameId::Argo)
-}
-
-/// What a new line of the colony's own is called.
-fn proto() -> &'static str {
-    bc_sim::content::prototype_word()
 }
 
 /// What the pilot is doing this frame.
@@ -620,7 +382,7 @@ fn proto() -> &'static str {
 pub struct ObjectiveInput {
     /// Survival rules (else arcade).
     pub survival: bool,
-    /// Where the pilot is: flying (or not yet anywhere), in their bay, or down in the city.
+    /// Where the pilot is: flying (or not yet anywhere), in their bay, on Bay Row or down in the town.
     pub here: Here,
     /// Flying in the sector, alive.
     pub flying: bool,
@@ -637,32 +399,16 @@ pub struct ObjectiveInput {
     pub docked: bool,
     /// Drones the pilot has downed this session (the world's count).
     pub drone_kills: u32,
-    /// The colony is open (the Welcome's COLONY flag), the pilot is down in its city, and stands
-    /// at the Exchange floor's door.
-    pub colony: bool,
-    pub in_city: bool,
-    pub at_exchange: bool,
-    /// At the Proving Ground's doors (or in it).
-    pub at_proving: bool,
     /// Sales filled on the Exchange this session (`HangarState::sales`).
     pub sales: u32,
-    /// The Proving Ground's board holds a time of the pilot's own (`HangarState::has_certificate`).
-    pub certified: bool,
-    /// At the Charter Board's door, and at The Arrival's.
-    pub at_charter: bool,
-    pub at_arrival: bool,
     /// Standing with the colony (`HangarState::standing`).
     pub standing: bool,
     /// The bay's suit has every weapon it carries fitted (`HangarState::armed`).
     pub armed: bool,
     /// One of the Almagest's aces downed (`HangarState::aces_downed`).
     pub aces: bool,
-    /// Flying a new Lodestar off the test range (a trainer, alive).
-    pub tried_prototype: bool,
     /// Siderium in the stores or in the making (`HangarState::smelting`).
     pub smelting: bool,
-    /// The Charter Board holds something for the pilot at its desk (`HangarState::board_holds`).
-    pub waiting: bool,
     /// At the wheel of a car in the ring's town.
     pub driving: bool,
     /// Fares set down and paid (`HangarState::fares`).
@@ -706,18 +452,11 @@ impl Objectives {
         } else {
             self.last_cargo = 0;
         }
-        // Down the chain, on foot, and the server's word: each whenever it happens.
-        mark(Objective::RideDown, i.in_city);
-        mark(Objective::ExchangeFloor, i.at_exchange);
-        mark(Objective::ProvingGround, i.at_proving);
+        // On foot, and the server's word: each whenever it happens.
         mark(Objective::Sell, i.sales > 0);
-        mark(Objective::Certify, i.certified);
-        mark(Objective::CharterDesk, i.at_charter);
         mark(Objective::Standing, i.standing);
         mark(Objective::Arm, i.armed);
-        mark(Objective::MostWanted, i.at_arrival);
         mark(Objective::AlmagestAce, i.aces);
-        mark(Objective::TryPrototype, i.tried_prototype);
         mark(Objective::Siderium, i.smelting);
         mark(Objective::TakeACar, i.driving && i.here == Here::Town);
         mark(Objective::CarryAFare, i.fares > 0);
@@ -736,14 +475,10 @@ impl Objectives {
     /// first in the rules' order that's done in space (else the first: its how-line begins with
     /// the way home). On foot, the first in the rules' order, passing over one in space the pilot
     /// has flown past (one done in space comes later in the order): the flight still shows it, and
-    /// the chart lists it. On foot, too, the Charter Board's desk is open again while the Board
-    /// holds something for the pilot there (a certificate's rifle earned after the walk past it):
-    /// its line says it's paid out there, and its `◆` is on the hall's door, not the way home to a
-    /// console with no rifle in the stores yet. The town's wait for the town: anywhere else they
-    /// show only once nothing else is open (a pilot who went straight up the spoke isn't sent back
-    /// down for a car).
+    /// the chart lists it. The town's wait for the town: anywhere else they show only once nothing
+    /// else is open (a pilot who went straight up the spoke isn't sent back down for a car).
     pub fn current(done: u32, i: &ObjectiveInput) -> Option<Objective> {
-        let order = Objective::order(i.survival, i.colony);
+        let order = Objective::order(i.survival);
         let open = |o: &Objective| done & o.bit() == 0 && o.available(i);
         let space = |o: &Objective| o.realm() == Realm::Space;
         let elsewhere = |o: &Objective| o.realm() == Realm::Town && i.here != Here::Town;
@@ -753,14 +488,13 @@ impl Objectives {
                 .copied()
                 .find(|o| open(o) && space(o))
                 .or_else(|| order.iter().copied().find(|o| open(o) && !elsewhere(o))),
-            Here::Bay | Here::Deck | Here::City(_) | Here::Town => {
-                let due = |o: &Objective| *o == Objective::CharterDesk && i.waiting && o.available(i);
+            Here::Bay | Here::Deck | Here::Town => {
                 let flown_past =
                     |k: usize| order[k + 1..].iter().any(|later| space(later) && done & later.bit() != 0);
                 order
                     .iter()
                     .enumerate()
-                    .find(|&(k, o)| (open(o) && !(space(o) && flown_past(k)) && !elsewhere(o)) || due(o))
+                    .find(|&(k, o)| open(o) && !(space(o) && flown_past(k)) && !elsewhere(o))
                     .map(|(_, o)| *o)
             }
         };
@@ -790,8 +524,7 @@ pub fn waypoint_at(core: &ClientCore, w: Waypoint, from: Vec3, t: f64) -> Option
                 .min_by(|a, b| a.1.pos.distance_squared(from).total_cmp(&b.1.pos.distance_squared(from)))
                 .map(|(_, r)| (r.pos, "ROCK".to_string()))
         }
-        // Flying: home first (on foot the page's map marks the door).
-        Waypoint::Dock | Waypoint::Place(_) => Some((DOCK_CENTER, "DOCK".to_string())),
+        Waypoint::Dock => Some((DOCK_CENTER, "DOCK".to_string())),
         Waypoint::Drones => {
             let world = &core.world;
             let near = world
@@ -843,31 +576,13 @@ pub fn waypoint_at(core: &ClientCore, w: Waypoint, from: Vec3, t: f64) -> Option
 mod tests {
     use super::*;
 
-    /// The eight that came with the desks, in bit order.
-    const NEW: [Objective; 8] = [
-        Objective::Certify,
-        Objective::CharterDesk,
-        Objective::Standing,
-        Objective::Arm,
-        Objective::MostWanted,
-        Objective::AlmagestAce,
-        Objective::TryPrototype,
-        Objective::Siderium,
-    ];
-
     fn flying(survival: bool) -> ObjectiveInput {
         ObjectiveInput { survival, flying: true, landmarks: 2, rocks: true, ..Default::default() }
     }
 
-    /// Survival with the colony open, flying; on foot in the bay; on foot on strip 0 of the city.
-    fn open() -> ObjectiveInput {
-        ObjectiveInput { colony: true, ..flying(true) }
-    }
+    /// On foot in the bay.
     fn in_bay(i: ObjectiveInput) -> ObjectiveInput {
         ObjectiveInput { flying: false, here: Here::Bay, ..i }
-    }
-    fn in_city(i: ObjectiveInput) -> ObjectiveInput {
-        ObjectiveInput { flying: false, here: Here::City(0), in_city: true, ..i }
     }
 
     fn bits(os: &[Objective]) -> u32 {
@@ -878,44 +593,16 @@ mod tests {
     fn every_objective_has_its_bit_and_both_orders_list_them_all() {
         let all = bits(&Objective::ALL);
         assert_eq!(all.count_ones() as usize, Objective::ALL.len());
-        assert_eq!(Objective::ALL.len(), 22);
-        for (k, o) in Objective::ALL.iter().enumerate() {
-            assert_eq!(o.bit(), 1 << k, "ALL is in bit order: {o:?}");
-        }
-        // The bits never move: old settings keep their meanings.
-        assert_eq!(Objective::FiveDrones.bit(), 1 << 6);
-        assert_eq!(Objective::ProvingGround.bit(), 1 << 10);
-        for (k, o) in NEW.iter().enumerate() {
-            assert_eq!(o.bit(), 1 << (11 + k), "{o:?}");
-        }
-        assert_eq!(Objective::Siderium.bit(), 1 << 18);
-        assert_eq!(Objective::UpToYourSuit.bit(), 1 << 21);
-        for (survival, colony) in [(true, true), (true, false), (false, false)] {
-            let order = Objective::order(survival, colony);
+        // The bits never move: old settings keep their meanings (the retired city's are left empty).
+        let kept: Vec<u32> = Objective::ALL.iter().map(|o| o.bit().trailing_zeros()).collect();
+        assert_eq!(kept, [0, 1, 2, 3, 4, 5, 6, 9, 13, 14, 16, 18, 19, 20, 21]);
+        for survival in [true, false] {
+            let order = Objective::order(survival);
             assert_eq!(bits(order), all);
             for o in order {
-                assert!(!o.title(survival).is_empty() && !o.how(survival, true).is_empty());
-                assert!(!o.how(survival, false).is_empty());
+                assert!(!o.title(survival).is_empty() && !o.how(survival).is_empty());
                 assert_eq!(o.title(survival), o.title(survival).to_uppercase(), "the HUD is all caps");
             }
-        }
-        let titles: Vec<String> = NEW.iter().map(|o| o.title(true)).collect();
-        let proto = bc_sim::content::prototype_word().to_uppercase();
-        assert_eq!(
-            titles,
-            [
-                "EARN A FLIGHT CERTIFICATE".to_string(),
-                "REPORT TO THE CHARTER BOARD".into(),
-                "EARN STANDING WITH THE COLONY".into(),
-                "ARM YOUR SUIT".into(),
-                "READ THE MOST WANTED".into(),
-                "DOWN ONE OF THE ALMAGEST'S ACES".into(),
-                format!("TRY A NEW {proto} ON THE TEST RANGE"),
-                "MAKE SIDERIUM".into(),
-            ]
-        );
-        if bc_sim::content::prototype_word() == "Lodestar" {
-            assert_eq!(Objective::TryPrototype.title(true), "TRY A NEW LODESTAR ON THE TEST RANGE");
         }
         assert_eq!(
             Objective::FiveDrones.title(true),
@@ -959,116 +646,49 @@ mod tests {
         assert_eq!(done & Objective::Deliver.bit(), 0);
     }
 
-    /// A new Arrival, survival with the colony open, on foot in their bay: down the cap lift, the
-    /// Proving Ground and its certificate, a straight walk along the avenue to the Exchange floor
-    /// and the Charter Board's desk, standing; then home to arm the suit, and out.
-    #[test]
-    fn a_new_arrivals_chain_walks_the_avenue_then_goes_home_to_arm_and_out() {
-        let (mut o, mut done, mut downed) = (Objectives::default(), 0u32, 0u32);
-        let bay = in_bay(open());
-        assert_eq!(o.step(&mut done, &mut downed, &bay), Some(Objective::RideDown));
-        assert_eq!(Objective::RideDown.how_from(true, true, Here::Bay), Objective::RideDown.how(true, true));
-        let city = in_city(open());
-        let step = |o: &mut Objectives, done: &mut u32, i: ObjectiveInput| {
-            let mut downed = 0;
-            o.step(done, &mut downed, &i)
-        };
-        assert_eq!(step(&mut o, &mut done, city), Some(Objective::ProvingGround));
-        assert_eq!(
-            step(&mut o, &mut done, ObjectiveInput { at_proving: true, ..city }),
-            Some(Objective::Certify)
-        );
-        assert_eq!(Objective::Certify.waypoint(), Waypoint::Place(proving_ground()));
-        assert_eq!(
-            step(&mut o, &mut done, ObjectiveInput { certified: true, ..city }),
-            Some(Objective::ExchangeFloor)
-        );
-        assert_eq!(
-            step(&mut o, &mut done, ObjectiveInput { at_exchange: true, ..city }),
-            Some(Objective::CharterDesk)
-        );
-        assert_eq!(Objective::CharterDesk.waypoint(), Waypoint::Place(charter()));
-        assert_eq!(PLACES[usize::from(charter())].kind, PlaceKind::Charter);
-        assert_eq!(
-            step(&mut o, &mut done, ObjectiveInput { at_charter: true, ..city }),
-            Some(Objective::Standing)
-        );
-        assert_eq!(step(&mut o, &mut done, ObjectiveInput { standing: true, ..city }), Some(Objective::Arm));
-        assert!(
-            Objective::Arm.how_from(true, true, Here::City(0)).starts_with("Back up to your bay first"),
-            "the rifle's fitted in the bay"
-        );
-        // Home, and armed: out.
-        assert_eq!(
-            step(&mut o, &mut done, ObjectiveInput { armed: true, ..bay }),
-            Some(Objective::LandStation)
-        );
-        assert!(Objective::LandStation.how_from(true, true, Here::Bay).starts_with("Up the stairs"));
-        assert_eq!(step(&mut o, &mut done, open()), Some(Objective::LandStation));
-        assert_eq!(
-            Objective::LandStation.how_from(true, true, Here::Space),
-            Objective::LandStation.how(true, true)
-        );
-    }
-
     /// A pilot who launches first is never pulled home while there's something to do out there;
     /// once there isn't, the first left begins with the way home.
     #[test]
     fn a_pilot_flying_first_is_never_pulled_home_while_a_space_objective_is_open() {
         let (mut o, mut done, mut downed) = (Objectives::default(), 0u32, 0u32);
-        assert_eq!(o.step(&mut done, &mut downed, &open()), Some(Objective::LandStation));
-        for space in Objective::order(true, true).iter().filter(|o| o.realm() == Realm::Space) {
-            assert_eq!(Objectives::current(done, &open()), Some(*space));
+        let i = flying(true);
+        assert_eq!(o.step(&mut done, &mut downed, &i), Some(Objective::LandStation));
+        for space in Objective::order(true).iter().filter(|o| o.realm() == Realm::Space) {
+            assert_eq!(Objectives::current(done, &i), Some(*space));
             done |= space.bit();
         }
-        assert_eq!(Objectives::current(done, &open()), Some(Objective::RideDown));
-        assert!(
-            Objective::RideDown.how_from(true, true, Here::Space).starts_with("Home first: dock at the ◆. ")
-        );
+        assert_eq!(Objectives::current(done, &i), Some(Objective::Standing));
+        assert!(Objective::Standing.how_from(true, Here::Space).starts_with("Home first: dock at the ◆. "));
     }
 
     /// One in space skipped (Hide, after Mine): on foot it's passed over for what's next; the
     /// flight still shows it.
     #[test]
     fn a_space_objective_flown_past_waits_for_the_flight() {
-        let walked = bits(&[
-            Objective::RideDown,
-            Objective::ProvingGround,
-            Objective::Certify,
-            Objective::ExchangeFloor,
-            Objective::CharterDesk,
-            Objective::Standing,
-            Objective::Arm,
-        ]);
-        let done = walked | bits(&[Objective::LandStation, Objective::Mine, Objective::Deliver]);
-        assert_eq!(Objectives::current(done, &in_bay(open())), Some(Objective::Sell));
-        assert_eq!(Objectives::current(done, &in_city(open())), Some(Objective::Sell));
-        assert_eq!(Objectives::current(done, &open()), Some(Objective::Hide));
+        let foot = bits(&[Objective::UpToYourSuit, Objective::Standing]);
+        let done = foot | bits(&[Objective::LandStation, Objective::Mine, Objective::Deliver]);
+        let i = flying(true);
+        assert_eq!(Objectives::current(done, &in_bay(i)), Some(Objective::Sell));
+        assert_eq!(Objectives::current(done, &i), Some(Objective::Hide));
         // Not flown past (nothing later in space done): on foot, it's still next.
-        let landed = walked | Objective::LandStation.bit();
-        assert_eq!(Objectives::current(landed, &in_bay(open())), Some(Objective::Hide));
-        // Passing over is space's alone: a city one skipped still shows.
-        let walked_past = done & !Objective::ExchangeFloor.bit();
-        assert_eq!(Objectives::current(walked_past, &in_city(open())), Some(Objective::ExchangeFloor));
+        let landed = foot | Objective::LandStation.bit();
+        assert_eq!(Objectives::current(landed, &in_bay(i)), Some(Objective::Hide));
     }
 
-    /// Each of the new ones is done by its own input, and by nothing else.
+    /// Each of the server's own is done by its own input, and by nothing else.
     #[test]
-    fn each_new_objective_is_marked_by_its_own_input_alone() {
-        for base in [in_bay(open()), in_city(open()), open()] {
-            let base = ObjectiveInput { in_city: false, ..base };
+    fn each_of_the_servers_is_marked_by_its_own_input_alone() {
+        for base in [ObjectiveInput { here: Here::Deck, ..in_bay(flying(true)) }, flying(true)] {
             let (mut o, mut done, mut downed) = (Objectives::default(), 0u32, 0u32);
             o.step(&mut done, &mut downed, &base);
             assert_eq!(done, 0, "nothing's done by being there");
             for (want, i) in [
-                (Objective::Certify, ObjectiveInput { certified: true, ..base }),
-                (Objective::CharterDesk, ObjectiveInput { at_charter: true, ..base }),
+                (Objective::Sell, ObjectiveInput { sales: 1, ..base }),
                 (Objective::Standing, ObjectiveInput { standing: true, ..base }),
                 (Objective::Arm, ObjectiveInput { armed: true, ..base }),
-                (Objective::MostWanted, ObjectiveInput { at_arrival: true, ..base }),
                 (Objective::AlmagestAce, ObjectiveInput { aces: true, ..base }),
-                (Objective::TryPrototype, ObjectiveInput { tried_prototype: true, ..base }),
                 (Objective::Siderium, ObjectiveInput { smelting: true, ..base }),
+                (Objective::CarryAFare, ObjectiveInput { fares: 1, ..base }),
             ] {
                 let (mut o, mut done, mut downed) = (Objectives::default(), 0u32, 0u32);
                 o.step(&mut done, &mut downed, &i);
@@ -1080,64 +700,46 @@ mod tests {
         }
     }
 
-    /// Arcade: the colony's closed and there's no hangar, so none of the new ones shows; the drones
-    /// come first.
+    /// Arcade: there's no hangar and no town, so none of theirs shows; the drones come first.
     #[test]
-    fn arcade_has_none_of_the_colonys_or_the_bays() {
+    fn arcade_has_none_of_the_towns_or_the_bays() {
         let arcade = flying(false);
-        for o in NEW {
-            assert!(!o.available(&arcade), "{o:?}");
+        for o in Objective::ALL {
+            let theirs = matches!(o.realm(), Realm::Bay | Realm::Town) || o == Objective::AlmagestAce;
+            assert_eq!(o.available(&arcade), !theirs, "{o:?}");
+            assert!(o.available(&flying(true)), "{o:?}");
         }
         assert_eq!(Objectives::current(0, &arcade), Some(Objective::Bounty));
-        assert_eq!(Objective::order(false, false)[0], Objective::Bounty);
+        assert_eq!(Objective::order(false)[0], Objective::Bounty);
     }
 
-    /// Survival with the colony closed: what's the colony's doesn't show; the bay's and the
-    /// Board's do (the Board's tab is on the bay's terminals).
+    /// On foot in the bay, survival's order: standing at its terminals, out to mine, home to sell,
+    /// and the suit armed with what the ore fetched.
     #[test]
-    fn with_the_colony_closed_the_colonys_objectives_dont_show() {
-        let closed = flying(true);
-        for o in [Objective::Certify, Objective::CharterDesk, Objective::MostWanted, Objective::TryPrototype]
-        {
-            assert!(!o.available(&closed), "{o:?}");
-        }
-        for o in [
-            Objective::Sell,
-            Objective::Standing,
-            Objective::Arm,
-            Objective::AlmagestAce,
-            Objective::Siderium,
-        ] {
-            assert!(o.available(&closed), "{o:?}");
-        }
-        // Delivered and sold at the bay's own terminals: no desk or floor to walk to.
-        let standing = Objective::Standing.how(true, false);
-        assert!(standing.contains("CHARTER BOARD tab") && !standing.contains("desk"), "{standing}");
-        let sell = Objective::Sell.how(true, false);
-        assert!(sell.contains("your bay's terminals") && !sell.contains("floor"), "{sell}");
-        assert_eq!(Objectives::current(0, &in_bay(closed)), Some(Objective::Standing));
+    fn the_bays_own_come_in_the_order_the_credits_do() {
+        let i = flying(true);
+        let standing = Objective::Standing.how(true);
+        assert!(standing.contains("CHARTER BOARD tab"), "{standing}");
+        let sell = Objective::Sell.how(true);
+        assert!(sell.contains("your bay's terminals"), "{sell}");
+        assert_eq!(Objectives::current(0, &in_bay(i)), Some(Objective::Standing));
         // Flying, home done: the drones.
         let home = bits(&[Objective::LandStation, Objective::Hide, Objective::Mine, Objective::Deliver]);
-        assert_eq!(Objectives::current(home, &closed), Some(Objective::Bounty));
-        // No certificate to earn, so no Board's rifle to fit: the Exchange's or the fabricator's.
-        let arm = Objective::Arm.how(true, false);
-        assert!(!arm.contains("Charter Board") && arm.contains("bought on the Exchange"), "{arm}");
-        assert!(Objective::Arm.how(true, true).contains("the Charter Board's for a flight certificate"));
+        assert_eq!(Objectives::current(home, &i), Some(Objective::Bounty));
+        let arm = Objective::Arm.how(true);
+        assert!(arm.contains("bought on the Exchange"), "{arm}");
         // On foot, standing earned: out to mine before arming (the rifle wants the credits the ore
         // fetches), and armed once it's sold.
         let standing = Objective::Standing.bit();
-        assert_eq!(Objectives::current(standing, &in_bay(closed)), Some(Objective::LandStation));
+        assert_eq!(Objectives::current(standing, &in_bay(i)), Some(Objective::LandStation));
         let sold = home | standing | Objective::Sell.bit();
-        assert_eq!(Objectives::current(home | standing, &in_bay(closed)), Some(Objective::Sell));
-        assert_eq!(Objectives::current(sold, &in_bay(closed)), Some(Objective::Arm));
+        assert_eq!(Objectives::current(home | standing, &in_bay(i)), Some(Objective::Sell));
+        assert_eq!(Objectives::current(sold, &in_bay(i)), Some(Objective::Arm));
         // Out on Bay Row, the way back in comes first.
-        let deck = ObjectiveInput { here: Here::Deck, ..in_bay(closed) };
+        let deck = ObjectiveInput { here: Here::Deck, ..in_bay(i) };
         assert_eq!(Objectives::current(sold, &deck), Some(Objective::Arm));
-        assert!(Objective::Arm.how_from(true, false, Here::Deck).starts_with("Back into your bay first"));
-        assert!(Objective::LandStation.how_from(true, false, Here::Deck).starts_with("Back into your bay ("));
-        // Whatever the Board holds is collected anywhere with the colony shut: no desk to go to.
-        let waiting = ObjectiveInput { waiting: true, ..in_bay(closed) };
-        assert_eq!(Objectives::current(0, &waiting), Some(Objective::Standing));
+        assert!(Objective::Arm.how_from(true, Here::Deck).starts_with("Back into your bay first"));
+        assert!(Objective::LandStation.how_from(true, Here::Deck).starts_with("Back into your bay ("));
     }
 
     /// A new pilot wakes in the ring's town (`docs/FREE_ROAM.md`): the street comes first (a car,
@@ -1148,7 +750,7 @@ mod tests {
         let town = ObjectiveInput { flying: false, here: Here::Town, ..flying(true) };
         let (mut o, mut done, mut downed) = (Objectives::default(), 0u32, 0u32);
         assert_eq!(o.step(&mut done, &mut downed, &town), Some(Objective::TakeACar));
-        let how = Objective::TakeACar.how_from(true, false, Here::Town);
+        let how = Objective::TakeACar.how_from(true, Here::Town);
         assert!(how.starts_with("Cars stand at the kerbs"), "{how}");
         let driving = ObjectiveInput { driving: true, ..town };
         assert_eq!(o.step(&mut done, &mut downed, &driving), Some(Objective::CarryAFare));
@@ -1165,157 +767,43 @@ mod tests {
         assert_eq!(o.step(&mut done, &mut downed, &town), Some(Objective::TakeACar));
         // Driving a car anywhere but the town takes none.
         let (mut o, mut d2, mut downed) = (Objectives::default(), 0u32, 0u32);
-        o.step(&mut d2, &mut downed, &ObjectiveInput { driving: true, ..in_city(open()) });
+        o.step(&mut d2, &mut downed, &ObjectiveInput { driving: true, ..in_bay(flying(true)) });
         assert_eq!(d2 & Objective::TakeACar.bit(), 0);
         // In the bay the town's line begins with the way down.
-        let down = Objective::CarryAFare.how_from(true, false, Here::Bay);
+        let down = Objective::CarryAFare.how_from(true, Here::Bay);
         assert!(down.starts_with("Down to the town first: Q at your airlock"), "{down}");
         // Everything else done: in the bay, the town's are what's left.
         let rest = bits(&Objective::ALL) & !Objective::CarryAFare.bit();
         assert_eq!(Objectives::current(rest, &in_bay(flying(true))), Some(Objective::CarryAFare));
-        // The colony open (the retired cylinder), or arcade: no town.
-        for i in [open(), flying(false)] {
-            assert!(!Objective::TakeACar.available(&i));
-        }
     }
 
     /// The Standing line names no work that may have all it needs (or be done, the charter signed):
     /// what each still needs is the board's to say.
     #[test]
     fn the_standing_line_holds_however_far_the_works_have_come() {
-        let how = Objective::Standing.how(true, true);
-        assert!(how.contains("the board lists what each still needs"), "{how}");
-        assert!(how.contains("while a great work is short of steel"), "{how}");
+        let how = Objective::Standing.how(true);
+        assert!(how.contains("while one is short of steel"), "{how}");
         assert!(!how.contains("second foundry"), "{how}");
     }
 
-    /// A certificate earned after the walk past the Charter Board's desk: its rifle waits there,
-    /// so on foot the desk is next again (not the way home to a console with no rifle in the
-    /// stores), until it's handed over. Flying, nothing changes.
-    #[test]
-    fn a_rifle_waiting_at_the_boards_desk_leads_back_to_it() {
-        let walked = bits(&[
-            Objective::RideDown,
-            Objective::ProvingGround,
-            Objective::ExchangeFloor,
-            Objective::CharterDesk,
-            Objective::Standing,
-        ]);
-        let (mut o, mut downed) = (Objectives::default(), 0u32);
-        let mut done = walked;
-        assert_eq!(o.step(&mut done, &mut downed, &in_city(open())), Some(Objective::Certify));
-        // The drill cleared: the Board has the rifle at its desk.
-        let hall = ObjectiveInput { certified: true, waiting: true, ..in_city(open()) };
-        assert_eq!(o.step(&mut done, &mut downed, &hall), Some(Objective::CharterDesk));
-        assert!(done & Objective::Certify.bit() != 0);
-        let bay = ObjectiveInput { waiting: true, ..in_bay(open()) };
-        assert_eq!(o.step(&mut done, &mut downed, &bay), Some(Objective::CharterDesk));
-        assert!(
-            Objective::CharterDesk
-                .how_from(true, true, Here::Bay)
-                .starts_with("At your airlock, E rides the cap lift down. ")
-        );
-        assert!(
-            Objective::CharterDesk
-                .how(true, true)
-                .contains("What the Board holds for you is paid out at its desk")
-        );
-        // Flying, the sector's own come first, as ever.
-        let flying = ObjectiveInput { waiting: true, ..open() };
-        assert_eq!(o.step(&mut done, &mut downed, &flying), Some(Objective::LandStation));
-        // Handed over on walking into its hall: home to arm.
-        assert_eq!(o.step(&mut done, &mut downed, &in_city(open())), Some(Objective::Arm));
-        assert_eq!(done & Objective::Arm.bit(), 0);
-        // Everything done, a bounty waiting: the desk on foot, nothing in flight.
-        let all = bits(&Objective::ALL);
-        assert_eq!(Objectives::current(all, &bay), Some(Objective::CharterDesk));
-        assert_eq!(Objectives::current(all, &flying), None);
-        assert_eq!(Objectives::current(all, &in_bay(open())), None);
-    }
-
-    /// The how-line from where the pilot is: the way there first, each a sentence.
+    /// The how-line from where the pilot is: the way there first, each a sentence, and it ends with
+    /// how it's done.
     #[test]
     fn the_how_line_begins_with_the_way_there() {
-        let charter_strip = "It's on the Charter strip: ride the lift up from Hub Gate here (E), and from your airlock E rides lift 1 down to it.";
-        let home = "Home first: dock at the ◆. ";
-        for (o, realm) in [
-            (Objective::Mine, Realm::Space),
-            (Objective::Arm, Realm::Bay),
-            (Objective::CharterDesk, Realm::City),
-            (Objective::Sell, Realm::Afoot),
-        ] {
-            assert_eq!(o.realm(), realm);
-            let how = o.how(true, true);
-            let from = |here| o.how_from(true, true, here);
-            let (space, bay, city, other_strip) = match realm {
-                Realm::Space => {
-                    let up = format!(
-                        "Back up to your bay (E at Hub Gate's lift), and launch from its cockpit. {how}"
-                    );
-                    (
-                        how.clone(),
-                        format!("Up the stairs: E at the cockpit's hatch launches. {how}"),
-                        up.clone(),
-                        up,
-                    )
-                }
-                Realm::Bay => {
-                    let up = format!("Back up to your bay first: E at Hub Gate's lift. {how}");
-                    (format!("{home}{how}"), how.clone(), up.clone(), up)
-                }
-                Realm::City => (
-                    format!("{home}{how}"),
-                    format!("At your airlock, E rides the cap lift down. {how}"),
-                    how.clone(),
-                    charter_strip.to_string(),
-                ),
-                Realm::Afoot => (format!("{home}{how}"), how.clone(), how.clone(), charter_strip.to_string()),
-                Realm::Town => unreachable!("the town's are tested on their own"),
-            };
-            assert_eq!(from(Here::Space), space, "{o:?} flying");
-            assert_eq!(from(Here::Bay), bay, "{o:?} in the bay");
-            assert_eq!(from(Here::City(0)), city, "{o:?} on its strip");
-            assert_eq!(from(Here::City(1)), other_strip, "{o:?} on another strip");
-        }
-        // Wherever the pilot is, the line ends with how it's done.
         for o in Objective::ALL {
-            for here in [Here::Space, Here::Bay, Here::City(0)] {
-                assert!(o.how_from(true, true, here).ends_with(&o.how(true, true)), "{o:?} from {here:?}");
+            let how = o.how(true);
+            for (here, there) in
+                [(Here::Space, Realm::Space), (Here::Bay, Realm::Bay), (Here::Town, Realm::Town)]
+            {
+                let line = o.how_from(true, here);
+                assert!(line.ends_with(&how), "{o:?} from {here:?}");
+                assert_eq!(line == how, o.realm() == there, "{o:?} from {here:?}: {line}");
             }
         }
-    }
-
-    /// The key places are on the Charter strip: on another, the objective says how to get there
-    /// rather than pointing at a square that strip's Hub Gate doesn't have.
-    #[test]
-    fn on_another_strip_the_way_to_a_place_goes_up_and_down_its_lift() {
-        for o in [
-            Objective::ProvingGround,
-            Objective::ExchangeFloor,
-            Objective::Sell,
-            Objective::Certify,
-            Objective::CharterDesk,
-            Objective::MostWanted,
-        ] {
-            let Waypoint::Place(k) = o.waypoint() else { panic!("{o:?} has a place") };
-            let home = PLACES[usize::from(k)].strip;
-            assert_eq!(o.how_on(true, true, Some(home)), o.how(true, true), "{o:?} on its own strip");
-            assert_eq!(o.how_on(true, true, None), o.how(true, true), "{o:?} in the bay");
-            let other = o.how_on(true, true, Some((home + 1) % 3));
-            assert_eq!(home, 0);
-            assert_eq!(
-                other,
-                "It's on the Charter strip: ride the lift up from Hub Gate here (E), and from your airlock E rides lift 1 down to it."
-            );
-        }
-        assert_eq!(PLACES[usize::from(bar())].kind, PlaceKind::Bar);
-        for strip in 0..3 {
-            let gate = &PLACES[usize::from(hub_gate_on(strip))];
-            assert_eq!((gate.kind, gate.strip), (PlaceKind::HubGate, strip));
-        }
-        // Nothing of the city's in the sector's.
-        assert_eq!(Objective::Mine.how_on(true, true, Some(2)), Objective::Mine.how(true, true));
-        assert_eq!(word("GARDENS"), "Gardens");
+        let from = |o: Objective, here| o.how_from(true, here);
+        assert!(from(Objective::Mine, Here::Bay).starts_with("Up the stairs: E at the cockpit's hatch"));
+        assert!(from(Objective::Arm, Here::Space).starts_with("Home first: dock at the ◆. "));
+        assert!(from(Objective::Mine, Here::Town).starts_with("Up to your bay (E at a spoke lift's door"));
     }
 
     #[test]
@@ -1347,7 +835,7 @@ mod tests {
         assert_eq!(Objectives::current(0, &i), Some(Objective::Deliver));
         let all: u32 = Objective::ALL.iter().map(|o| o.bit()).sum();
         assert_eq!(Objectives::current(all, &flying(true)), None);
-        assert_eq!(Objectives::current(all, &in_city(open())), None);
+        assert_eq!(Objectives::current(all, &in_bay(flying(true))), None);
     }
 
     /// The Almagest's ace is the drone the roster names as one, nearer drones or not; with none out, the

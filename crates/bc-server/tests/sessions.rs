@@ -1,6 +1,6 @@
 //! Sessions without a flight slot, over real WebTransport (survival): a session has its own id
 //! from its Hello, and holds one of the sector's flight slots (`--max-clients`) only while its
-//! pilot's suit is out in space. More pilots than slots walk the city together; space holds as
+//! pilot's suit is out in space. More pilots than slots walk the town together; space holds as
 //! many suits as there are slots, and a slot comes back when a suit docks, or once the tugs have
 //! brought a pilot's wreck home.
 
@@ -8,23 +8,17 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use bc_bot::{BotClient, BotConfig};
-use bc_client_core::city::pose_of;
-use bc_client_core::walker::Walker;
 use bc_econ::wire::{Place, Request};
 use bc_proto::buttons::{FLIGHT_ASSIST, GRIP};
-use bc_proto::presence::PersonPose;
+use bc_proto::presence::{PersonPose, RING_DECK};
 use bc_proto::{Faction, FrameId, InputCmd};
 use bc_server::{Config, Mode, Ruleset};
-use bc_sim::colony::city::place_door;
-use bc_sim::colony::frame::CityPos;
-use bc_sim::content::city::PLACES;
-use glam::Vec3;
+use bc_sim::colony::town;
 
-fn config(slots: usize, colony: bool) -> anyhow::Result<Config> {
+fn config(slots: usize) -> anyhow::Result<Config> {
     Ok(Config {
         mode: Mode::Game,
         rules: Ruleset::Survival,
-        colony,
         wt_port: 0,
         http_addr: "127.0.0.1:0".parse()?,
         drones: 0,
@@ -45,13 +39,10 @@ async fn arrive(http: &str, name: &str) -> anyhow::Result<BotClient> {
     Ok(b)
 }
 
-/// Standing `ahead` metres up the avenue from Hub Gate's door and `aside` across.
-fn standing(ahead: f32, aside: f32) -> PersonPose {
-    let ((s, x), (ds, dx)) = place_door(&PLACES[0]);
-    let at = CityPos::new(0, x - dx * ahead, s - ds * ahead + aside, 0.0);
-    let mut w = Walker::at(at.walker(), Vec3::X);
-    w.grounded = true;
-    pose_of(0, &w)
+/// Standing in the town `out` metres out across Hub Gate's square from its lift's step.
+fn standing(out: f32) -> PersonPose {
+    let (x, t) = town::out_of_the_lift(0);
+    PersonPose { floor: RING_DECK, x: x - out, s: town::deck_s(t), grounded: true, ..PersonPose::default() }
 }
 
 /// Hands off, the grip held: a suit in its bay's cradle stays there.
@@ -77,15 +68,15 @@ async fn launch_holding(b: &mut BotClient) -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn more_pilots_than_flight_slots_walk_the_city() -> anyhow::Result<()> {
-    let server = bc_server::start(config(2, true)?).await?;
+async fn more_pilots_than_flight_slots_walk_the_town() -> anyhow::Result<()> {
+    let server = bc_server::start(config(2)?).await?;
     let http = format!("http://{}", server.http_addr);
     let names = ["Kai", "Nico", "Rafi", "Tove", "Ines", "Jun"];
     let mut pilots = Vec::new();
     for (k, name) in names.iter().enumerate() {
         let mut b = arrive(&http, name).await?;
-        b.enter_city(0).await?;
-        b.set_pose(standing(8.0 + 2.0 * k as f32, 0.0));
+        b.enter_town().await?;
+        b.set_pose(standing(1.0 + k as f32));
         pilots.push(b);
     }
     // Each has an id of its own, none of them 0 nor the crowd's own place.
@@ -109,7 +100,7 @@ async fn more_pilots_than_flight_slots_walk_the_city() -> anyhow::Result<()> {
         assert_eq!(seen.len(), names.len() - 1, "{seen:?}");
         assert!(seen.iter().all(|n| names.contains(&n.as_str())), "{seen:?}");
     }
-    assert_eq!(server.status()["game"]["city"]["people"], names.len());
+    assert_eq!(server.status()["game"]["town"]["people"], names.len());
 
     // A pilot gone gives its id back.
     pilots.pop().unwrap().close().await;
@@ -124,7 +115,7 @@ async fn more_pilots_than_flight_slots_walk_the_city() -> anyhow::Result<()> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn space_holds_as_many_suits_as_flight_slots() -> anyhow::Result<()> {
-    let server = bc_server::start(config(2, false)?).await?;
+    let server = bc_server::start(config(2)?).await?;
     let http = format!("http://{}", server.http_addr);
     let mut a = arrive(&http, "Kai").await?;
     let mut b = arrive(&http, "Nico").await?;
@@ -163,7 +154,7 @@ async fn space_holds_as_many_suits_as_flight_slots() -> anyhow::Result<()> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_tow_keeps_the_slot() -> anyhow::Result<()> {
-    let server = bc_server::start(config(1, false)?).await?;
+    let server = bc_server::start(config(1)?).await?;
     let http = format!("http://{}", server.http_addr);
     let mut a = arrive(&http, "Kai").await?;
     let mut b = arrive(&http, "Nico").await?;

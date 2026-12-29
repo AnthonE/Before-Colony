@@ -24,7 +24,7 @@ use bc_sim::content::salvage::{DOCK_CENTER, DOCK_RADIUS};
 use bc_sim::world::{
     COLONY_CENTER, COLONY_HALF_WIDTH, COLONY_INNER_RADIUS, COLONY_RADIUS, colony_spin_angle,
 };
-use bevy::asset::{RenderAssetUsages, embedded_asset};
+use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology};
@@ -38,32 +38,11 @@ pub struct ColonyPlugin;
 
 impl Plugin for ColonyPlugin {
     fn build(&self, app: &mut App) {
-        // The retired cylinder's city (`city.rs`, behind the server's `--colony`) imports it.
-        embedded_asset!(app, "shaders/city_lib.wgsl");
         app.init_resource::<ColonyDay>().add_systems(
             Update,
             ((spin, open_louvres).chain().in_set(Vis::Suits), blink_beacons, light_bays),
         );
     }
-}
-
-/// Keeps the city's shader library loaded (it's only imported).
-#[derive(Resource)]
-pub struct CityLib(#[allow(dead_code)] Handle<Shader>);
-
-/// The retired cylinder's city atlas as an image: one RGBA8 texel a block, and under them the
-/// roofs' height map (`bc_client_core::city_atlas::atlas`), for its city (`city.rs`).
-pub fn atlas_image() -> Image {
-    use bc_client_core::city_atlas::{IMAGE_H, IMAGE_W, atlas};
-    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-    static ATLAS: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
-    Image::new(
-        Extent3d { width: IMAGE_W, height: IMAGE_H, depth_or_array_layers: 1 },
-        TextureDimension::D2,
-        ATLAS.get_or_init(|| atlas(bc_sim::colony::city::Stage(0))).clone(),
-        TextureFormat::Rgba8Unorm,
-        RenderAssetUsages::RENDER_WORLD,
-    )
 }
 
 /// A pilot's bay door on the drum's face, by its bay's number: open (not drawn) while a suit is
@@ -385,10 +364,8 @@ pub fn setup_colony(
     mut standard: ResMut<Assets<StandardMaterial>>,
     mut dot_materials: ResMut<Assets<DotMaterial>>,
     mut dot_look: ResMut<DotLook>,
-    assets: Res<AssetServer>,
     surfaces: Res<Surfaces>,
 ) {
-    commands.insert_resource(CityLib(assets.load("embedded://bc_client/shaders/city_lib.wgsl")));
     let dot_material = dot_look.get(&mut dot_materials);
     // The ceiling's glass: the town's daylight coming up through it (set each frame by the hour).
     let glass = standard.add(StandardMaterial {

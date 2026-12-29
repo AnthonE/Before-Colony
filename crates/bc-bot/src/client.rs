@@ -203,7 +203,7 @@ impl BotClient {
             // Oversized/unsendable datagrams are dropped like any lost packet.
             let _ = self.conn.send_datagram(p);
         }
-        // On foot in the colony: where the agent stands (`ClientCore::set_pose`).
+        // On foot: where the agent stands (`ClientCore::set_pose`).
         if let Some(p) = self.core.poll_pose(now) {
             let _ = self.conn.send_datagram(p);
         }
@@ -275,19 +275,6 @@ impl BotClient {
         Ok(())
     }
 
-    /// Survival, with the colony open: rides the cap lift down to strip `strip`'s Hub Gate, and
-    /// returns once there. Set where the agent stands with [`BotClient::set_pose`].
-    pub async fn enter_city(&mut self, strip: u8) -> anyhow::Result<()> {
-        self.request(&Request::EnterCity { strip }).await?;
-        self.wait_until(10.0, "the city", |c| c.hangar.in_city()).await
-    }
-
-    /// Rides back up to the bay.
-    pub async fn leave_city(&mut self) -> anyhow::Result<()> {
-        self.request(&Request::LeaveCity).await?;
-        self.wait_until(10.0, "the bay", |c| c.hangar.in_hangar()).await
-    }
-
     /// Survival: out through the bay's airlock onto Bay Row, the base's deck, and returns once
     /// there (where it stands is its bay's airlock's doorstep, `bc_sim::colony::deck::out_of_the_airlock`,
     /// until it says otherwise with [`BotClient::set_pose`]).
@@ -310,13 +297,23 @@ impl BotClient {
         self.wait_until(10.0, "the town", |c| c.hangar.in_town()).await
     }
 
+    /// Survival, just connected: down in the town, whether the pilot woke there (as a new one does) or
+    /// in the bay.
+    pub async fn go_down_to_the_town(&mut self) -> anyhow::Result<()> {
+        self.wait_until(10.0, "a place to wake", |c| c.hangar.place.is_some()).await?;
+        if self.core.hangar.in_town() {
+            return Ok(());
+        }
+        self.enter_town().await
+    }
+
     /// Back up a spoke's lift to the bay (from a lift's door).
     pub async fn leave_town(&mut self) -> anyhow::Result<()> {
         self.request(&Request::LeaveTown).await?;
         self.wait_until(10.0, "the bay", |c| c.hangar.in_hangar()).await
     }
 
-    /// Where the agent stands in the city: sent 15 times a second as it steps.
+    /// Where the agent stands on foot (Bay Row, the town): sent 15 times a second as it steps.
     pub fn set_pose(&mut self, pose: bc_proto::presence::PersonPose) {
         self.core.set_pose(Some(pose));
     }
@@ -333,7 +330,7 @@ impl BotClient {
         self.core.voice.drain().collect()
     }
 
-    /// The people near the agent in the city, as drawn now: slot, name and pose.
+    /// The people near the agent on foot, as drawn now: slot, name and pose.
     pub fn people(&self) -> Vec<(u16, String, bc_proto::presence::PersonPose)> {
         self.core.people(self.now()).into_iter().map(|(id, name, p)| (id, name.to_string(), p)).collect()
     }
@@ -346,19 +343,6 @@ impl BotClient {
         self.wait_until(10.0, "the launch", |c| {
             c.hangar.place == Some(Place::Space)
                 && c.world.own.is_some_and(|o| o.alive && o.surface.is_none())
-        })
-        .await
-    }
-
-    /// Survival rules, the colony open: boards the suit in the bay and launches it into the
-    /// colony through the inner gate. Returns once the pilot is flying it in there (welcomed to the
-    /// colony's inside).
-    pub async fn launch_inside(&mut self) -> anyhow::Result<()> {
-        self.request(&Request::LaunchInside).await?;
-        self.wait_until(10.0, "the launch into the colony", |c| {
-            c.hangar.place == Some(Place::Space)
-                && c.welcome.is_some_and(|w| w.interior)
-                && c.world.own.is_some_and(|o| o.alive)
         })
         .await
     }
@@ -463,7 +447,7 @@ impl BotClient {
         self.core.world.own.map_or(0.0, |o| if o.stagger > 0 { 1.0 } else { f32::from(o.impact) / max })
     }
 
-    /// Ejects from the suit (doomed or not; never inside the colony): the suit is lost, and under
+    /// Ejects from the suit (doomed or not): the suit is lost, and under
     /// survival rules the colony's tugs go out for its wreck (`docs/DESIGN.md`, "Doom and
     /// ejecting"). Returns once the own snapshot shows the suit gone (or fails after a second).
     pub async fn eject(&mut self) -> anyhow::Result<()> {
@@ -542,115 +526,6 @@ impl BotClient {
     /// piece), whatever fills now.
     pub async fn buy(&mut self, item: bc_econ::Item, qty: u64, price: u64) -> anyhow::Result<String> {
         self.ask(&Request::Order { item, side: bc_econ::Side::Buy, price, qty, rest: false }).await
-    }
-
-    /// The colony open, on foot in its city: walks the agent from where it stands to `to` (`(s, x)`
-    /// on its strip) with the browser's own legs and guide (`bc_client_core::{walker, city_nav}`),
-    /// in through the door of the room `to` is in when it starts outside one, the server taking
-    /// every step. Fails past `secs`.
-    pub async fn walk_to(&mut self, to: (f32, f32), secs: f64) -> anyhow::Result<()> {
-        use bc_sim::colony::city::{KERB, room_at};
-        use bc_sim::colony::frame::CityPos;
-        let (strip, from) = self.city_feet("walk_to")?;
-        let mut route = bc_client_core::city_nav::route_from(strip, from, to);
-        // Into the room `to` is in, through its door.
-        if let Some(r) = room_at(strip, to.0, to.1, 1.0)
-            && room_at(strip, from.s, from.x, from.h.max(0.0) + 1.0).is_none()
-        {
-            let (outside, inside) = r.threshold();
-            route = bc_client_core::city_nav::route_from(strip, from, outside);
-            let walk = |(s, x): (f32, f32)| CityPos::new(strip, x, s, KERB).walker();
-            route.push(walk(inside));
-            route.push(walk(to));
-        }
-        self.guided(strip, from, route, secs, "walk_to").await
-    }
-
-    /// The colony open, on foot in its city: walks the agent to where key place `i`
-    /// (`bc_sim::content::city::PLACES`) is used, as the browser's guide does
-    /// (`city_nav::route_to_place`): along the streets to its door and in to its counter (Hub
-    /// Gate: to its door). Fails past `secs`.
-    pub async fn walk_to_place(&mut self, i: usize, secs: f64) -> anyhow::Result<()> {
-        anyhow::ensure!(i < bc_sim::content::city::PLACES.len(), "walk_to_place: no place {i}");
-        let (strip, from) = self.city_feet("walk_to_place")?;
-        let route = bc_client_core::city_nav::route_to_place(strip, from, i);
-        self.guided(strip, from, route, secs, "walk_to_place").await
-    }
-
-    /// The strip the agent is on in the city, and where it stands: where it last stood, or, just
-    /// down the lift, outside Hub Gate's door.
-    fn city_feet(&self, what: &str) -> anyhow::Result<(u8, bc_sim::colony::frame::CityPos)> {
-        use bc_sim::colony::frame::CityPos;
-        let strip = self.core.hangar.strip.unwrap_or(0);
-        let from = match self.core.pose() {
-            Some(p) => CityPos::new(strip, p.x, p.s, p.h),
-            None => {
-                let gate = bc_sim::content::city::PLACES
-                    .iter()
-                    .find(|p| p.kind == bc_sim::content::city::PlaceKind::HubGate && p.strip == strip)
-                    .ok_or_else(|| anyhow::anyhow!("{what}: no Hub Gate on strip {strip}"))?;
-                let ((s, x), (ds, dx)) = bc_sim::colony::city::place_door(gate);
-                CityPos::new(strip, x - dx * 6.0, s - ds * 6.0, 0.0)
-            }
-        };
-        Ok((strip, from))
-    }
-
-    /// Walks the agent's legs (`walker::Walker`) from `from` along `route` (the walker's frame on
-    /// `strip`) with the browser's guide, sending each step as it goes. Fails past `secs`.
-    async fn guided(
-        &mut self,
-        strip: u8,
-        from: bc_sim::colony::frame::CityPos,
-        route: Vec<glam::Vec3>,
-        secs: f64,
-        what: &str,
-    ) -> anyhow::Result<()> {
-        use bc_client_core::city::{CityGround, pose_of};
-        use bc_client_core::walker::{Guide, Walker};
-        use bc_sim::colony::city::Stage;
-        use bc_sim::colony::frame::CityPos;
-        let ground = CityGround { strip, stage: Stage(0) };
-        let mut w = Walker::at(from.walker(), glam::Vec3::X);
-        w.grounded = true;
-        let mut guide = Guide::new(route, None);
-        let end = Instant::now() + Duration::from_secs_f64(secs);
-        while !guide.arrived() {
-            if Instant::now() > end {
-                bail!("{what}: timed out, at {:?}", CityPos::from_walker(strip, w.feet));
-            }
-            let dt = 1.0 / bc_sim::TICK_HZ as f32;
-            let stride = guide.steer(&mut w, dt);
-            w.step(&ground, &stride, dt);
-            self.set_pose(pose_of(strip, &w));
-            self.step(&mut |_| InputCmd::default()).await?;
-        }
-        Ok(())
-    }
-
-    /// The colony open, on foot in the Blast Hall at its gantry's hatch: boards one of the Charter
-    /// Board's trainers there. Returns once the pilot is flying it (welcomed to the colony's
-    /// inside), standing on the gantry.
-    pub async fn board_trainer(&mut self) -> anyhow::Result<()> {
-        self.board_trainer_as(None).await
-    }
-
-    /// [`BotClient::board_trainer`], asking the gantry first for `build` (the test range: the
-    /// Board's Argo, the build in the bay, or a new suit of any line).
-    pub async fn board_trainer_as(&mut self, build: Option<bc_econ::proving::Trainer>) -> anyhow::Result<()> {
-        if let Some(build) = build {
-            let notes = self.core.hangar.notes.len();
-            self.request(&Request::Trainer { build }).await?;
-            self.wait_until(5.0, "the gantry's answer", |c| c.hangar.notes.len() > notes).await?;
-        }
-        self.request(&Request::BoardTrainer).await?;
-        self.wait_until(10.0, "a trainer", |c| {
-            c.hangar.place == Some(Place::Space)
-                && c.hangar.trainer
-                && c.welcome.is_some_and(|w| w.interior)
-                && c.world.own.is_some_and(|o| o.alive)
-        })
-        .await
     }
 
     /// Survival rules: takes the suit into the bay (it has to be at rest in the dock). Returns

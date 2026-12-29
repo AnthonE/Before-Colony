@@ -195,13 +195,6 @@ pub struct Settings {
     /// The objectives done (bits of `objectives::Objective`), and the drones downed.
     pub objectives_done: u32,
     pub drones_downed: u32,
-    /// The colony's sights found on foot (bits of `sights`, by `bc_sim::content::city::SIGHTS`).
-    pub sights_found: u32,
-    /// The best time flown round the Proving Ground's course (`course`), ms; 0: never flown.
-    pub course_best_ms: u32,
-    /// The best time through the Blast Hall's drill (`bc_sim::colony::hall::Drill`), ms; 0: never
-    /// cleared.
-    pub drill_best_ms: u32,
     /// Locked on, the ◆ that shows where to lead the target.
     pub lead: bool,
     /// A direction key pressed twice quickly makes a burst step that way.
@@ -237,9 +230,6 @@ impl Default for Settings {
             objectives: true,
             objectives_done: 0,
             drones_downed: 0,
-            sights_found: 0,
-            course_best_ms: 0,
-            drill_best_ms: 0,
             lead: true,
             double_tap: true,
             vol_master: 0.8,
@@ -307,9 +297,6 @@ impl Settings {
             "objectives" => self.objectives.to_string(),
             "objectives_done" => self.objectives_done.to_string(),
             "drones_downed" => self.drones_downed.to_string(),
-            "sights_found" => self.sights_found.to_string(),
-            "course_best_ms" => self.course_best_ms.to_string(),
-            "drill_best_ms" => self.drill_best_ms.to_string(),
             "lead" => self.lead.to_string(),
             "double_tap" => self.double_tap.to_string(),
             "vol_master" => self.vol_master.to_string(),
@@ -376,15 +363,11 @@ impl Settings {
             }
             // `OLD_DRONES_DOWNED` is what settings saved before 2026-10-14 call `drones_downed`.
             k if k == OLD_DRONES_DOWNED => return self.set("drones_downed", value),
-            "hints_seen" | "objectives_done" | "drones_downed" | "sights_found" | "course_best_ms"
-            | "drill_best_ms" => {
+            "hints_seen" | "objectives_done" | "drones_downed" => {
                 let Ok(n) = value.trim().parse() else { return false };
                 match key {
                     "hints_seen" => self.hints_seen = n,
                     "objectives_done" => self.objectives_done = n,
-                    "sights_found" => self.sights_found = n,
-                    "course_best_ms" => self.course_best_ms = n,
-                    "drill_best_ms" => self.drill_best_ms = n,
                     _ => self.drones_downed = n,
                 }
             }
@@ -394,7 +377,7 @@ impl Settings {
     }
 
     /// Every key, in the order the file lists them.
-    const KEYS: [&'static str; 28] = [
+    const KEYS: [&'static str; 25] = [
         "name",
         "frame",
         "flight_controls",
@@ -411,9 +394,6 @@ impl Settings {
         "objectives",
         "objectives_done",
         "drones_downed",
-        "sights_found",
-        "course_best_ms",
-        "drill_best_ms",
         "lead",
         "double_tap",
         "vol_master",
@@ -512,9 +492,6 @@ mod tests {
             objectives: false,
             objectives_done: 0b101,
             drones_downed: 3,
-            sights_found: 0b1_0010,
-            course_best_ms: 118_437,
-            drill_best_ms: 21_300,
             lead: false,
             double_tap: false,
             vol_master: 0.6,

@@ -6,10 +6,9 @@
 
 use glam::Vec3;
 
-use crate::vehicle::{DriverPose, Kind, Vehicle};
+use crate::vehicle::{DriverPose, Vehicle};
 use crate::walker::Walker;
 use bc_proto::presence::{PersonPose, RING_DECK};
-use bc_sim::car::RING_FLOOR;
 use bc_sim::colony::deck::{self, DECKS, DeckPos, RING};
 use bc_sim::colony::town;
 
@@ -36,16 +35,13 @@ pub fn out_of_the_lift(k: u16) -> Walker {
     w
 }
 
-/// Back where they logged out down in the town, if the place's `wake` says so (its `home`
-/// `bc_sim::colony::town::WAKE_IN_TOWN`, its `x` and `s` the spot, `town::pack_spot`): standing
-/// there, facing fore. (A wake that's a home's bed is the city's.)
-pub fn woken(w: &bc_econ::wire::Wake) -> Option<Walker> {
-    (w.home == town::WAKE_IN_TOWN).then(|| {
-        let (x, t) = town::unpack_spot((w.x, w.s));
-        let mut walker = Walker::at(DeckPos::new(RING, x, town::deck_s(t), 0.0).walker(), -Vec3::X);
-        walker.grounded = true;
-        walker
-    })
+/// Back where they logged out down in the town, as the place's `wake` says (`town::pack_spot`):
+/// standing there, facing fore.
+pub fn woken(w: &bc_econ::wire::Wake) -> Walker {
+    let (x, t) = town::unpack_spot((w.x, w.s));
+    let mut walker = Walker::at(DeckPos::new(RING, x, town::deck_s(t), 0.0).walker(), -Vec3::X);
+    walker.grounded = true;
+    walker
 }
 
 /// Where a walker's feet are on the ring's floor (`s` in its round).
@@ -70,18 +66,17 @@ pub fn pose_of(w: &Walker) -> PersonPose {
     let at = feet(w);
     let flat = Vec3::new(w.vel.x, 0.0, w.vel.z).length();
     PersonPose {
-        strip: RING_DECK,
+        floor: RING_DECK,
         x: at.x,
         s: at.s,
         h: at.h,
         yaw: w.yaw,
         pitch: w.pitch,
-        roll: 0.0,
         speed: flat,
         grounded: w.grounded,
         running: flat > 5.0,
         ride: 0,
-        jets: 0,
+        strike: false,
         heat: 0,
     }
 }
@@ -295,7 +290,7 @@ pub fn each_parked(x: f32, s: f32, reach: f32, mut f: impl FnMut(Vehicle)) {
     bc_sim::colony::street::each_parked(x0, x1, t0, t1, &mut |p| {
         let ps = s + (p.t - t);
         if (p.x - x).hypot(ps - s) <= reach {
-            f(Vehicle::new(Kind::Car, RING_FLOOR, ps, p.x, p.yaw));
+            f(Vehicle::new(ps, p.x, p.yaw));
         }
     });
 }
@@ -310,7 +305,7 @@ pub fn kerb_of(v: &Vehicle) -> Option<u32> {
 /// (its `s` within the ring's deck's round).
 pub fn parked_car(kerb: u32) -> Option<Vehicle> {
     let p = bc_sim::colony::street::parked(kerb)?;
-    Some(Vehicle::new(Kind::Car, RING_FLOOR, town::deck_s(p.t), p.x, p.yaw))
+    Some(Vehicle::new(town::deck_s(p.t), p.x, p.yaw))
 }
 
 /// Which parked car a [`Vehicle`] from [`each_parked`] is: its street and side, and its bay round
@@ -628,14 +623,7 @@ pub fn struck_pilot(v: &Vehicle, people: &[(u16, bc_proto::presence::PersonPose)
     let circles = Obstacles::circles(v.x, v.s, v.yaw);
     people
         .iter()
-        .filter(|(id, p)| {
-            *id < bc_proto::presence::VISITOR_BASE
-                && p.strip == bc_proto::presence::RING_DECK
-                && !p.driving()
-                && !p.down()
-                && !p.seated()
-                && p.riding().is_none()
-        })
+        .filter(|(_, p)| p.floor == bc_proto::presence::RING_DECK && !p.driving() && !p.down())
         .find(|(_, p)| {
             circles.iter().any(|(cx, cs)| (cx - p.x).hypot(deck::round_from(RING, *cs, p.s)) < reach)
         })
@@ -766,8 +754,8 @@ mod tests {
         let body = |x: f32| (Vec3::new(x - 0.2, 0.0, -s - 0.2), Vec3::new(x + 0.2, 1.8, -s + 0.2));
         let ((a0, a1), (b0, b1)) = (body(x), body(x + 1.0));
         assert!(o.hits(a0, a1) && !o.hits(b0, b1));
-        assert!(o.blocks_car(&Vehicle::new(Kind::Car, RING_FLOOR, s, x + 0.5, 0.0)));
-        assert!(!o.blocks_car(&Vehicle::new(Kind::Car, RING_FLOOR, s, x + 2.5, 0.0)));
+        assert!(o.blocks_car(&Vehicle::new(s, x + 0.5, 0.0)));
+        assert!(!o.blocks_car(&Vehicle::new(s, x + 2.5, 0.0)));
         // And across the seam, where the ring's `s` starts again.
         let seam = DeckPos::new(RING, 33.0, 4.0, 0.0);
         let mut both = Obstacles::default();
@@ -794,7 +782,7 @@ mod tests {
         assert!(at_hand.iter().any(|b| b[4] == 2.0), "{at_hand:?}");
         assert!(r.blocks.iter().all(|b| b[2] <= RADAR && b[3] >= -RADAR && b[0] <= RADAR && b[1] >= -RADAR));
         // A fare for the next gate is a long way round; a car of the Watch's 30 m off is on it.
-        let after = Vehicle::new(Kind::Car, RING_FLOOR, at.s + 30.0, at.x - 4.0, 0.0);
+        let after = Vehicle::new(at.s + 30.0, at.x - 4.0, 0.0);
         let r = radar(at, 0.4, &[after], Some(1));
         assert!(r.fare && r.goal[1].abs() > 2_000.0, "{:?}", r.goal);
         assert_eq!(r.watch, vec![[-4.0, 30.0]]);
@@ -819,11 +807,11 @@ mod tests {
     }
 
     #[test]
-    fn woken_in_the_town_a_pilot_stands_where_the_server_says_and_a_bed_is_not_the_towns() {
+    fn woken_in_the_town_a_pilot_stands_where_the_server_says() {
         let (x, t) = (-60.0, 40.0);
         let (px, pt) = town::wake_spot(x, t);
-        let w = bc_econ::wire::Wake { home: town::WAKE_IN_TOWN, s: pt, x: px, storey: 0 };
-        let walker = woken(&w).expect("in the town");
+        let w = bc_econ::wire::Wake { x: px, s: pt };
+        let walker = woken(&w);
         let at = feet(&walker);
         assert!(
             (at.x - x).abs() < 0.05 && deck::round_from(RING, town::deck_s(t), at.s).abs() < 0.2,
@@ -831,7 +819,6 @@ mod tests {
         );
         let (lo, hi) = (walker.feet - Vec3::new(0.3, -0.1, 0.3), walker.feet + Vec3::new(0.3, 1.8, 0.3));
         assert!(walker.grounded && !deck::solid(RING, lo, hi));
-        assert!(woken(&bc_econ::wire::Wake { home: 77, ..w }).is_none());
     }
 
     #[test]
@@ -848,7 +835,7 @@ mod tests {
             assert_eq!(lift_in_view(&w), Some(k), "lift {k}: turned to its door");
             let p = pose_of(&w);
             let (x, t) = town::out_of_the_lift(k);
-            assert_eq!(p.strip, RING_DECK);
+            assert_eq!(p.floor, RING_DECK);
             assert!(
                 (p.x - x).abs() < 1e-3 && (p.s - town::deck_s(t)).abs() < 0.01 && p.h.abs() < 0.02,
                 "{p:?}"
@@ -968,7 +955,7 @@ mod tests {
         }
         assert!((car.s - from.1).abs() > 20.0 && (car.x - from.0).abs() < 0.5, "{car:?}");
         let p = pose_driving(&car);
-        assert!(p.driving() && p.strip == RING_DECK && (0.0..round()).contains(&p.s));
+        assert!(p.driving() && p.floor == RING_DECK && (0.0..round()).contains(&p.s));
     }
 
     #[test]
@@ -1001,13 +988,12 @@ mod tests {
         assert!(walk(&gone) > 3.0, "through where it stood");
         // A car left out on Hub Gate's square (nothing else about): one driven at it from behind
         // knocks against it and stops; never inside it.
-        let left =
-            Vehicle::new(Kind::Car, RING_FLOOR, town::deck_s(60.0), -100.0, std::f32::consts::FRAC_PI_2);
+        let left = Vehicle::new(town::deck_s(60.0), -100.0, std::f32::consts::FRAC_PI_2);
         let by = DeckPos::new(RING, left.x, left.s, 0.0);
         let mut square = Obstacles::default();
         square.gather(by, 25.0, &[], &[left], &[]);
         assert_eq!(square.len(), 1);
-        let mut v = Vehicle::new(Kind::Car, RING_FLOOR, left.s, left.x - 22.0, left.yaw);
+        let mut v = Vehicle::new(left.s, left.x - 22.0, left.yaw);
         let mut knocked = false;
         for _ in 0..(8.0 * 60.0) as u32 {
             let before = v.speed;
@@ -1029,8 +1015,8 @@ mod tests {
         let mut traffic = crate::traffic::Traffic::default();
         traffic.step(by, 30.0, (900, 0.0), bc_sim::DT, &[]);
         cars.gather(by, 30.0, &[], &[], traffic.cars());
-        assert!(cars.blocks_car(&Vehicle::new(Kind::Car, RING_FLOOR, by.s + 1.0, by.x, c.yaw)));
-        assert!(!cars.blocks_car(&Vehicle::new(Kind::Car, RING_FLOOR, by.s, by.x + 6.0, c.yaw)));
+        assert!(cars.blocks_car(&Vehicle::new(by.s + 1.0, by.x, c.yaw)));
+        assert!(!cars.blocks_car(&Vehicle::new(by.s, by.x + 6.0, c.yaw)));
         let w = by.walker();
         assert!(!cars.hits(w - Vec3::new(0.3, 0.0, 0.3), w + Vec3::new(0.3, 1.8, 0.3)), "no wall on foot");
     }
@@ -1056,8 +1042,7 @@ mod tests {
             let mut hit = false;
             let mut d = 20.0;
             while d > -8.0 {
-                let car =
-                    Vehicle { speed, ..Vehicle::new(Kind::Car, RING_FLOOR, s - fs * d, p.x - fx * d, p.yaw) };
+                let car = Vehicle { speed, ..Vehicle::new(s - fs * d, p.x - fx * d, p.yaw) };
                 let (dx, ds) = dodge(p.x, s, p.seed, &Mover::of(&car));
                 // How far off the car's line they are as its nose reaches them.
                 if d.abs() < 2.0 {
@@ -1073,7 +1058,7 @@ mod tests {
         let (aside, hit) = run(18.0);
         assert!(aside < 0.4 && hit, "a fast one: {aside} m aside, hit {hit}");
         // Already down, nobody's hit twice; and nobody minds a car standing still or one going away.
-        let on_them = Vehicle { speed: 18.0, ..Vehicle::new(Kind::Car, RING_FLOOR, s, p.x, p.yaw) };
+        let on_them = Vehicle { speed: 18.0, ..Vehicle::new(s, p.x, p.yaw) };
         assert!(struck(&on_them, (0, 0.0), &[], &Default::default()).is_some());
         assert!(struck(&on_them, (0, 0.0), &[p.id], &Default::default()).is_none_or(|h| h.id != p.id));
         let parked = Mover { speed: 0.0, ..Mover::of(&on_them) };
@@ -1084,24 +1069,21 @@ mod tests {
 
     #[test]
     fn a_fast_car_runs_another_pilot_down_and_a_slow_one_doesnt() {
-        use bc_proto::presence::{PersonPose, RIDE_CAR, RIDE_DOWN, RING_DECK, VISITOR_BASE};
+        use bc_proto::presence::{PersonPose, RIDE_CAR, RIDE_DOWN, RING_DECK};
         let (x, t) = town::out_of_the_lift(0);
         let s = town::deck_s(t);
         let pilot =
-            |dx: f32, ds: f32| PersonPose { strip: RING_DECK, x: x + dx, s: s + ds, ..PersonPose::default() };
+            |dx: f32, ds: f32| PersonPose { floor: RING_DECK, x: x + dx, s: s + ds, ..PersonPose::default() };
         // A car facing +x (τ/4), its nose a metre short of them.
-        let car = |speed: f32| Vehicle {
-            speed,
-            ..Vehicle::new(Kind::Car, RING_FLOOR, s, x, core::f32::consts::FRAC_PI_2)
-        };
+        let car = |speed: f32| Vehicle { speed, ..Vehicle::new(s, x, core::f32::consts::FRAC_PI_2) };
         let ahead = [(7, pilot(2.0, 0.0))];
         assert_eq!(struck_pilot(&car(HIT_SPEED + 4.0), &ahead), Some(7));
         assert_eq!(struck_pilot(&car(HIT_SPEED - 1.0), &ahead), None, "slow: only shoves past");
         assert_eq!(struck_pilot(&car(14.0), &[(7, pilot(0.0, 4.0))]), None, "beside its way");
-        // Not somebody down already, another driver, or one of the store's traders.
+        // Not somebody down already, or another driver.
         let down = PersonPose { ride: RIDE_DOWN, ..pilot(2.0, 0.0) };
         let driving = PersonPose { ride: RIDE_CAR, ..pilot(2.0, 0.0) };
-        let none = [(7, down), (8, driving), (VISITOR_BASE + 1, pilot(2.0, 0.0))];
+        let none = [(7, down), (8, driving)];
         assert_eq!(struck_pilot(&car(14.0), &none), None);
     }
 
@@ -1116,10 +1098,7 @@ mod tests {
             }
         });
         let p = who.expect("somebody standing in Hub Gate's square");
-        let car = |dx: f32, speed: f32| Vehicle {
-            speed,
-            ..Vehicle::new(Kind::Car, RING_FLOOR, town::deck_s(p.t), p.x + dx, 0.0)
-        };
+        let car = |dx: f32, speed: f32| Vehicle { speed, ..Vehicle::new(town::deck_s(p.t), p.x + dx, 0.0) };
         assert_eq!(fare_at_hand(&car(4.0, 0.0), (0, 0.0), &[]).map(|f| f.id), Some(p.id));
         assert!(fare_at_hand(&car(4.0, 8.0), (0, 0.0), &[]).is_none(), "driving past");
         assert!(fare_at_hand(&car(4.0, 0.0), (0, 0.0), &[p.id]).is_none_or(|f| f.id != p.id), "gone already");
@@ -1139,11 +1118,11 @@ mod tests {
             },
         );
         let q = in_a_park.expect("somebody standing in Garden Gate's parks");
-        let by = Vehicle::new(Kind::Car, RING_FLOOR, town::deck_s(q.t), q.x + 3.0, 0.0);
+        let by = Vehicle::new(town::deck_s(q.t), q.x + 3.0, 0.0);
         assert!(fare_at_hand(&by, (0, 0.0), &[]).is_none());
         // Set down by the lift they asked for: the next gate's, stopped, and only there.
         let (lx, lt) = town::out_of_the_lift(1);
-        let at_tower_hill = Vehicle::new(Kind::Car, RING_FLOOR, town::deck_s(lt) + 20.0, lx - 20.0, 0.0);
+        let at_tower_hill = Vehicle::new(town::deck_s(lt) + 20.0, lx - 20.0, 0.0);
         assert!(fare_is_there(&at_tower_hill, 1) && !fare_is_there(&at_tower_hill, 0));
         assert!(!fare_is_there(&Vehicle { speed: 9.0, ..at_tower_hill }, 1));
         let (far, _) = way_to_lift(DeckPos::new(RING, x, town::deck_s(t), 0.0), 0.0, Some(1));

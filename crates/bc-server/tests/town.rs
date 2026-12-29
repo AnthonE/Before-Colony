@@ -83,13 +83,30 @@ async fn pilots_ride_a_spoke_down_to_the_town_see_each_other_drive_and_ride_back
     let want = standing(-3.0, 2.0);
     assert!((seen[0].2.x - want.x).hypot(seen[0].2.s - want.s) < 0.05, "{:?} vs {want:?}", seen[0].2);
     assert_eq!(b.people().len(), 1);
+    // (The client's clock read either side of the status: the sector ticks on while it's asked.)
+    let before = a.core.clock.server_now(a.now());
     let status = server.status();
+    let after = a.core.clock.server_now(a.now());
     assert_eq!(status["game"]["town"]["people"], 2);
     assert_eq!(status["game"]["base"]["people"], 0);
-    assert_eq!(status["game"]["city"]["people"], 0);
+    // The plaza's tick keeps the clock: within a tick of the sector's, when it was read.
+    let sector = f64::from(status["game"]["tick"].as_u64().unwrap() as u32);
+    assert!(
+        before - 2.0 < sector && sector < after + 2.0,
+        "clock {before:.1}..{after:.1} vs sector {sector}"
+    );
     let places: Vec<&str> =
         status["game"]["hangars"].as_array().unwrap().iter().filter_map(|h| h["place"].as_str()).collect();
     assert_eq!(places, ["town", "town"]);
+
+    // A kilometre in a moment isn't passed on: Maren still sees Pagan where they were.
+    b.set_pose(standing(-3.0, 1_000.0));
+    both(&mut a, &mut b, 1.0).await?;
+    let got = a.people()[0].2;
+    assert!((got.s - want.s).abs() < 0.05, "a teleport was relayed: {got:?}");
+    assert!(server.status()["game"]["poses"]["refused"].as_u64().unwrap() > 0);
+    b.set_pose(want);
+    both(&mut a, &mut b, 0.5).await?;
 
     // No boarding from the town.
     let (text, ok) = ask(&mut a, Request::Launch).await?;

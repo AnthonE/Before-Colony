@@ -230,7 +230,6 @@ mod tests {
 
     const SHADER: &str = include_str!("../../bc-client/src/shaders/station.wgsl");
     const ANIME: &str = include_str!("../../bc-client/src/shaders/anime.wgsl");
-    const FACADE: &str = include_str!("../../bc-client/src/shaders/city_facade.wgsl");
 
     #[test]
     fn the_shaders_surfaces_and_flags_are_these() {
@@ -278,32 +277,7 @@ mod tests {
         assert!(body.contains(&format!("array<vec4<f32>, {PAINTS}>")), "the palette's length");
     }
 
-    /// The lines' colours are the town's: Charter blue, Canal teal, Gardens green.
-    #[test]
-    fn the_lines_colours_are_the_towns() {
-        let body = FACADE
-            .split("fn f_line(")
-            .nth(1)
-            .and_then(|s| s.split("\n}").next())
-            .expect("f_line in city_facade.wgsl");
-        let colours: Vec<[f32; 3]> = body
-            .lines()
-            .filter_map(|l| l.split("vec3(").nth(1))
-            .map(|v| {
-                let v: Vec<f32> = v
-                    .trim_end_matches(';')
-                    .trim_end_matches(')')
-                    .split(',')
-                    .map(|x| x.trim().parse().unwrap())
-                    .collect();
-                [v[0], v[1], v[2]]
-            })
-            .collect();
-        assert_eq!(colours, vec![PAINT[CHARTER as usize], PAINT[CANAL as usize], PAINT[GARDENS as usize]]);
-    }
-
-    /// As in `city.wgsl` (`CLAUDE.md`): every derivative at the top of `fragment()`, before the
-    /// surface branch; and the painted look it shares with the hull shader takes none.
+    /// Every derivative at the top of `fragment()`, before the surface branch (`CLAUDE.md`); and the painted look it shares with the hull shader takes none.
     #[test]
     fn the_station_shader_takes_its_derivatives_at_the_top() {
         let code = |src: &'static str| -> Vec<&'static str> {
