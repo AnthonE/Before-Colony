@@ -887,7 +887,7 @@ fn foot_golden_wasm() {
 /// Hash of 12 cars (`bc_sim::car`, the server's and the driver's) on the ring's boulevard, driven 900
 /// ticks: away down it, turning across it onto the kerbs and into the walls and posts, braking,
 /// reversing and the handbrake.
-const CARS_GOLDEN: u64 = 0xfae4_00bc_e0e7_ac8e;
+const CARS_GOLDEN: u64 = 0xfb64_cfb5_125c_a8e1;
 
 fn cars_hash() -> u64 {
     use bc_sim::car::{Drive, Vehicle};

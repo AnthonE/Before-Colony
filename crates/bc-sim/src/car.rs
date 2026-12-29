@@ -160,8 +160,9 @@ impl Vehicle {
         };
         // Air (by the square of the speed) and the tyres.
         a -= self.speed * self.speed.abs() * 0.0012 + self.speed.signum() * 0.2;
+        // (At rest it holds the car where it is: a brake never pushes.)
         if d.handbrake {
-            a -= self.speed.signum() * sp.brake;
+            a = if self.speed == 0.0 { 0.0 } else { a - self.speed.signum() * sp.brake };
         }
         let before = self.speed;
         self.speed += a * dt;
@@ -398,5 +399,21 @@ mod tests {
             assert_eq!(bits(&v), bits(&copy), "tick {n}");
         }
         assert!(v.s != on_the_boulevard().s, "it went somewhere");
+    }
+
+    #[test]
+    fn the_handbrake_stops_a_car_and_holds_it_there() {
+        for throttle in [0.0, 1.0] {
+            let mut v = Vehicle { speed: 8.0, ..on_the_boulevard() };
+            let held = Drive { throttle, handbrake: true, ..Drive::default() };
+            for _ in 0..90 {
+                v.tick(&held);
+            }
+            let stopped = v;
+            for _ in 0..300 {
+                v.tick(&held);
+            }
+            assert_eq!((v.speed, v.x, v.s), (0.0, stopped.x, stopped.s), "crept, throttle {throttle}");
+        }
     }
 }
