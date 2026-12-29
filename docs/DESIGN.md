@@ -813,7 +813,8 @@ or the bay's.
   downed a drone has one of their own out ahead of the bays' doors as they launch: a lone Corvus at a post
   2.2 km past the dock, slow, a poor shot, a shot every 3.5 s, that hunts only them. It goes when their suit
   does. `bc-econ/tests/first_drone.rs` flies the starter suit at it over 32 seeds, with a beginner's hands
-  too, and holds the wins. The first one downed pays 1,000 CR on top of its bounty (`FIRST_DRONE_CR`).
+  too, and holds the wins. The first one downed pays 1,000 CR on top of its
+  bounty (`FIRST_DRONE_CR`), and the Board makes good the damage, once: the first payslip is never a loss.
 - **Where each is done** (`Realm`): in the town (the car, the fare, the lift), in the bay (selling,
   standing, arming, siderium) or in space (the rest).
 - **What the HUD shows depends on where the pilot is.** Flying, it's the first not done that's done

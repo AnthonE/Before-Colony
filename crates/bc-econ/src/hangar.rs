@@ -38,8 +38,8 @@ pub const SALVAGED_HULK: u8 = 40;
 /// The most batches one job may ask for.
 pub const MAX_BATCHES: u32 = 500;
 
-/// What the Charter Board pays, once, on top of the bounty for the first drone a pilot downs, CR: a
-/// first sortie comes home ahead, whatever it did to the armour.
+/// What the Charter Board pays, once, on top of the bounty for the first drone a pilot downs, CR. It
+/// makes good what the suit came home with, too ([`Debrief::harm`]): a first sortie comes home ahead.
 pub const FIRST_DRONE_CR: u64 = 1_000;
 
 /// The rifle an Arrival's Argo came without: in their stores, for them to put on it.
@@ -622,12 +622,14 @@ impl Hangar {
         }
     }
 
-    /// A sortie that earned `bounty`: the pilot's first is paid [`FIRST_DRONE_CR`] more, once.
-    fn first_drone(&mut self, bounty: u32) {
+    /// A sortie that earned `bounty`: the pilot's first is paid [`FIRST_DRONE_CR`] more, once, and
+    /// `harm` CR, what was done to the suit they brought home.
+    fn first_drone(&mut self, bounty: u32, harm: u64) {
         if bounty > 0 && !self.blooded {
             self.blooded = true;
-            self.credits += FIRST_DRONE_CR;
+            self.credits += FIRST_DRONE_CR + harm;
             self.board_paid("YOUR FIRST DRONE".into(), FIRST_DRONE_CR);
+            self.board_paid("THE BOARD MAKES IT GOOD, ONCE".into(), harm);
         }
     }
 
@@ -683,7 +685,6 @@ impl Hangar {
             salvage_worth = stores_worth(&self.stores).saturating_sub(had);
         }
         if home.bounty > 0 {
-            self.first_drone(home.bounty);
             self.credits += u64::from(home.bounty);
             notes.push(format!("BOUNTY {} CR", home.bounty));
         }
@@ -699,6 +700,7 @@ impl Hangar {
             _ => &out,
         };
         let mut debrief = Debrief::docked(&out, back, &kits_back, home.bounty, ore_worth, salvage_worth);
+        self.first_drone(home.bounty, debrief.harm());
         self.drain_sortie_pay(&mut debrief);
         (notes.join(" · "), debrief)
     }
@@ -716,7 +718,7 @@ impl Hangar {
             _ => None,
         };
         let mut debrief = Debrief::lost(out.as_ref(), bounty);
-        self.first_drone(bounty);
+        self.first_drone(bounty, 0);
         self.drain_sortie_pay(&mut debrief);
         self.credits += u64::from(bounty);
         let text = if bounty > 0 { format!("SUIT LOST · BOUNTY {bounty} CR") } else { "SUIT LOST".into() };
@@ -1128,7 +1130,7 @@ mod tests {
             h.stores.get(Item::Ore(Ore::Titanium)),
             300 + u64::from(part_mass_kg(FrameId::Argo, Part::Torso))
         );
-        assert_eq!(h.credits, 2_250 + FIRST_DRONE_CR);
+        assert!(h.credits > 2_250 + FIRST_DRONE_CR, "and the arm made good: {}", h.credits);
         // Our right arm was shot off: the hulk's goes on in its place.
         h.fit(Item::Part(FrameId::Argo, Part::ArmR)).unwrap();
         assert_eq!(h.suit().unwrap().parts[Part::ArmR as usize], Some(40));
@@ -1156,7 +1158,10 @@ mod tests {
         let line = |what: &str| d.lines.iter().find(|l| l.what == what).map_or(0, |l| l.cr);
         let ore = Item::Ore(Ore::NickelIron);
         assert_eq!(line("BOUNTIES"), 250);
+        // Their first drone: paid more for, once, and what was done to the suit made good.
         assert_eq!(line("YOUR FIRST DRONE"), FIRST_DRONE_CR as i64);
+        assert_eq!(line("THE BOARD MAKES IT GOOD, ONCE"), d.harm() as i64);
+        assert!(d.harm() > 0 && h.credits == 2_250 + FIRST_DRONE_CR + d.harm(), "{d:?}");
         assert_eq!(line("ORE"), worth(ore, value(ore), 1_200) as i64);
         let head = value(Item::Part(FrameId::Argo, Part::Head)) * u64::from(SALVAGED_LIMB) / 100;
         assert_eq!(line("SALVAGE"), head as i64);
@@ -1167,6 +1172,7 @@ mod tests {
         let _ = h.launch().unwrap();
         let Bay::Out { suit } = h.bay.clone() else { panic!() };
         let (_, d) = h.lost_debriefed(100);
+        // (Nothing more for the second.)
         let lines: Vec<(&str, i64)> = d.lines.iter().map(|l| (l.what.as_str(), l.cr)).collect();
         assert_eq!(lines, [("BOUNTIES", 100), ("THE SUIT", -(crate::debrief::suit_worth(&suit) as i64))]);
     }

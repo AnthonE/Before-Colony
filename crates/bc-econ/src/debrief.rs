@@ -33,6 +33,12 @@ impl Debrief {
         self.lines.iter().map(|l| l.cr).sum()
     }
 
+    /// What was done to the suit that came home, CR: its armour, and what was shot off it.
+    pub fn harm(&self) -> u64 {
+        let harm = |l: &&Line| matches!(l.what.as_str(), "ARMOUR" | "SHOT OFF");
+        self.lines.iter().filter(harm).map(|l| l.cr.unsigned_abs()).sum()
+    }
+
     fn earned(&mut self, what: &str, cr: u64) {
         if cr > 0 {
             self.lines.push(Line { what: what.into(), cr: i64::try_from(cr).unwrap_or(i64::MAX) });
