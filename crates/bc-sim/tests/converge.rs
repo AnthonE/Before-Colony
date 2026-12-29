@@ -1,8 +1,6 @@
 //! Shots go where the pilot's crosshair is (`bc_sim::aim`): a command that says how far along the
 //! aim the crosshair's point is (`InputCmd::converge`) fires its gun at that point, the shot's path
 //! crossing it however the suit drifts; one that doesn't fires along the aim, as every shot once did.
-//! (The machine cannon's rounds, from the Blast Hall's gantry: `interior.rs`,
-//! `a_crosshair_on_a_target_scores_from_the_pilots_eye`.)
 #![allow(clippy::disallowed_types, clippy::disallowed_methods, clippy::disallowed_macros)]
 
 use bc_proto::buttons::FIRE_PRIMARY;

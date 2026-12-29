@@ -46,7 +46,7 @@ fn a_walk_round_the_town_is_one_the_plaza_takes() {
     let plaza = Plaza::default();
     let mut w = town::out_of_the_lift(0);
     let start = town::pose_of(&w);
-    plaza.enter_at(1, "Kai", RING_DECK, (start.x, start.s));
+    plaza.enter_at(1, "Kai", RING_DECK, (start.s, start.x));
     let (t0, mut n) = (Instant::now(), 0);
     for spot in ["boulevard", "car", "lift"] {
         let way = town::route(spot, w.feet).unwrap_or_else(|| panic!("no way to {spot}"));

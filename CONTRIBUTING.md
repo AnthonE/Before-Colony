@@ -41,7 +41,7 @@ on them.
 **In scope**
 
 - **The items in [`docs/NOW.md`](docs/NOW.md)'s "Buildable now"**, 0.2 first. Name the item's label
-  on the PR's first line (`Closes NOW.md §fr-v1`).
+  on the PR's first line (`Closes NOW.md §launch-clock`).
 - **Bugs you can show**: a failing test, a `scripts/pt` shot, an e2e trace, a report that the fix
   turns green.
 - **The client on real hardware**: a GPU, browser or OS where the page fails, fixed with the
@@ -86,7 +86,7 @@ touched:
 | any crate | `scripts/quick.sh` with the crates' names: their tests, in release |
 | the simulation or the sector's tick (`bc-sim`, `bc-sector`) | their tests: the `no_alloc` proofs stay at 0 and the goldens hold. Determinism on wasm: `cargo test -p bc-sim --target wasm32-unknown-unknown --release --test determinism` |
 | the wire (`bc-proto`, the Welcome, `bc_econ::wire`) | an incompatible change bumps `PROTOCOL_VERSION` in `crates/bc-proto/src/lib.rs` (the handshake then refuses older clients); additive JSON an older page ignores needs no bump (`docs/OPEN_CITY.md`, "On the wire"). New `Request` and `Update` variants go at the end of their enums: a merge convention, not a wire rule |
-| the town's or the old city's layout | `TOWN_VERSION` (`crates/bc-sim/src/content/town.rs`) or `CITY_VERSION` (`crates/bc-sim/src/content/city.rs`) bumped with the protocol, and each golden that moves named in the commit |
+| the town's or the base's layout | `TOWN_VERSION` (`crates/bc-sim/src/content/town.rs`) or `BASE_VERSION` (`crates/bc-sim/src/content/base.rs`) bumped with the protocol, and each golden that moves named in the commit |
 | the page or a screen | `scripts/build-web.sh page`, then `scripts/e2e.sh gallery` (it photographs every screen) |
 | an effect | `scripts/fx.sh` with the effect's name: its strip on the fx stage |
 | a shader | derivatives taken at the top of `fragment()`, before any branch (`CLAUDE.md`, rule 6) |

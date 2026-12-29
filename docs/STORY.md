@@ -45,8 +45,7 @@ Breakaway, the war. Here none of it has happened. Whether it has to is up to eve
   rises ahead of you whichever way you look, into the lattice of the ceiling 500 m overhead, where the
   light falls through. The game's sector L1 is the space around it: the debris of its construction (asteroids
   hauled in for metal), the docking hub on its axis, and the lanes between. (Until October 2026 the
-  game drew a 32 km cylinder here; `RING.md` is why it's a ring, and the cylinder's districts below
-  are names in waiting.)
+  game drew a 32 km cylinder here, whose districts below are names in waiting.)
 - **The docking hub.** The drum on the ring's axis: the pilots' bays round its forward face at 0.4 g,
   each launching out of its own door, the dock with its ring of amber lights, and the **zero-G
   foundry**, the only place siderium can be made. Behind the bays, on the drum's deck, is **the
@@ -77,13 +76,12 @@ Breakaway, the war. Here none of it has happened. Whether it has to is up to eve
 - **Places an Arrival goes.** In the Muster, the **briefing room**, where the Charter Board's
   pilot desk pays out what the Board owes a pilot, posts contracts and patrols and pins up the
   Almagest's Most Wanted; the **armoury**, which fits weapons to the suit in a pilot's bay; the
-  **mess**; and **the Proving Ground**, the Blast Hall where the colony's builders tested thrusters,
+  **mess**; and **the Proving Ground**, the hall where the colony's builders tested thrusters,
   where the Charter Board tries an Arrival in a suit before it trusts them with one. Down a spoke in
   the town, the **Exchange floor** (the Colony Exchange's hall: the same book the bays' terminals
-  trade on, and the only place an order waits on it), the **Charter Board**'s hall, where its
+  trade on), the **Charter Board**'s hall, where its
   notices go up and the charter will be signed, and **The Arrival**, a bar where pilots meet. The
-  colony's law holds inside: no weapons fired within its walls, but in the Blast Hall, where a suit
-  fires training rounds at holograms and nothing it fires leaves the hall.
+  colony's law holds inside: no suit's weapons fired within its walls.
 - **The economy.** A boomtown. Ore comes in from the field, parts and suits go out from the bays,
   and prices float with what the colony holds. Frames are old and patched, so systems fail, and
   keeping a suit flying is a trade of its own (overhauls, machined components, equipment).
@@ -183,9 +181,8 @@ colony that its pilots build and run:
   **Altair** (PX-00, which folds into the **Aquila**), the **Antares** (PX-01), the **Algol**
   (PX-02), the **Canopus** (PX-03) and the **Thuban** (PX-04). Their armour is **siderium**, which
   only the colony's zero-G foundry makes; the combat AI in one Lodestar's torso is **the
-  Orrery**; the resource satellite at the dock is **Fornax**. The colony's rocket car, from its
-  motor pools, is the **Markab**: α Pegasi, the saddle of the winged horse (its test driver in
-  the showcase is Bellerophon, who rode it). The colony's Watch flies drones it calls the
+  Orrery**; the resource satellite at the dock is **Fornax**.
+  The colony's Watch flies drones it calls the
   **Sirius** hounds, after the Dog Star, and suits named for the royal stars the Persians called the
   Watchers: the **Aldebaran**, the **Regulus** and the **Fomalhaut** (the fourth Watcher, Antares,
   is a Lodestar's). The interface every Arrival woke with, behind the ear, is their **Astrolabe**:
@@ -255,7 +252,7 @@ What that makes of this game:
 - **Already in the game:** Arrivals without bodies wear **DR**, the drones' own letters; an
   Orrery seizure flies the suit with a drone's reflexes (`DESIGN.md`, "drones and agents");
   `SUIT LOST` says the colony's rescue boat is on its way, and the boat always finds the pilot
-  alive; a colony full of gates (Hub Gate, the inner gate), and nobody thinks about the word. In
+  alive; a colony full of gates (Hub Gate, the bays' doors), and nobody thinks about the word. In
   Gates, the town is **THE GATE**, and its death screen says
   `THE GATE would not take you - you woke on a beach`.
 - **Worth planting:** one shape across both games, the ring (the colony itself, a wheel; the dock's

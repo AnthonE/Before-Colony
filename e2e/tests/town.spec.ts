@@ -3,8 +3,8 @@ import { chromium, expect, test, type Page } from "@playwright/test";
 import { bc, collectConsole } from "./util";
 import { quantiles, townSampler, townSampling, type TownSample } from "./perf";
 
-// The ring's town, in the browser (`scripts/e2e.sh town`: survival as the game runs it, the retired
-// cylinder's inside shut, no drones; `docs/FREE_ROAM.md`). A new pilot wakes on the street at Hub
+// The ring's town, in the browser (`scripts/e2e.sh town`: survival as the game runs it, no
+// drones; `docs/FREE_ROAM.md`). A new pilot wakes on the street at Hub
 // Gate's lift: the town is drawn round them, its traffic and its people about; they walk out to the
 // boulevard, take a car from a kerb and drive it off, get out, walk back to the lift and ride up to
 // their bay, and come back down by Q at its airlock. Two pilots in two browsers wake there and one

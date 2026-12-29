@@ -72,7 +72,7 @@ pub struct StreetIn {
     /// In the hangar bay; on Bay Row, outside its airlock.
     pub in_bay: bool,
     pub on_deck: bool,
-    /// On their feet and walking (not at a wheel, in a seat, on a tram, or in a sequence): where
+    /// On their feet and walking (not at a wheel, or in a sequence): where
     /// the feet are, m (in any frame that's continuous while they walk), and whether they're on
     /// the ground.
     pub feet: Option<[f32; 3]>,

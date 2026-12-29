@@ -163,7 +163,7 @@ impl Place {
     /// What kind of place it is (caps).
     pub fn kind(self) -> &'static str {
         match self {
-            Place::Colony => "O'NEILL CYLINDER",
+            Place::Colony => "RING COLONY",
             Place::Dock => "DOCK",
             Place::Field => "DEBRIS FIELD",
             Place::Landmark(_) => "LANDMARK",
@@ -181,8 +181,8 @@ impl Place {
     /// A line or two about it, in the world's voice (`docs/STORY.md`).
     pub fn about(self, world: &World, survival: bool) -> String {
         match self {
-            Place::Colony => "The First Colony, L1-01 on the Consortium's papers: 32 km long, turning once every 113 s for a \
-                 g at the rim. Its hull moves at 177 m/s, so nothing lands on it. The dock is off the docking \
+            Place::Colony => "The First Colony, L1-01 on the Consortium's papers: a ring 6 km across and 2 km wide, turning \
+                 once every 110 s for a g at its floor. Its rim moves at 171 m/s, so nothing lands on it. The dock is off the docking \
                  hub at its -X end."
                 .into(),
             Place::Dock if survival => "The dock's ring of amber lights. Come to rest inside it and press Enter to \

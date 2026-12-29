@@ -1,5 +1,10 @@
 # Peers: what the nearest games teach us
 
+> **The old city is gone** (2026-12-29, `DECISIONS.md`): what this page says of the cylinder's city (its trams,
+> homes, Markab, Blast Hall and course, desks and Exchange floor) is the record of what was built and learnt
+> there, and the docs it names for it (`COLONY.md`, `TRAINING.md`, `SUITS_INSIDE.md`) are in git before then.
+> What's being built now is `NOW.md`.
+
 A survey (October 2026) of the games that each have a piece of Before Colony's fantasy: live in a
 working colony city, walk to the hangar, and launch a suit into space. It says what each has
 and lacks, what we take from it and where that lands in our code, and ends with a list, most

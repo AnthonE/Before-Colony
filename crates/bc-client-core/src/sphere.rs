@@ -119,7 +119,7 @@ impl Lagrange {
             }
             Lagrange::L3 => "Behind Earth, always out of sight of the Moon. Nobody has been.",
             Lagrange::L4 => {
-                "Stable ground 60° ahead of the Moon, where the next cylinders are meant to go. Unopened."
+                "Stable ground 60° ahead of the Moon, where the next colonies are meant to go. Unopened."
             }
             Lagrange::L5 => {
                 "Stable ground 60° behind the Moon. The Consortium holds claims here it hasn't worked. Unopened."

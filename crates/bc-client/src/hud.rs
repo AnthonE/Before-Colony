@@ -1875,8 +1875,7 @@ pub fn update_horizon(
     }
 }
 
-/// Flashes the hit marker round the reticle as a shot of the pilot's lands (on a suit, or one of
-/// the Blast Hall's targets), growing a little as it fades.
+/// Flashes the hit marker round the reticle as a shot of the pilot's lands on a suit, growing a little as it fades.
 pub fn update_hit_marker(
     time: Res<crate::view::VisTime>,
     strikes: Res<crate::view::Strikes>,

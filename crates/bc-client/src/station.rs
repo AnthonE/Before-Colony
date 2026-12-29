@@ -7,7 +7,7 @@
 //!   material made once at start-up and never changed. They're painted as the hull's are
 //!   (`bc::anime`) unless the look is plain (`?look=plain`).
 //! - **The signs** ([`SignAtlas`]): a camera of its own lays every letter out once in a texture with
-//!   the UI (the page's Chakra Petch), as the Proving Ground's board is drawn, and measures each; a
+//!   the UI (the page's Chakra Petch) and measures each; a
 //!   sign is its letters' quads on its face (`station::lay_out`), every sign of an ink one mesh.
 //! - **The deck's glass** looks out and down, onto the sky itself (the deck is on the world's layer,
 //!   far from anything in it), turning as the colony turns and dimmed to the deck's exposure
@@ -179,7 +179,7 @@ impl SignAtlas {
         self.hang_on(signs, parent, None, commands, meshes, standard);
     }
 
-    /// [`SignAtlas::hang`], on render layer `layer` (the ring's town's: the city's).
+    /// [`SignAtlas::hang`], on render layer `layer` (the ring's town's own).
     pub fn hang_on(
         &mut self,
         signs: &[Sign],

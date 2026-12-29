@@ -206,7 +206,7 @@ document.addEventListener("DOMContentLoaded", function () {
   // a `kind`, a one-line `issue_title`, the doc to `read_first`, when it was `reported`, the
   // `build`, and a `fingerprint` that groups one bug's reports (the server works out its own).
   var KIND_DOCS = { crash: "CLAUDE.md", net: "docs/NETCODE.md", verb: "docs/CONTROLS.md" };
-  var PLACE_DOCS = { town: "docs/FREE_ROAM.md", city: "docs/COLONY.md" };
+  var PLACE_DOCS = { town: "docs/FREE_ROAM.md" };
   var TITLES = { look: "something looks wrong", world: "something in the world is wrong",
     verb: "a control didn't do what it should", net: "lag", numbers: "a number is wrong",
     crash: "the game stopped", other: "something's wrong" };

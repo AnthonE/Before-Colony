@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
 # Play the game from a shell: for agents (and people) playtesting it, looking for what needs polish.
-#   scripts/pt up                  # a world: a survival server, drones, an agent and a miner (with
-#                                  # BC_COLONY=1, the retired cylinder's inside open and strollers in
-#                                  # its city); built first if need be
-#   scripts/pt open                # a browser on it, a pilot in their bay; then shot, walk, key, turn…
+#   scripts/pt up                  # a world: a survival server, drones, an agent, a miner and a
+#                                  # stroller in the town; built first if need be
+#   scripts/pt open                # a browser on it, a new pilot in the town; then shot, walk, key, turn…
 #   scripts/pt help                # every command
 #   scripts/pt down                # the world and every browser on it gone
 # The browser side is e2e/playtest/pt.mjs; how to playtest with it is .claude/skills/playtest/SKILL.md.
 # Env (the world): BC_RULES (survival|arcade; survival), BC_FLIGHT (anime|real), BC_DRONES (12),
 #   BC_HTTP_PORT (8080), BC_WT_PORT (UDP, 4433), PT_BUILD=0 (never build: run what's there),
-#   BC_COLONY=1 (open the retired cylinder's inside, closed while the ring is built: docs/RING.md),
 #   BC_START=bay (new pilots wake in their bay; by default they wake in the ring's town),
 #   BC_DATA (the server's data dir, kept as it is; by default e2e/artifacts/playtest/world-<port>-data,
 #   emptied on each `up` but for its reports/, so players' and agents' reports (F7, `pt report`)
@@ -56,10 +54,9 @@ world_up() {
   fi
   build
   local rules="${BC_RULES:-survival}"
-  local colony=""
-  [ "$rules" = "survival" ] && [ "${BC_COLONY:-0}" = "1" ] && colony="--colony"
+  local wake=""
   # Where a new pilot wakes: the ring's town (the game's own), or BC_START=bay for their bay.
-  [ -n "${BC_START:-}" ] && colony="$colony --start ${BC_START}"
+  [ -n "${BC_START:-}" ] && wake="--start ${BC_START}"
   local log="$out/world-${port}.log"
   # Whether PT_SERVER_ARGS names a flag (then it's theirs, not pt's).
   names() { [[ " ${PT_SERVER_ARGS:-} " =~ [[:space:]]$1([[:space:]]|=) ]]; }
@@ -86,21 +83,14 @@ world_up() {
   }
   # shellcheck disable=SC2086
   start "$bin/bc-server" --http "127.0.0.1:${port}" --wt-port "${BC_WT_PORT:-4433}" --web-dir web/dist \
-    --mode game --rules "$rules" --flight "${BC_FLIGHT:-anime}" --drones "${BC_DRONES:-12}" ${colony} \
+    --mode game --rules "$rules" --flight "${BC_FLIGHT:-anime}" --drones "${BC_DRONES:-12}" ${wake} \
     ${flags[@]+"${flags[@]}"} ${PT_SERVER_ARGS:-}
   for _ in $(seq 1 100); do up && break; sleep 0.2; done
   up || { echo "the server didn't come up: see $log" >&2; tail -20 "$log" >&2; exit 1; }
   start "$bin/examples/drone" --server "$url" --name Agent-01
   start "$bin/examples/miner" --server "$url" --name Miner-01
-  if [ -n "$colony" ]; then
-    # Someone strolling outside each strip's Hub Gate, and two sitting outside The Arrival.
-    for strip in 0 1 2; do
-      start "$bin/examples/flaneur" --server "$url" --name "Flaneur-0$((strip + 1))" --strip "$strip"
-    done
-    for k in 4 5; do
-      start "$bin/examples/flaneur" --server "$url" --name "Flaneur-0$k" --sit --seat "$k"
-    done
-  fi
+  # Someone strolling Hub Gate's square in the town.
+  [ "$rules" = "survival" ] && start "$bin/examples/flaneur" --server "$url" --name Flaneur-01
   exec 9>&-
   echo "the world is up at $url ($rules rules; log $log; $reports)"
 }
@@ -128,7 +118,7 @@ world_status() {
       const g = JSON.parse(s).game ?? {};
       const who = (g.pilots ?? []).map((p) => `${p.name}${p.kind ? ` (${p.kind})` : ""}`);
       console.log(`up at '"$url"': tick ${g.tick ?? "?"}, ${who.length} pilots: ${who.join(", ")}`);
-      if (g.city) console.log(`in the city: ${g.city.people} people`);
+      if (g.town) console.log(`in the town: ${g.town.people} people`);
       if (g.hot_path_allocations) console.log(`! hot-path allocations: ${g.hot_path_allocations}`);
     });'
 }

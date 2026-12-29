@@ -71,7 +71,7 @@ const TICK: Duration = Duration::from_millis(100);
 /// The market is resent at most this often while it moves.
 const MARKET_EVERY: Duration = Duration::from_secs(2);
 /// In the bay, every this many session ticks a plaza datagram with no one in it: the sector's
-/// tick, for the colony's clock (2 Hz). In the city it goes every tick (10 Hz).
+/// tick, for the colony's clock (2 Hz). On foot it goes every tick (10 Hz).
 const HEARTBEAT_TICKS: u32 = 5;
 /// On foot, the body is resent this often even while its condition holds, so the menu's food left
 /// stays true.

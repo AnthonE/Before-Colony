@@ -10,7 +10,7 @@
 //!   Row in the station language (`bc_client_core::muster`): its wall with the band and arrows to
 //!   the buildings, its walkway's lanes, an airlock door to each bay in a lit frame between hazard
 //!   posts, its lamp over the lintel, its number over it and KEEP CLEAR before it.
-//! - Its light ([`BaseView`], its own as the city has its): the Sun turned to shine down from strips
+//! - Its light ([`BaseView`], its own as the town has its): the Sun turned to shine down from strips
 //!   along the spine's casing (the deck's day, a shaft of it standing in through a building's
 //!   skylight where the tier has shadows), lamps along Bay Row and in the buildings, and a blue haze
 //!   down the drum that the far deck overhead fades into.
@@ -273,7 +273,7 @@ fn light_base(
     mut lit: Local<bool>,
 ) {
     if !view.active {
-        // Off the deck: space's Sun as `sky::setup_sky` spawns it, as the city puts it back (the
+        // Off the deck: space's Sun as `sky::setup_sky` spawns it, as the town puts it back (the
         // rest of space's light is `sky.rs`'s, which sees the view leave).
         if std::mem::take(&mut *lit) {
             for (_, mut light, mut tf) in &mut suns {

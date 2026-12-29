@@ -76,8 +76,8 @@ export async function connectWallet(page: Page, name: RegExp, account: string, t
 
 /** An init script: every status the client publishes to `window.__bc`, in order, the newest 400
  *  kept in `window.__bcLog` and all counted in `window.__bcCount`. The client publishes a frame at a
- *  time, and on a page drawing in software a state can stand for one frame (the ride down a cap
- *  lift, a drill's target struck) between two of a suite's looks: `seen` finds it here.
+ *  time, and on a page drawing in software a state can stand for one frame (a lift's ride, a shot
+ *  landing) between two of a suite's looks: `seen` finds it here.
  *  `page.addInitScript(keepStatus)` before `goto`. */
 export const keepStatus = () => {
   const w = window as any;

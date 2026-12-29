@@ -1,8 +1,8 @@
 //! The HTTP side: serves the built web client, `/cert-hash` for WebTransport's
 //! `serverCertificateHashes` (its `hash` is null when the certificate is CA-issued: nothing to pin),
 //! `/status` metrics, `/status.json`, the player count in the shape the Elo Pros launcher and
-//! store poll, `/online.json`, the wallets on now for the store's playtime, and `/floor.json`, who
-//! stands on the Exchange floor and what its boards show (`crate::floor`), and `/nonce`, what an Elo
+//! store poll, `/online.json`, the wallets on now for the store's playtime, `/floor.json`, which
+//! tells the store's trade page the Exchange floor is shut (`crate::floor`), and `/nonce`, what an Elo
 //! Pros pass for this server must carry (`crate::elo::Nonces`). The JSON routes
 //! answer pages on the store's origin too (CORS,
 //! `Config::cors_origins`), since the store serves the game's page from its own site.

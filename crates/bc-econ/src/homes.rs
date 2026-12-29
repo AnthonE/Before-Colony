@@ -86,7 +86,7 @@ impl Homes {
                 }
             }
             a.credits += credits;
-            a.notes.push("YOUR HOME IN THE OLD CYLINDER IS CLOSED: ALL YOU PUT INTO IT IS PAID BACK".into());
+            a.notes.push("YOUR HOME IN THE OLD CITY IS CLOSED: ALL YOU PUT INTO IT IS PAID BACK".into());
         }
         n
     }

@@ -2152,8 +2152,7 @@ fn script(
                 events.0.push(FxEvent::RockBreak { pos: rock.pos, radius: rock.radius, ore });
             }
         }
-        // The bay is driven by `hangar_script`; the city by `city_script`; the Markab by
-        // `markab_crowd`; the base stands still.
+        // The bay is driven by `hangar_script`, the town by `town_script`; the base stands still.
         Scene::Hangar | Scene::Base | Scene::Town => {}
         Scene::Fx => {
             if let Some(stage) = &stage {

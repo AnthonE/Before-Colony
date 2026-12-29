@@ -39,7 +39,7 @@ pub const SALVAGED_HULK: u8 = 40;
 pub const MAX_BATCHES: u32 = 500;
 
 /// What the Charter Board hands an Arrival: a worn, second-hand Argo with no beam rifle (that's the
-/// first thing to earn at the Proving Ground, buy or build) and half a tank.
+/// first thing to buy or build) and half a tank.
 fn worn_argo() -> Suit {
     let mut suit = Suit::complete(FrameId::Argo);
     suit.parts = [Some(70), Some(60), Some(55), Some(65), Some(60), Some(70)];
@@ -125,7 +125,7 @@ impl Rules {
 
 impl Hangar {
     /// What a new pilot starts with: a worn, second-hand Argo (no beam rifle: that's the first
-    /// thing to earn at the Proving Ground, buy or build), a little propellant and munitions, and
+    /// thing to buy or build), a little propellant and munitions, and
     /// enough credits to get going.
     pub fn starter() -> Self {
         let mut stores = Stores::default();

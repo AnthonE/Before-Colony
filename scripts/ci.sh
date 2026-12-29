@@ -24,10 +24,8 @@ if [ "${BC_E2E:-0}" = "1" ]; then
   step "e2e: sign-in";       ./scripts/e2e.sh login webgl2
   step "e2e: survival";      ./scripts/e2e.sh hangar webgl2
   step "e2e: on the bodies";  ./scripts/e2e.sh surface webgl2
-  step "e2e: the colony";     ./scripts/e2e.sh colony webgl2
+  step "e2e: Bay Row";        ./scripts/e2e.sh base webgl2
   step "e2e: the chart";      ./scripts/e2e.sh chart webgl2
-  step "e2e: suits inside";   ./scripts/e2e.sh inside webgl2
-  step "e2e: homes";          ./scripts/e2e.sh home webgl2
   step "e2e: the town";       ./scripts/e2e.sh town webgl2
   step "e2e: the town timed"; ./scripts/e2e.sh perf webgl2
   step "e2e: reports";        ./scripts/e2e.sh report webgl2

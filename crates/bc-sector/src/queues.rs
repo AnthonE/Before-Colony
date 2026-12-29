@@ -31,7 +31,7 @@ pub struct Comeback {
 }
 
 /// Survival: the suit a pilot launches, and the bay it goes out from (the session's: the bays are
-/// shared out among the pilots; inside the colony it goes out by the inner gate instead).
+/// shared out among the pilots).
 #[derive(Clone, Copy, Debug)]
 pub struct Launch {
     pub loadout: Loadout,

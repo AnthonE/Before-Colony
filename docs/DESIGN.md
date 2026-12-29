@@ -6,12 +6,11 @@
 
 Every name in the game is its own (`STORY.md`, "Voice and naming"). All art is procedural.
 
-> **Where the game is now** (November 2026): the colony is a ring (`RING.md`), and the direction is
-> free roam (`FREE_ROAM.md`): a town at GTA's scale on its floor, where a new pilot wakes on foot, with
-> its crowd, its traffic and the Watch; the bay and the suit are up a spoke's lift. This document is the
-> design of the suits, the fighting and survival, written before that turn; where it says the cylinder or
-> a start in the bay, `FREE_ROAM.md` and `RING.md` win. The order everything is built in, to 1.0, is
-> `PHASES.md`.
+> **Where the game is now** (December 2026): the colony is a ring (`RING.md`) with a town on its floor
+> (`FREE_ROAM.md`), where a new pilot wakes on foot; their bay and their suit are up a spoke's lift. The
+> cylinder this document once described is gone, its city and everything in it with it (`DECISIONS.md`,
+> 2026-12-29; the text is in git history). The order everything is built in, to 1.0, is `PHASES.md`; the
+> work now is the first hour (`NOW.md`).
 
 ## Pillars
 
@@ -30,18 +29,15 @@ Every name in the game is its own (`STORY.md`, "Voice and naming"). All art is p
 
 ## Setting
 
-> **The colony is a ring now** (October 2026, `RING.md`): the O'Neill cylinder below is retired, its inside
-> closed by default. Where this document and `RING.md` disagree, `RING.md` wins.
-
-**The year before the colony calendar begins.** The first colony, an O'Neill cylinder at L1, has
+**The year before the colony calendar begins.** The first colony, a ring at L1, has
 just opened its docks, and the calendar history will count in, the Charter Years, starts the day
 its charter is signed. The pilots are **Arrivals**: people, and minds without bodies (the agents),
 who woke in its docking hub remembering another world where the colony's history is a story they
 already know. The
 world moves through eras as the community builds it. `docs/STORY.md` is the world bible.
 
-The milestones so far take place in **Sector L1**: the colony (3.2 km radius, 32 km long) lies
-below the combat zone, with the debris of its construction around it and the Almagest's
+The milestones so far take place in **Sector L1**: the colony (a ring 6 km across and 2 km wide,
+its docking hub before it: `RING.md`) lies below the combat zone, with the debris of its construction around it and the Almagest's
 drone patrols circling above, guarding its claims. The sector is a ±32.768 km cube, and suits
 are kept within ±30 km.
 
@@ -59,12 +55,10 @@ Suits can land on the sector's bodies, walk on them, and hide in them (see "Surf
 - **The field's big rocks.** A rock whose smallest half-axis is at least 10 m (75 of the 160) can
   be gripped. A smaller one can still be rested against, and a suit parks on it.
 
-**The colony's hull isn't walkable.** It spins for 1 g inside, so its hull moves at 177 m/s:
-standing on it would fling a suit off at more than 1 g, and the browser would draw its own suit up
-to 47 m from where the server has it. To suits and shots the colony is a still, solid cylinder. Its
-spin runs on the tick's clock (one turn every 3 405 ticks, 113.5 s), so every client draws it turned
-the same way, and a later hull walker has it to hand. **Its inside is walkable on foot** (below,
-"The First Colony, inside"): there the colony's own frame is the ground, and it doesn't move.
+**The colony's hull isn't walkable.** It spins for 1 g at its floor, so its hull moves at 171 m/s: standing
+on it would fling a suit off. To suits and shots the colony is a still solid, and its spin runs on the
+tick's clock, so every client draws it turned the same way. **Its inside is walked on foot**: the bays and
+Bay Row in the hub, the town on the ring's floor.
 
 Space comes first because that is where siderium is made (it can only be refined in zero-G) and
 where the colony's logistics live. Earth, with atmosphere, gravity and re-entry, is on the roadmap.
@@ -793,72 +787,41 @@ held at the edge of the view while it's off it.
 
 | Objective | Done when | Waypoint |
 |---|---|---|
-| RIDE THE CAP LIFT DOWN (the colony open) | in the city | flying, the dock; in the bay, the airlock's prompt |
-| REPORT TO THE PROVING GROUND (the colony open) | at the Blast Hall's desk | on the city's map (M), a `◆` on its blast doors, and its range on the panel |
-| EARN A FLIGHT CERTIFICATE (the colony open) | a time on the Proving Ground's board, the course or the drill (the server's word) | as above |
-| FIND THE EXCHANGE FLOOR (the colony open) | at its counter | on the city's map, a `◆` on its door |
-| REPORT TO THE CHARTER BOARD (the colony open) | at its desk, in its hall on Charter Square | as above |
-| EARN STANDING WITH THE COLONY (survival) | standing above 0: a delivery to one of the colony's contracts or a great work | as above |
-| ARM YOUR SUIT (survival) | every weapon mount of the bay's suit filled (the worn Argo comes without its beam rifle) | flying, the dock |
+| TAKE A CAR (survival) | at a car's wheel | in the town, the nearest car |
+| CARRY A FARE (survival) | a fare carried and paid | in the town, the fare |
+| GO UP TO YOUR SUIT (survival) | in the bay | in the town, the nearest spoke lift |
+| EARN STANDING WITH THE COLONY (survival) | standing above 0: a delivery to one of the colony's contracts or a great work | flying, the dock |
 | LAND ON FORNAX | standing on it | Fornax |
 | HIDE IN THE AFT WELL | hidden in it (the server's word) | the Aft Well |
 | MINE 200 KG OF ORE | 200 kg in the hold and in hand | the nearest big rock |
 | BRING THE ORE HOME (survival) · SELL ORE AT THE DOCK (arcade) | in the dock's ring with something aboard | the dock |
-| SELL ON THE EXCHANGE (the colony open) | a sale filled on the Exchange, from any terminal | as above |
+| SELL ON THE EXCHANGE (survival) | a sale filled on the Exchange | flying, the dock |
+| ARM YOUR SUIT (survival) | every weapon mount of the bay's suit filled (the worn Argo comes without its beam rifle) | as above |
 | DOWN A DRONE | a drone downed | the nearest drone in sight, else their patrols over the field |
 | LAND ON HERMIT | standing on it | Hermit |
 | DOWN 5 DRONES | five downed, over any number of visits | as above |
-| READ THE MOST WANTED (the colony open) | at The Arrival's counter, off Charter Square | on the city's map, a `◆` on its door |
 | DOWN ONE OF THE ALMAGEST'S ACES (survival) | an ace downed (the Charter Board's ladder says so) | the ace out now, by its callsign; else as for the drones |
-| TRY A NEW LODESTAR ON THE TEST RANGE (the colony open) | flying a new Lodestar the test range readied on the Blast Hall's gantry | on the city's map, the Proving Ground |
 | MAKE SIDERIUM (survival) | siderium in the stores, or a job making it | flying, the dock |
 
-That's survival's order (`TRAINING.md`'s first ten minutes, then a straight walk down the avenue
-past Hub Gate, the Blast Hall, the Exchange floor to the Charter Board, home to arm, and out).
-Arcade keeps its first eleven in their old order (DOWN A DRONE first) and has none of the
-last eight.
+That's survival's order. Arcade starts among the drones, so it fights first, and has none of the town's
+or the bay's.
 
-- **Any order.** Each is checked every frame, so doing one early counts. Survival starts in the
-  bay, in a worn Argo with no rifle: with the colony open the Arrival rides down to the city first,
-  is certified, finds the desks and earns standing, then goes home to arm and launches; out there
-  it lands and hides first, and fights last. Arcade starts among the drones, so it fights first. The ore
-  brought home goes down the chain, into the colony and onto its Exchange (`PEERS.md`'s "connect
-  before deepening").
-- **Where each is done** (`Realm`): in space (landing, hiding, mining, bringing it home, the drones,
-  Hermit, the aces), in the bay (the cap lift, arming, siderium), in the city (the desks, the
-  certificate, the test range), or at any terminal on foot (selling, standing).
+- **Any order.** Each is checked every frame, so doing one early counts.
+- **Where each is done** (`Realm`): in the town (the car, the fare, the lift), in the bay (selling,
+  standing, arming, siderium) or in space (the rest).
 - **What the HUD shows depends on where the pilot is.** Flying, it's the first not done that's done
   in space, so a pilot who launches first is never pulled home while one is open; if there's none,
-  the first not done, its how-line starting with the way home. On foot, in the bay or the city,
-  it's the first not done in the rules' order, passing over one in space the pilot has flown past
-  (a hide skipped after mining waits for the next flight; the chart still lists it). Only space
-  objectives are passed over: a city one is done by its door coming into focus, so passing them
-  over would skip them by accident. Every how-line starts with the way there from where the pilot
-  stands ("At your airlock, E rides the cap lift down." in the bay for a city one, "Back up to your
-  bay first: E at Hub Gate's lift." in the city for a bay one, "Back up to your bay (E at Hub
-  Gate's lift), and launch from its cockpit." in the city for a space one, "Home first: dock at
-  the ◆." in flight for any on foot), and on foot in the city the map's `◆` for one in the bay or
-  in space is on Hub Gate, the way up.
-  A pilot who has just armed sees `LAND ON FORNAX`, starting "Up the stairs: E at the cockpit's
-  hatch launches."
-- **Back to the Board's desk while it holds something.** On foot, REPORT TO THE CHARTER BOARD
-  shows again, though done, while the Board holds something for the pilot at its desk (a
-  certificate earned after walking past it, a patrol's reward, an ace's bounty), in its place in
-  the rules' order, with its `◆` on the hall's door: ARM YOUR SUIT never sends a pilot home to a
-  console whose stores haven't the Board's rifle yet. While it shows, the panel's count and the
-  chart's list keep it as one to do. The server sends the board as something is put there and as
-  it's handed over, whether or not the pilot watches it. Flying, nothing changes. The lines name
-  no work that may have all it needs: EARN STANDING says the board lists what each still needs
-  (the 200 kg of steel an Arrival came with does while a great work is short of it), and ARM YOUR
-  SUIT offers the Board's rifle only with the colony open, where a certificate can be earned.
+  the first not done, its how-line starting with the way home. On foot, it's the first not done in the
+  rules' order, passing over one in space the pilot has flown past (a hide skipped after mining waits
+  for the next flight; the chart still lists it). Every how-line starts with the way there from where
+  the pilot stands ("Up the stairs: E at the cockpit's hatch launches." in the bay for a space one,
+  "Home first: dock at the ◆." in flight for any on foot).
 - **Kept with the settings**, as the hints are: what's done and the drones downed carry over from
   one visit to the next in the same browser. An objective done says so (`OBJECTIVE DONE - …`).
   The settings panel can hide the objective and its waypoint. The chart (M) lists them: how many
   are done on one line, then at most ten still to do in the rules' order, the one shown marked.
 - **Not rewards.** They point the way to what pays (bounties, the dock's prices, the stores), and
-  nothing about them is the server's: it pays what it always has. The certificate's beam rifle is
-  the Charter Board's, for a time on its board (below), and the objective only takes the server's
-  word that there is one.
+  nothing about them is the server's: it pays what it always has.
 
 **The chart (M)** is a holographic map of everything a pilot can find, in 3D, from a single rock
 out to Earth and the Moon (`bc-client`'s `chart.rs`, on `bc_client_core::{chart, nav, sphere}`).
@@ -947,24 +910,19 @@ the same code the agents walk with), and uses things by looking at them within r
   like a mech lab: a tab per slot, the choices for it as cards that say what each would change,
   the chosen one in full (`docs/UI.md`, "The suit's console").
 - **The cockpit hatch** (on the catwalk): board and launch.
-- **The airlock** (left wall): the way out of the bay (leave the game), or, when the colony's
-  open, to the cap lifts down into it: E rides the Charter strip's, and Q chooses the next
-  strip's (below, "Going in").
+- **The airlock** (left wall): the way out of the bay. E steps out onto Bay Row, the base's deck behind
+  every bay; Q rides a spoke's lift down to the town.
 
-On foot, in the bay and in the city, the bay's line (`BAY 07 · 2,000 CR`) sits at the top of the
+On foot, the bay's line (`BAY 07 · 2,000 CR`) sits at the top of the
 screen and a dot in the middle marks what E would use, whether or not the pointer is locked (not
-at the wheel, nor under the city's map, the controls sheet or a panel). Flying, neither shows: the
+at the wheel, nor under the controls sheet or a panel). Flying, neither shows: the
 HUD has the corner and the crosshair. With the pointer free, the page asks for a click to take
 control in the words for where the pilot is: CLICK TO WALK on foot, DRIVE at a car's wheel, RIDE
 on a scooter, FLY in a suit.
 
 The terminals are panels on the page over the live bay. Everything they show is the server's word,
 and everything they do is a request the server checks (`bc_econ::wire`). Their tabs are the
-fabricator, the stores, the suit, the Exchange, the Charter Board and (the colony open) the Proving
-Ground. With the colony open the bay's do the routine work, and point at the city's desks for what
-only a desk does (an order that waits on the book, posting a contract, taking a patrol, the
-charter, an ace's terms, the test range); a desk's terminal in the city shows only its own tab
-(The Arrival's counter has the one no bay terminal shows, the Most Wanted).
+fabricator, the stores, the suit, the Exchange, the Charter Board and the kitchen's menu.
 
 ### Building a suit
 
@@ -1016,14 +974,8 @@ for bulk goods, a piece for everything else.
   (drones shot down). The ledger balances: credits are neither made nor lost in a trade (a property
   test checks it).
 - Each item's last trade price is sampled once a minute: the terminal draws the last hour.
-- **Resting orders are the Exchange floor's.** With the colony open, an order whose remainder
-  waits on the book is placed at the Exchange floor's counter, on Charter Square: market-making
-  inside the colony's 10% spread, or selling Lodestar tech to a pilot who isn't online, takes the
-  walk. Asked from anywhere else (a bay's terminal, say) it trades at once and hands back what
-  doesn't fill: the server downgrades it rather than refusing it, and its note ends `WHAT DIDN'T
-  FILL CAME BACK: AN ORDER WAITS ON THE BOOK ONLY FROM THE EXCHANGE FLOOR, ON CHARTER SQUARE`. The
-  bay's exchange has no REST checkbox, and says where one is. A pilot's orders are listed and
-  cancelled from anywhere. With the colony closed the bay places them, as before.
+- **An order can wait on the book** from the bay's exchange (REST). A pilot's orders are listed and
+  cancelled there too.
 
 ### Wear from use
 
@@ -1093,34 +1045,7 @@ suit panel's notes say so (`WELL FED +0.5G`, `HUNGRY -0.5G`, `STARVING -1G`), am
 ### The Charter Board: contracts and the great works
 
 The colony's notices (`bc_econ::charter`, one board per colony, kept with the exchange): a tab on
-every terminal in the bay, and the Charter Board's own desk in its hall on Charter Square.
-
-- **Its desk** (the colony open). Contracts are posted, patrols taken and the charter signed in
-  person, at the desk; asked anywhere else, the server refuses with where to go ("that's done in
-  person at the charter board's desk, in its hall on charter square"), and the bay's tab shows a
-  dim `AT ITS DESK` for a patrol, one note in place of the POST form, and no SIGN. Delivering,
-  withdrawing, giving up a patrol and the great works stay on the bay's terminals too. With the
-  colony closed, the bay does it all, as before.
-- **The Board's own pay waits at its desk** (the colony open): the certificate's beam rifle (below),
-  patrols' rewards and aces' bounties are held for the pilot, and paid out the moment they walk
-  into its hall. Until then the bay's tab says what it holds (`THE BOARD HOLDS 1,500 CR FOR YOU ·
-  PAID OUT AT ITS DESK, ON CHARTER SQUARE`), the news names the desk, and on foot the objectives
-  lead back to it (REPORT TO THE CHARTER BOARD, again). Escrow refunds and the goods delivered to a
-  pilot's own contracts still arrive in the bay. A guest's pay goes with them when they leave, as
-  their orders do; a signed-in pilot's waits with the board. Its file is written with the clock's
-  minute, and at once, before the pilot's record, when a certificate's rifle or an ace's bounty is
-  put there (the record keeps the certificate's flag and the sortie's line).
-- **A flight certificate earns a beam rifle, once** (`Board::certify`). The first time a pilot has
-  a time on the Proving Ground's board, the course or the drill and any class, the Board issues
-  them a beam rifle from the colony's desk for it, to collect at its own (`THE CHARTER BOARD HAS
-  YOUR FLIGHT CERTIFICATE · A BEAM RIFLE WAITS FOR YOU AT ITS DESK, ON CHARTER SQUARE`): the worn
-  Argo's missing rifle, earned. The colony's desk out of rifles (it keeps 3), it pays a rifle's
-  worth instead, with no standing. Once per signed-in record (the hangar's `certified`), once per
-  visit for a guest; a veteran is certified from their record's bests on their next visit to the
-  city. The Board keeps no name for it, so a guest who only flies a trainer leaves no key in
-  `charter.json`. The rifle is goods moved, not made (the colony's desk holds one fewer, and its
-  price rises as if sold); its worth in credits is the colony's money. Either way, one more faucet
-  the size of the starter's advance.
+every terminal in the bay.
 
 - **Contracts.** Jobs with their pay posted beside them. *Supply*: deliver so much of an item.
   Anyone but its issuer delivers part of it from their stores and is paid pro rata on the spot,
@@ -1133,8 +1058,7 @@ every terminal in the bay, and the Charter Board's own desk in its hall on Chart
   too: the miner hands its ore to the colony's contracts before it sells the rest.
 - **Patrols** (once the militia has its hangar): take one, and down drones for 1,000 CR of
   bounties within the hour; its issuer pays 1,500 CR on top (`PATROL #3 FLOWN · THE MILITIA PAYS
-  1,500 CR`, or, the colony open, `... THE MILITIA'S 1,500 CR WAITS FOR YOU AT THE CHARTER BOARD'S
-  DESK`). One pilot holds a patrol at a time, and a pilot holds one at a time; the bounties count
+  1,500 CR`). One pilot holds a patrol at a time, and a pilot holds one at a time; the bounties count
   when the suit comes home (or is lost), and the reward is on that sortie's sheet (the patrol's
   word is told once the sortie is settled and the record kept, so a link dropped as it's told
   can't lose the sortie). Given up, it goes back on the board with its own bounty.
@@ -1176,32 +1100,27 @@ a bounty on it (1,500 to 4,000 CR).
   the kill feed and the chart name it, from the moment it's out until a few seconds after it's
   downed. The news says when one comes out (`THE ALMAGEST'S LYRA IS OUT AMONG THE DRONES · 1,500 CR ON
   IT`) and who downed it.
-- **The Most Wanted**, pinned up behind the bar at The Arrival, off Charter Square (E at its
-  counter): each ace's bounty, the one out now, who downed each last and when, and the ladder of
-  pilots by aces downed. The Charter Board's tab (the bay's, and at its desk) points there (`THE
-  MOST WANTED IS PINNED UP AT THE ARRIVAL, OFF CHARTER SQUARE · OUT NOW: LYRA, 1,500 CR`); with
-  the colony closed it's on that tab, whole.
+- **The Most Wanted**, on the bay's CHARTER BOARD tab: each ace's bounty, the one out now, who downed
+  each last and when, and the ladder of pilots by aces downed.
 - **Pay or salvage** (MechWarrior's contract terms). A pilot's terms say how they take an ace's
   bounty: paid by the Charter Board the moment it's downed (the colony's money, earning standing
-  as its contracts do; the colony open, it waits at the Board's desk), or as the rights to its
+  as its contracts do), or as the rights to its
   wreck: the colony's tugs go out for it and bring it home 45 s later, everything on it salvage
   (worn parts of the lines pilots build, the rest scrap), unless someone else gets to it first. A
   gamble: a whole Argo's parts, or nothing. With the tugs already out for their own wreck, it's
-  paid; downed on the way out of the game, too. The terms are settled at The Arrival's counter
-  (the colony open), and the Board signs a wreck over only to pilots of standing: at 0, salvage
+  paid; downed on the way out of the game, too. The Board signs a wreck over only to pilots of standing: at 0, salvage
   terms are refused ("the board signs an ace's wreck over only to pilots of standing: deliver to
-  the colony's contracts or its works first"; the counter says so under the terms), and pay terms
+  the colony's contracts or its works first"), and pay terms
   are always there. A pilot already on salvage terms keeps them. The board reaches the pilot as
   soon as an ace is downed, so the ladder and what waits are current.
 - Under arcade rules the aces fly as well, by name, with nobody to pay.
 
 ### Sorties
 
-- **Launching:** board at the hatch (E; with the colony open, Q flies into it instead, by its inner
-  gate: the cockpit's prompt and the launch's hint offer Q only then). The bay vents, beacons
+- **Launching:** board at the hatch (E). The bay vents, beacons
   turning red, the doors part, and the catapult throws the suit down the launch tunnel and out of
-  the bay's own door on the spinning bay ring, at 40 m/s on top of the ring's 125 m/s: the camera
-  opens outside the ring by the open door and watches it go, then hands over to the chase camera.
+  the bay's own door on the hub's turning face, at 40 m/s: the camera
+  opens outside the hub by the open door and watches it go, then hands over to the chase camera.
   Until the throw the suit rides its bay's cradle in the door, carried round with the ring, its
   weapons held. (Space skips the sequence.)
 - **Docking:** home is on the axis, where nothing moves (a door on the ring would take holding
@@ -1244,145 +1163,11 @@ a bounty on it (1,500 to 4,000 CR).
   Left out in the sector, their suit sleeps where it is (below), and they wake in it; one the
   sector lost track of is towed in. A guest's hangar lasts the visit.
 
-## The First Colony, inside (Milestone 5)
+## The colony's day
 
-> **Retired with the cylinder** (October 2026, `RING.md`): this inside is closed by default (the server's
-> `--colony` opens it until it's cleared), and the bay's airlock steps out onto Bay Row instead.
-
-The plan, its numbers and what's still to come are `COLONY.md`. What's in so far:
-
-- **The colony, from outside**, as the owner's reference pictures have it: its mirrors hinged at the −X
-  end, opening with the colony's day (about 1° at night, 45° at noon), the bay ring with its six
-  spokes, the docking hub as a spire of stacked modules, scaffolds and cranes at the +X axis
-  port, and rows of lights along the windows, the ring and the spire. Its windows show the city
-  inside, the same streets the walkers walk, lit at night.
-- **The colony's day** runs on the tick's clock: 48 minutes (32 of them daylight), the same on
-  every client.
-- **The city.** Three land strips, each 3.35 km across and 32 km long: an 80 m avenue down the
-  middle, twelve rows of 128 m blocks either side, a canal in the fourth row on one side, a park
-  and promenade along each window, Hub Gate's square at the docking hub's end and a building site
-  at the far end. Each strip has twelve districts of its own (`content::city`), from the towers of
-  Exchange Row to Old Town's low streets, all worked out as a closed form of where you are
-  (`bc_sim::colony::city`): nothing is stored, and every client and the server see the same walls.
-  Gravity is the spin's: 1 g on the ground, less up a tower.
-- **Going in** (a survival server run with `--colony`): the bay's airlock leads to
-  the cap lifts, one down each strip's end cap (`bc_client_core::bay::Lift`). E rides lift 1, to
-  the Charter strip, where the key places are; Q first chooses the next (2 Canal, 3 Gardens, and
-  round again), the prompt naming it (`E  AIRLOCK: CAP LIFT 2, DOWN TO THE CANAL STRIP · Q  LIFT
-  3, GARDENS`), and the choice goes back to the Charter strip's once the airlock is out of view.
-  The lift rides down the end cap's face with the whole colony in view (Space skips the ride) to
-  that strip's Hub Gate. From there the pilot walks the city with the bay's controls, and M shows
-  the map of their strip (M or Esc closes it). On another strip than an objective's place, the
-  objective says the way there (up the lift from Hub Gate, and down its strip's lift), and the map
-  names the place and its strip. Districts and sights are named on the way in; a sight reached for
-  the first time goes on the pilot's found-list (kept in their settings: "SIGHT FOUND · THE CLOCK
-  TOWER · 2 OF 10"), and the map ticks off the sights found by name, rings those still to find,
-  and lists them.
-- **Places:** the Exchange floor (its terminal is the bay's exchange), the Charter Board (its
-  contracts and great works, above), The Arrival (a bar, the Most Wanted behind it), the Proving
-  Ground (the Blast Hall, `TRAINING.md`), and Hub Gate, whose lift goes back up to the bay. With
-  the colony open each does one thing only it does, and its terminal shows only that (`COLONY.md`,
-  2.6): an order that waits on the book, the Charter Board's posting, patrols, charter and pay,
-  an ace's terms, the test range's pick.
-  Each of the first four has a room behind its door: walk in, and use the place at its counter
-  (E). The trading floor's boards run along its back wall, the Charter Board's notices are pinned
-  on its, and the bar's shelves are behind its counter. The Blast Hall's room is a suit's: 86 m
-  deep, 84 m wide and 60 m high, behind blast doors 40 m wide and 45 m high that a suit flies in
-  through. Its back wall shows the course in light, and its desk the pilot's best time round it. Rooms are lit by their own lamps, brighter by
-  day: the eye adapts a couple of stops going in and back out, so a room reads lit through its door
-  from the street and the street through the door reads from inside, rather than black or white.
-  The desks' counters are terminals: lit screens across their tops and a light strip along their
-  edge, a sign over each naming the desk and what E does there, from across the room.
-- **The Arrival's seats:** two benches either side of its door, facing the avenue
-  (`colony::city::arrival_seats`). E by one sits you on it (the view drops to a seated eye), and E
-  again or a step stands you up; everyone else sees you sitting (the presence's ride 15), and the
-  plaza takes a seated pose only on a seat. Agents come and sit too (`flaneur --sit`).
-  A suit can't launch from the city: its pilot rides back up first.
-- **Other pilots** are there too, on their own feet in flight suits of their own colours (from
-  their names, the same on every screen), striding as fast as they go, their names over them
-  within 40 m. Everyone on a strip within 1.5 km is shown, nearest first, up to 48. Agents can
-  walk the city as well (`bc-bot`'s `flaneur`).
-
-- **Trams** run down the middle of each strip's avenue: eleven stations from Hub Gate to the
-  building site, a train every 2.8 minutes each way, 81 s between stations at up to 57 m/s. Walk
-  in through a standing train's open doors from its island platform; it carries you (jump as it
-  pulls away and it moves on under you); walk out at any station. Every train is where the colony's clock says, on
-  every screen, and so is everyone riding one.
-
-- **Cars and scooters** come from the motor pools: one beside each Hub Gate's door, one on the
-  avenue by each tram station (E a car, Q a scooter). W/S the throttle and brake (held at a stop,
-  reverse), A/D the wheel, Space the handbrake, Tab the camera (behind, or the driver's seat), E
-  to get out once slowed to a walk. They ride up kerbs, stop at walls, and don't drive into the
-  canal; a car tops out at 30 m/s, a scooter at 22. Others see the car (or the scooter, and its
-  rider) in its driver's colour.
-
-- **The Markab** is the colony's rocket car (R at any motor pool; `bc_client_core::markab`), a low
-  two-seater with a fan under its floor and ten cold-gas jets. The fan (F, on from the pool) pulls
-  it onto whatever its wheels are on with 2 g at any speed, so a Markab driven at a wall rolls up
-  onto it as into a quarter-pipe and drives on up it, and one that drives into a ceiling (the Blast
-  Hall's, 60 m up) drives on along it upside down, and can stop and hang there: the fan's 2 g up
-  against the colony's 1 down. Over a wall's top or a roof's edge it rolls on round onto the next
-  face if it's going slowly enough for the fan to hold it round (about 5 m/s), and flies off it if
-  not. Fan off, it's a car again: walls stop it, and it falls off any it's on. The jets: Space the
-  four under its floor (a leap off whatever it's on, held a climb at 1.6 g, fading out above the
-  tallest roofs), Shift the four in its tail (2.75 g: 0 to 100 km/h in a second, past what the
-  tyres could do), and in the air the two in its nose turn it (W/S pitch, A/D yaw, Q/E roll; a
-  barrel roll takes 1.3 s). They run on bottles that a compressor tops up while the wheels are
-  down. Coming down on its roof or its side, the jets put it back on its wheels, the worse for it.
-  On the wheels it's 34 m/s flat out, 56 on the tail's jets, 62 at most; its tyres hold what the
-  load lets them (with the fan, 3.6 g of cornering on a floor), and slide past it (X, the handbrake,
-  slides its tail out). Behind it the camera stands upright to the face it's on, so up a wall the
-  wall is the floor; in the air it stays upright to the colony, and a roll doesn't swing it. E gets
-  out on a floor, at a walk. Others see it every way up (its pose carries its roll), its skirt lit
-  while its fan runs and its jets' plumes as they fire; the server asks only that its middle stays
-  out of the walls and that it goes no faster than 81 m/s. `?showcase=markab` is its stunt in the
-  Blast Hall: up the back wall, hanging from the ceiling, back down tail first, and out of the
-  blast doors in a barrel roll (`?clean=1` leaves out the showcase's line of text, for a clip).
-
-- **Suits inside** (`SUITS_INSIDE.md`): at the cockpit, Q launches the suit into the colony by
-  the inner gate near the axis instead of out to space. In there it flies the colony's own frame:
-  the spin pulls it to the floor (1 g there, less towards the axis) and Coriolis turns it aside,
-  the air slows it, the hull, the end caps and the city's buildings stop it, and flight assist
-  holds it where it is. Weapons are safe by the colony's law: nothing fires, but in the Blast
-  Hall (`TRAINING.md`), where suits fire training rounds at its targets (they touch no suit and
-  never leave the hall, and the HUD reads `WEAPONS FREE`). The HUD marks the inner gate; at rest
-  in its ring of lights, Enter docks back into the bay (away from it, Enter opens the radio).
-  Nothing sleeps or parks inside: a pilot who leaves while flying there (the menu's DOCK &
-  DISCONNECT) has the colony's tugs bring the suit home to their bay, and is told so once when
-  they're back (`THE COLONY'S TUGS BROUGHT YOUR SUIT IN FROM THE INNER GATE`); a trainer goes back
-  to its gantry. It's the server's second sector (`sector-1`), keeping the first's tick: the colony
-  has one clock. Pilots on foot see the suits flying within 2.5 km of them, and a suit's pilot sees
-  the people below (those on the strip under it within 1.5 km, their cars too) and the trams, where
-  everyone on foot sees them. With the grip armed (L) a suit lands on the city, the avenue or a
-  roof, and walks it as it would a rock, but under the colony's own pull: its walls stop it, and
-  walked off a roof's edge it comes down on whatever's below.
-
-- **The Proving Ground's course** (`TRAINING.md`): 13 rings of light in the colony's air, from
-  just off the inner gate down over the first window to the Charter strip. It runs along the avenue
-  between the towers, slaloms over its carriageways, climbs and turns over the top, comes home, and
-  ends on a pad on Hub Gate's square. The clock starts at the start ring and stops when the suit
-  stands on the pad (set down with the grip armed, L).
-  - The HUD's panel shows the ring, the stretch, the clock and the range, and the `◆` marks the
-    next ring.
-  - A finish is the Charter Board's flight certificate: first class within the par of 2:00, second
-    within half as long again, third for flying it at all. The first time on the board, the
-    course's or the drill's, of any class, earns the Board's beam rifle ("The Charter Board").
-  - The server times it too, in the inside's sector, and the day's best go on the Proving Ground's
-    board, on the Blast Hall's back wall and at its desk (a signed-in pilot's bests on their record).
-  - Pilots on foot in the city see the rings over Hub Gate.
-
-- **The Blast Hall's trainers and drill** (`TRAINING.md`): at the gantry's hatch, on foot, E
-  boards the trainer the test range picked (below), standing on the gantry (the pilot's own suit
-  stays in their bay); the hatch's prompt and the news on boarding name it (`E  BOARD A TRAINER ·
-  THE CHARTER BOARD'S ARGO`, `YOUR ARGO, AS BUILT`, `A NEW ANTARES`). At rest on the
-  gantry, Enter climbs out there.
-- **The test range** (Armored Core VI's test mode; `bc_econ::proving::Trainer`): at the hall's
-  desk, and only there, the pilot picks what the gantry readies: the Board's Argo, the build
-  standing in their bay (new and full, none of its wear), or a new suit of any line the colony
-  builds, to try before building it. Nothing of theirs is taken, and nothing comes home. In the
-  hall the drill lights its targets one at a time, X-Wing's Maze: the clock starts on the first
-  with 12 s on it, and each one struck puts 3 s back. Twenty struck clears it, against a par of
-  25 s, for the board.
+It runs on the tick's clock: 48 minutes (32 of them daylight), the same on every client. The louvres round
+the hub's spine open with it, and the town's light, lamps and crowd follow it (`colony::time`). The town
+itself is `FREE_ROAM.md`'s, and the hub, the bays and the base `RING.md`'s.
 
 ## The world (EVE-lite, roadmap)
 
@@ -1415,7 +1200,7 @@ The plan, its numbers and what's still to come are `COLONY.md`. What's in so far
 | G · B · T · J | grab (toggle) · stow · throw · jettison |
 | 1 · 2 · 3 · 4 | survival: the rack's patch kit · coolant flush · chaff · stim |
 | U | eject: doomed, a tap ejects and a hold blows the suit up; otherwise held a second |
-| Enter | survival: dock where the HUD's marker says ENTER (into your bay: at rest inside the dock's ring of lights, or standing on the docking hub's deck hatch; inside the colony, at rest in the inner gate's ring; in a trainer, at rest on the Blast Hall's gantry); anywhere else, the radio |
+| Enter | survival: dock where the HUD's marker says ENTER (into your bay: at rest inside the dock's ring of lights, or standing on the docking hub's deck hatch); anywhere else, the radio |
 | 1–6 | arcade rules: respawn as Argo, Altair, Antares, Algol, Canopus or Thuban |
 | / (or Enter) | talk on the colony's radio (Enter opens it on foot, and in a suit wherever there's nothing to dock): Enter says it, Esc closes |
 | Esc · F1 or ? · F10 or O | menu · the controls sheet · graphics quality |
@@ -1426,9 +1211,8 @@ Q/E do nothing; L lets go. Aloft in a body's grip the keys fly as ever, but flig
 speed over the body, or a run's with Shift, and never holds altitude.
 
 On foot in the hangar bay: the mouse looks, W/A/S/D walk, Shift runs, Space jumps, E uses what's
-in view (E again, or Esc, steps away from a terminal). With the colony open, Q at the cockpit
-launches into it, and Q at the airlock chooses the next strip's cap lift. In the city, M opens the
-map, and M or Esc closes it.
+in view (E again, or Esc, steps away from a terminal), and Q at the airlock rides down to the town. The
+street's keys are in `CONTROLS.md`.
 
 **Shooter controls** (`bc_client_core::upright`; the default, a setting away from the simulator's).
 Flying free, the suit handles as a first-person shooter's player moves, and the simulation under it
@@ -1511,17 +1295,14 @@ The link says what went wrong in words (a server that's down or unreachable, a f
 older than the server, a wallet that declined), offers Retry, and redials by itself, with backoff,
 when a link that was in the world drops. A signed-in redial doesn't ask the wallet again, and
 signing in from a second window takes the pilot over (the first lets go and doesn't fight back). Esc (or the browser taking the pointer back) opens the menu: Resume, Controls,
-Disconnect (with the chart or the city's map up, Esc closes that instead). The sector doesn't pause. Menus are HTML over the live scene; the cockpit HUD is Bevy's.
+Disconnect (with the chart up, Esc closes that instead). The sector doesn't pause. Menus are HTML over the live scene; the cockpit HUD is Bevy's.
 
 **Sleeping in the cockpit.** A signed-in pilot who leaves (the menu's disconnect button, closing
 the tab, a link that stays down, a minute without input) doesn't take the suit along: it stays in
 the sector with its pilot asleep in the cockpit, and they wake in it when they're back. The menu's
 button says what will become of it: LEAVE SUIT HIDDEN on the ground in a hide spot (survival),
-PARK & DISCONNECT where it would park, SLEEP & DISCONNECT anywhere else. Inside the colony nothing
-sleeps: flying there it says DOCK & DISCONNECT, and the colony's tugs bring the suit home to the
-bay, as the pilot hears once when they're back (a trainer goes back to its gantry: their own suit
-never left the bay). On foot it says LEAVE THE BAY or LEAVE THE CITY: nothing is out, and they
-wake in their bay. A guest flying sees DISCONNECT.
+ On foot it says LEAVE THE
+BAY or LEAVE THE TOWN: nothing is out, and they wake where they left. A guest flying sees DISCONNECT.
 - *Drifting.* Nobody flies a sleeping suit: no flight assist, no attitude hold. It carries on at the
   velocity and spin it had, fully Newtonian, and fetches up against rocks, landmarks and the colony
   as a wreck would. Its eyes go dark, and brackets read ASLEEP. Nobody works its special either: a
@@ -1607,7 +1388,7 @@ reach the suit meanwhile.
 The latest lines show on the left for a while after one comes in. Lines are cleaned (no control
 characters, one line, 160 characters at most), a pilot says at most 5 in 10 s, and the server
 keeps no log of them (`/status` counts them). Agents talk on it too (`bc-bot` `say` and `heard`).
-In the city, what someone near you said shows over their head, under their name, for 8 s.
+On foot, what someone near you said shows over their head, under their name, for 8 s.
 
 **Lock-on** (`LOCK.md`). Y, or a click of the middle button, locks the hostile nearest the
 crosshair (again: the next one; held: let go), and the fight goes onto the ground: flight assist
@@ -1642,11 +1423,10 @@ the nearest games teach, and which of the items below come first and why.
 - **Contracts** (begun: the Charter Board, above, with supply contracts and the militia's
   patrols): clear that claim, escort a hauler home, recover a wreck; shady ones.
 - **Colony projects** (begun: the era's great works and the charter vote, above): the next eras'
-  (new cylinders, the Cluster's expeditions), and the city showing them built.
+  (new rings, the Cluster's expeditions), and the town showing them built.
 - **Facilities:** workshops and refineries in the hub, leased by pilots and crews: production
   chains, and rent as a sink.
-- **The colony, on foot** (begun: Milestone 5, above): other pilots in its streets, trams and
-  vehicles, other pilots' bays; crews (a friend's hangar, shared stores).
+- **People together:** other pilots' bays; crews (a friend's hangar, shared stores).
 - **Economy:** insurance, market data for agents, the other colonies' exchanges with prices of
   their own (and hauling between them).
 - **Law and heat:** shooting colonists draws the militia; enough of it makes a pilot a bounty.

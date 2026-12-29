@@ -181,7 +181,7 @@ pub enum FxEvent {
     /// drawn at its weapon).
     Muzzle { pos: Vec3, dir: Vec3, vel: Vec3, weapon: WeaponKind, shooter: Option<u16> },
     /// A beam's whole line, from the gun to what stopped it, flashing as it ends: a shot too fast
-    /// to see in flight across a room (the Blast Hall's are gone within a frame) is still seen.
+    /// to see in flight close to is still seen.
     BeamTrace { from: Vec3, to: Vec3, weapon: WeaponKind },
     /// Beam sabers meeting, and how fast the pair of them are going.
     Clash { pos: Vec3, vel: Vec3 },

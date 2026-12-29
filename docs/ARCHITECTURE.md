@@ -22,15 +22,15 @@
 | Crate | Kind | Role |
 |---|---|---|
 | `bc-proto` | `no_std`, **no `alloc`** | Wire format: bit packing, quantization, input/snapshot/event/control codecs. It *cannot* allocate. |
-| `bc-sim` | `no_std` + `alloc` at construction only | The simulation: flight, weapons, damage (and the systems inside the parts), lag comp, sensors, drone AI, the Orrery, the debris field, salvage and mining; the bodies suits stand on (`bodies`, `content::landmarks`), surface contact (`ground::move_step`), a body on foot (`foot`), the city's cars (`car`) and its rocket car (`markab`), and concealment. Each suit's stat sheet (`tuning`): its frame times what's broken and what's fitted, built the same way by the server and the owner's prediction. The First Colony as closed forms (`colony`): its frames (the sector's, the colony's turning one, a strip's city coordinates), its day on the tick's clock, the ring's hub and louvres (`colony::hub`, `colony::louvres`), and the city's streets, blocks and buildings worked out from where you ask (`colony::city`, its tables in `content::city`). Shared by the server and the browser. |
+| `bc-sim` | `no_std` + `alloc` at construction only | The simulation: flight, weapons, damage (and the systems inside the parts), lag comp, sensors, drone AI, the Orrery, the debris field, salvage and mining; the bodies suits stand on (`bodies`, `content::landmarks`), surface contact (`ground::move_step`), a body on foot (`foot`), the town's cars (`car`), and concealment. Each suit's stat sheet (`tuning`): its frame times what's broken and what's fitted, built the same way by the server and the owner's prediction. The First Colony as closed forms (`colony`): its decks (`colony::deck`), its day on the tick's clock, the ring's hub and louvres (`colony::hub`, `colony::louvres`), and the town's streets, blocks, buildings, traffic and people worked out from where you ask (`colony::town`, `colony::street`, its tables in `content::town`). Shared by the server and the browser. |
 | `bc-sector` | std, no tokio | The hot loop: a paced thread, lock-free queues, jitter buffers, interest, snapshot encoding, metrics. |
 | `bc-orrery` | std + tokio | Tactical oracles off the hot path: the `TacticalOracle` trait, `JevOracle`, the worker. |
-| `bc-client-core` | std, no transport | Client state machine for the browser *and* bots: clock, inputs, prediction, interpolation, world model, the salvage view, `DroneBrain`, `MinerBrain` and `LanderBrain`; the sector's bodies as the client knows them (`surface`), the camera's clamp to them, a walking suit's gait (`gait`) and the landmarks' meshes (`body_mesh`); the link state machine (dial, sign in, redial), the pointer, settings, first-flight hints, the objectives and their waypoints (`objectives`), the HUD's and page's palette; survival: the hangar as the server tells it (`hangar`), the bay's layout (`bay`) and the first-person walker's guide (`walker`; the body is `bc_sim::foot`'s). The colony's city on foot: what the walker stands on (`city`), its routes along the streets (`city_nav`), the meshes of its blocks by level of detail (`city_mesh`) and the block atlas its shaders paint from (`city_atlas`). |
-| `bc-econ` | std | The economy, off the hot path: items (ores, materials, each line's parts, weapons, equipment), what's broken inside a suit's parts and what overhauling it takes (`faults`), recipes and the colony's valuations (`catalogue`), stores, the suit in the bay and what it launches as (`suit`), what its life has done to its paint (`weathering`), how its pilot painted it and what that costs (`livery`), the fabricator's and foundry's job queues on the wall clock (`fab`), the Colony Exchange's order books with the colony as a market maker (`exchange`), a pilot's hangar and every request it takes (`hangar`), the Proving Ground's board of the day's best times (`proving`), and the JSON messages (`wire`). |
+| `bc-client-core` | std, no transport | Client state machine for the browser *and* bots: clock, inputs, prediction, interpolation, world model, the salvage view, `DroneBrain`, `MinerBrain` and `LanderBrain`; the sector's bodies as the client knows them (`surface`), the camera's clamp to them, a walking suit's gait (`gait`) and the landmarks' meshes (`body_mesh`); the link state machine (dial, sign in, redial), the pointer, settings, first-flight hints, the objectives and their waypoints (`objectives`), the HUD's and page's palette; survival: the hangar as the server tells it (`hangar`), the bay's layout (`bay`) and the first-person walker's guide (`walker`; the body is `bc_sim::foot`'s). The ring's town and the base on foot: the town's meshes by distance (`town_mesh`), its people and cars drawn (`life`, `life_mesh`), driving (`vehicle`), the Watch and the street's crimes as the pilot sees them (`watch`, `holdup`, `brawl`), the base's pieces (`piece_mesh`, `muster`). |
+| `bc-econ` | std | The economy, off the hot path: items (ores, materials, each line's parts, weapons, equipment), what's broken inside a suit's parts and what overhauling it takes (`faults`), recipes and the colony's valuations (`catalogue`), stores, the suit in the bay and what it launches as (`suit`), what its life has done to its paint (`weathering`), how its pilot painted it and what that costs (`livery`), the fabricator's and foundry's job queues on the wall clock (`fab`), the Colony Exchange's order books with the colony as a market maker (`exchange`), a pilot's hangar and every request it takes (`hangar`), what's owed for the old city's homes (`homes`), and the JSON messages (`wire`). |
 | `bc-auth` | `no_std` | Wallet sign-in: the EIP-4361 message both sides build, EIP-55 addresses, and (features) the server's signature check and a local wallet for agents and tests. The browser builds only the message. |
 | `bc-sound` | lib | The sound bank, generated in code (no audio files): cues, the mixer (culling, cooldowns, voices, panning), the cockpit's loops and alarms, the street's on foot (the town's traffic and crowd, a car, the lifts, the bay, the steps), the score (the title theme on the Super Famicom's sound chip, in software). Pure Rust; the browser plays it through Web Audio. |
-| `bc-server` | bin + lib | WebTransport sessions (`net/session.rs`: a pilot's session from slot to goodbye, and survival's hangar, sorties and requests, and the Proving Ground's trainers), sign-in and the pilot registry (`pilots`: records behind a `PilotStore`, in memory or files, one session per wallet, resume tokens, suits left hidden that are put back at boot), the colony's exchange (`market`), the Proving Ground's board (`proving`), egress thread, roster, dev HTTP, `/status`. |
-| `bc-bot` | lib + bins | Bot SDK (`BotClient`), `drone`, `miner`, `flaneur` (on foot in the colony) and `suit_inside` (a suit inside it) example agents, `bc-swarm` load tester. |
+| `bc-server` | bin + lib | WebTransport sessions (`net/session.rs`: a pilot's session from slot to goodbye, and survival's hangar, sorties and requests), sign-in and the pilot registry (`pilots`: records behind a `PilotStore`, in memory or files, one session per wallet, resume tokens, suits left hidden that are put back at boot), the colony's exchange (`market`), egress thread, roster, dev HTTP, `/status`. |
+| `bc-bot` | lib + bins | Bot SDK (`BotClient`), `drone`, `miner`, `flaneur` (on foot in the town) example agents, `bc-swarm` load tester. |
 | `bc-client` | wasm32 bin | Bevy app: procedural jointed suits (every frame's kit, animated from its `MeleeSpec`s, walking and kneeling on a body, rolling onto their toes as they push off and tucking them under kneeling, the verniers in their soles firing as they thrust up), sky, colony, field and landmarks (custom shaders), particles and effects (missiles, stream tracers, flame, jammer shimmer; sunlit smoke, burning wrecks, beams that keep a minimum width on screen), the camera's look (a grade on every tier, a lens vignette, a flare that rocks and suits hide), camera (chasing, or from the cockpit: a wraparound cockpit hung on the camera, its monitors showing the instruments rendered into one texture by a second UI camera, and a world-aligned radar sphere; `cockpit`), input with lock assist, HUD in the mech monitor style (chamfered plates and hazard-striped cautions from a small UI material, `ui_panel`; amber target corners, off-screen chevrons, a damage silhouette; one set of instruments drawn in the screen's corners or onto the cockpit's monitors; the page's fonts and palette: `bc_client_core::palette`), the Orrery overlay, offline showcase scenes; the hangar bay drawn (`hangar`), with its haze, a flood light's shadow and contact shadows on the deck (`shade`), on foot in it with the launch and homecoming sequences (`onfoot`), and its terminals' data for the page (`terminal`). The colony from outside (`colony`: the ring, its hub, spokes and louvres, and its lights, `dots`) and inside (`city`: the city on a render layer of its own, streamed by level of detail round a floating origin, lit strip by strip, its haze and its windows), and the cap lift and the city on foot (`onfoot`). |
 | `bc-model` | lib | The suits' procedural designs on a shared 26-bone rig in anime mecha's proportions (a small head, a short torso over hips 1.55 m above the origin, the knee three-fifths of the way down, long shins and tall feet, the toes hinged across each foot's ball; the sim's humanoid capsules follow it), from a kit of chamfered blocks, turned shapes and lofts through rounded sections (`kit`), the Lodestars' feet one shared design (`frames::foot`: heel, instep and ankle guards, a toe cap on its own bone, a sole split at the hinge with pads and a vernier in each half), and the sockets their kits are drawn from (muzzles, blades, the Talon, missile hatches, the cockpit's eye, the soles' verniers), checked against each frame's hit capsules; a suit put together from several frames' sections (`Parts`, `build_parts`: one frame's head, another's body, arms, legs, backpack or weapon, each with its sockets, a swapped head set where the body's own sat); running lights (`Paint::Light`: port red, starboard green, white strobes, a red beacon, lamps, which the hull shader blinks) and stencils (a unit number in seven-segment digits whose segments the shader lights by each suit's seed, so one mesh carries every suit's number); the legs' two-bone IK (`ik`); ambient occlusion baked into every vertex from the whole suit at rest (`ao`); the cockpit seen from the seat (`cockpit`: the shell, its monitors' faces and their regions of the shared screen texture, the radar's place). |
 | `bc-alloc` | lib | Counting global allocator: proves the tick never allocates and counts violations in production. |
@@ -73,9 +73,7 @@ network threads.
    (release it), Sleep (a signed-in pilot left: the suit stays, asleep; under survival, one parked
    in a landmark's hide spot is reported on the slot's ring, `Report::Parked`, for the pilot's
    record), Restore (at boot, put such a suit back, asleep, and answer on `SectorShared::restored`),
-   Discard (take away one put back after the server stopped waiting for it), Respawn frame; inside
-   the colony, Board (seat a pilot in one of the Charter Board's trainers on the Blast Hall's
-   gantry, `Sim::launch_at`).
+   Discard (take away one put back after the server stopped waiting for it), Respawn frame.
 2. **Inputs:** drain each slot's ring into a 64-slot jitter buffer, and process acks (every
    datagram the client took, as bits: what each carried is retired, its suits' records made
    baselines).
@@ -137,16 +135,11 @@ network threads.
    14. The Orrery rollouts (staggered every 3 ticks per pilot).
    15. Shattered rocks grow back once no suit awake is near, nor a sleeper in the way (checked
        every 30 ticks).
-6. **The Proving Ground** (the colony's inside only, `Sector::watch_training`): each pilot's run of
-   the course (`colony::course::Run`) stepped with where their suit stands at the end of the tick,
-   and their drill in the Blast Hall (`colony::hall::Drill`) fed this tick's `TargetHit` events of
-   theirs and the clock. A course flown or a drill cleared goes on the slot's report ring
-   (`Report::Course`, `Report::Drill`) for the board. A few closed forms a pilot; nothing allocated.
-7. **Sleepers' fates** (destroyed, or cleared for room) onto the notes queue, for the server to tell
+6. **Sleepers' fates** (destroyed, or cleared for room) onto the notes queue, for the server to tell
    their pilots; under survival, the records of those in hide spots hit this tick onto
    `SectorShared::reparked`, for their pilots' records.
-8. **Tactical pictures** for the Orrery pilots (≈4 Hz), only when an external oracle is attached.
-9. **Snapshots** for each client, straight into its ring: every suit's record quantized once for
+7. **Tactical pictures** for the Orrery pilots (≈4 Hz), only when an external oracle is attached.
+8. **Snapshots** for each client, straight into its ring: every suit's record quantized once for
    all of them, then per client its first datagram and, while its budget allows and suits are left
    to send, up to two more. The egress thread is unparked.
 
@@ -298,10 +291,7 @@ network threads.
   record keeps which suit (slot and generation, for this server run). The next session's Join
   carries it back (`Comeback`), and the sector wakes it if it's still there. The sector reports
   sleepers destroyed or cleared on a lock-free queue; a server task turns them into news for their
-  pilots (`pilots.rs`), read out as a Notice when they're back. Inside the colony nothing sleeps
-  (`Sim::parkable` is never the city): a session that ends there has its suit towed home
-  (`Hangar::recover`), and the word for the pilot waits on their record (`PilotRecord::word`),
-  told once as news when they're back.
+  pilots (`pilots.rs`), read out as a Notice when they're back.
   - Under survival, a suit parked in a landmark's hide spot outlives the server. The sector puts a
     `Report::Parked` (a `bc_sim::sim::ParkRecord`: the landmark, the body-frame pose and stance,
     and the suit's kit) on the slot's report ring before it frees the slot, and the session saves
@@ -365,11 +355,6 @@ tick, under the hot path's rules.
   and its cuts, and conservative sphere tracing for a union: at most 48 steps, never stepping over
   the 6 m of Fornax's thinnest feature. Fixed work, libm only, no allocation, and a bounding-sphere test
   turns away first every query nowhere near a landmark.
-- Inside the colony (an interior sector) the one body is its city, `Body::City`, still at the
-  sector's origin, its frame the colony's own. Its surface is `colony::interior::probe`, the
-  signed distance to the hull from inside, the end caps and the city's boxes near the point (a box
-  measured in city coordinates; nothing past 64 m looked for, and the distance capped there, so
-  sphere tracing stays conservative), and `ground_under` is what's straight under a suit.
 
 **Two frames.** A free suit lives in the sector's frame. A suit on a body (on its feet, aloft in its
 grip, or parked) *is* an `Anchor` in the body's frame: its position, rotation, velocity and spin
@@ -388,11 +373,6 @@ suit: the server runs it for every suit, and the owner's client runs it to predi
 - A free suit takes `flight::step_in`, numerically unchanged (`step` is split into `integrate` and
   `world::constrain`, proven bitwise). A suit that never arms the grip and never nears a landmark
   flies bit for bit as it did before bodies existed, which is why the older goldens didn't move.
-  Inside the colony a free suit takes `colony::interior::step` (its pull, its air, its walls).
-- The city has a down, the spin's, which other bodies don't: over it a suit in its grip falls
-  that way under the colony's pull (not toward the nearest surface under the grip's), and stands
-  only on ground facing within 30° of up, so walls stop it and keep it off them, and a roof's edge
-  is stepped off rather than walked round.
 - On the ground the step is kinematic. It places the origin over the surface with `place`, which
   never reads the suit's rotation, so the own state's 16-bit rotation can't perturb a replayed
   position. Aloft is `flight::integrate` in the body's frame, with grip gravity and the descent
@@ -519,18 +499,13 @@ with the protocol version on any change to the landmarks.
 
 **On foot.** A pilot out of the suit is a box 0.6 m across and 1.8 m tall under the gravity of
 where it stands (`bc_sim::foot::Walker`): it slides along walls, steps up kerbs, benches and stairs
-(`STEP`), jumps and falls, against a `foot::Solid` (the bay's layout, a strip of the city,
-`foot::CityGround`, the inside of a tram's car). Like `move_step` it is one stepper, shared: the
-browser's own walk steps it at frame rate (`Walker::step`, substeps of 1/120 s), and the tick will
-step it in exactly four of them (`Walker::tick`, never `step(DT)`'s subtracting loop). Its trig goes
-through libm, so the two agree to the bit (`FOOT_GOLDEN`, native and wasm; `no_alloc`). The car
-and the Markab a pilot drives in the city are shared the same way: `bc_sim::car` (the bicycle model,
-its whole state its seven fields; `CARS_GOLDEN`) and `bc_sim::markab` (the rocket car, the city round
-it gathered into a fixed `Near`, its whole state a `MarkabState` it is made again from to the bit;
-`MARKAB_GOLDEN`), each with a `tick` of fixed substeps. What they all walk and drive among of the
-homes is one fixed-size `colony::homes::Overlay` of shut doors and solid furniture, built alike by
-the server from its register and by each client from what it was told. None of it is in the tick
-yet (`docs/OPEN_CITY.md`, "The street in the tick").
+(`STEP`), jumps and falls, against a `foot::Solid` (the bay's layout, the ring's town and the base's deck
+through `foot::DeckGround`). Like `move_step` it is one stepper, shared: the browser's own walk steps it at
+frame rate (`Walker::step`, substeps of 1/120 s), and the tick will step it in exactly four of them
+(`Walker::tick`, never `step(DT)`'s subtracting loop). Its trig goes through libm, so the two agree to the
+bit (`FOOT_GOLDEN`, native and wasm; `no_alloc`). The car a pilot drives is shared the same way:
+`bc_sim::car` (the bicycle model, its whole state its seven fields; `CARS_GOLDEN`), with a `tick` of fixed
+substeps. None of it is in the sector's tick yet (`docs/OPEN_CITY.md`, "The street in the tick").
 
 **Planets and moons, later.** A moon is too big for one `f32` frame (0.125 m steps at its 1 737 km
 radius), so a lunar sector *is* the moon-fixed frame: a tangent patch ±30 km across, where the
@@ -543,170 +518,46 @@ they already work as "a body's frame and a probe". A seamless map would key posi
 
 ## The colony inside
 
-The First Colony is 3.2 km across and 32 km long, with a city on each of its three land strips:
-about 13,000 blocks. None of it is stored or sent. It's a closed form of where you ask, in
-`bc_sim::colony`, `no_std`, allocation-free and deterministic like the rest of `bc-sim`
-(`CITY_GOLDEN`, `TRAFFIC_GOLDEN` and `WALKERS_GOLDEN` in `tests/determinism.rs`, and the
-`no_alloc` tests), so the browser and the server see the same walls, and every screen the same
-traffic and crowds.
+The First Colony is a ring 6 km across and 2 km wide (`RING.md`): its docking hub, with the pilots' bays and
+the base's deck, and a town on the ring's floor (`FREE_ROAM.md`), 18.85 km round. None of it is stored or
+sent. It's a closed form of where you ask, in `bc_sim::colony`, `no_std`, allocation-free and deterministic
+like the rest of `bc-sim` (`TOWN_GOLDEN`, `STREET_GOLDEN`, `CENSUS_GOLDEN`, `DAY_GOLDEN` in
+`tests/determinism.rs`, and the `no_alloc` tests), so the browser and the server see the same walls, and
+every screen the same traffic and crowds.
 
-- **Frames.** Inside, everything is in the colony's own frame, which turns with it: there the city
-  stands still. A strip's **city coordinates** (`frame::CityPos`: `x` along, `s` across from its
-  edge, `h` up) unroll the cylinder with plumb walls, so a building is a box in them and
-  collision is box against box (`city::solid`). The walker walks in `(x, h, −s)` with the spin's
-  gravity, `ω²(R − h)` (`bc_sim::foot::CityGround`, through `foot::Solid`).
-- **The day** is the tick's (`colony::time`): the louvres' opening (`mirror_beta`), the Sun's height over each
-  strip, the lamps. Every client's colony shows the same hour.
-- **The city's rules** (`colony::city`) turn a block's strip and grid cell into what stands
-  there with an integer hash: its district (`content::city`), its kind (buildings, park, plaza,
-  canal, site, a key place, a landmark tower) and up to nine buildings, each at most eight boxes
-  (`Building::pieces`: a body, tiers set back, a crown, roof plant, a mast). A key place's hall
-  has a room behind its door (`city::room`, a closed form of the place): the hall's solids are its
-  walls round the room, the door's lintel, what's over the ceiling and the counter, so the walker,
-  the server's checks and the meshes all have it. `texel` sums each block up
-  in four bytes: the client bakes them into a 256 × 81 texture, and the shaders paint the streets
-  and the city seen through the windows from it (`bc::city`, `shaders/city_lib.wgsl`, its constants
-  checked against Rust by `bc_client_core::city_atlas`'s tests). Shaders never re-implement the
-  layout. The street's furniture (`colony::furniture`: lamp posts under the paint's pools, trees,
-  benches) is a closed form too, solid to people and their cars (`city::solid`) and not to suits,
-  which step over it (`city::each_solid`, `solid_built`).
-- **The homes** (`colony::homes`, `docs/OPEN_CITY.md`): a Residential district's buildings of one
-  box are blocks of flats and Old Town's are rows of houses, laid out from the building (a lobby,
-  stairs and a lift, corridors, homes, each at its own `HomeId`). To people and their cars such a
-  building is its walls, floors and stairs near where they ask (`city::each_solid_fine`, behind
-  `city::solid`); to suits and the shaders' map, the envelope it was (`each_solid`). `HOMES_GOLDEN`
-  and the `no_alloc` tests hold it. Who holds a home, its lock, its furniture and who's asleep in
-  its beds are the register's (`bc_econ::homes`, held by `bc-server`'s `homes.rs`, off the tick,
-  saved as `homes.json`). The plaza asks it before passing on a pose that crosses into a home; the
-  sessions send each pilot the held homes near them (`Update::Homes`), and the client makes their
-  shut doors and solid furniture walls to its walker (`bc_client_core::homes`) with the rule the
-  server places furniture by (`content::homes::fits`).
-- **Drawing it** (`bc-client/src/city.rs`): its own render layer, switched to when the pilot is
-  inside; the ground, windows and end caps built once; buildings in chunks from 2 km (one box a
-  block) down to 256 m (every building, trees, railings), chosen by a quadtree round the camera
-  and built within a share of the frame (a showcase builds them all first); a chunk's mesh is
-  relative to its own anchor, and everything is drawn relative to a render origin that follows the
-  camera by the kilometre, so `f32` stays fine far from the axis. The camera's strip is lit by the
-  scene's one directional light (with shadows, cascades sized to the camera's height); the other
-  two, kilometres off, by their own key, sky and ground bounce. One sky function
-  (`shaders/colony_sky.wgsl`, `bc::colony_sky`) is the air for everything inside: haze thickest near
-  the floor and clean in the core, lit by the windows' beams, and the colour seen along any ray, which
-  glass and water reflect. A colour script by the hour (`city_hour.rs`) drives it, the Sun, the
-  exposure, the grade and the bloom; Bevy's distance fog, matched to it, is left only for what the
-  city's shader doesn't draw (people, cars, trams). The buildings' surfaces are `bc::facade`
-  (`shaders/city_facade.wgsl`: materials by district and strip, wear, rooms behind the windows) and
-  the ground's is `bc::city`'s paint; both take their derivatives at the top of `city.wgsl` (they
-  must stay in uniform control flow) and are filtered by the pixel's footprint. The Low tier compiles
-  their cheap variants (`FACADE_LOW`, `city_sketch`), since software rasterisers pay for every branch.
-  `docs/COLONY_LOOK.md` is the look these serve.
-- **The trams** (`colony::transit`) are a timetable in the tick: a line down each strip's
-  avenue, eleven stations, twelve trains running out and back, speeding up and slowing down at
-  1.5 m/s². Every client draws every train where the tick has it (`bc-client/src/trams.rs`),
-  and nothing about them is sent. The stations' platforms are part of the city's walls. A rider
-  walks inside their car, in the car's own frame (`bc_client_core::tram`): the timetable carries
-  them, its acceleration pushes them, and they get on and off through doors that open only while
-  the train stands at a platform.
-- **The traffic** (`colony::traffic`) is a closed form of the tick like the trams: `each_car`
-  works out the cars near an area (`each_ring_car` the moving ones, `each_bay_car` the parked
-  for good). Each block row has **rings** of cars going round it with its blocks on their right
-  (traffic keeps right): out along the street on its outer edge, back along the one on its inner
-  edge (the avenue's carriageway for rows ±1), turning at the **wide** cross streets. Track 0 (the
-  kerb lane) goes round one 512 m stretch, track 1 (the next lane) round the whole row, so no two
-  rings share a lane: nothing turns left, nothing crosses a street along the strip or the tram's
-  median, and no two paths ever cross. **Signals** stand at every junction of
-  the wide cross streets on an 80 s cycle, 40 s for all the cars at once and 40 s for the people
-  (2 s all-red, 38 s walk); 512 m at 12.8 m/s is half a cycle and the phases alternate in a
-  checkerboard, so both ways of every street ride a **green wave**. Cars run in **platoons** of up
-  to ten, one a cycle a ring, queueing nose to tail behind the stop line at each red; each car is
-  its own closed form (its place further back, its start a moment later), so none closes on the one
-  ahead. At night track 0's platoons park whole in the bays beside their queues and pull out at
-  dawn, each at its own hour; parked cars line the paint's **bays** for good elsewhere. The narrow
-  cross streets carry no cars. Cars stand on the road at `h = 0`.
-- **The city's people** (`colony::walkers`, not the pilots below) are a closed form too:
-  `each_walker` gives everybody near an area. They walk **lines**, loops laid where nothing
-  stands (round a block's pavement, or a run of four blocks' over the narrow cross streets' zebras;
-  the avenue's walks, the quays, a park's loop, a plaza's monument, the banks' promenades), with
-  **slots** evenly round each that move on one every few seconds; a day is whole laps of every
-  line, so the crowd comes round each day to the bit and nobody on a line ever closes on another.
-  Who's out is a slot's own draw against how busy the place is (its district, the hour, a station
-  near), asked at the line's corners (its **portals**), where people fade in and out. Hub Gate's
-  square is a **lattice** of crossing lines on its paving's bands, timed so that people pass each
-  other's paths half a slot apart. Sitters step off their line onto the avenue's **benches** for a
-  couple of laps and back into their slot; the **platforms** queue at the doors, board and get off
-  on the trams' timetable (`transit::stands`). Standers wait by the walls, at kerbs and railings.
-- **The two together** keep a contract, each half a test on its own side and the whole in
-  `tests/life.rs` (no car's footprint comes within `walkers::RADIUS + 0.2` m of anybody): no car
-  ever drives a narrow cross street, and the bays stay 10 m clear of every crossing (C1); people
-  are on a road only on a narrow cross street's zebra, in rows ±2 to ±12 but the canal's (C2), and
-  never on the streets along the strip, the wide cross streets, the avenue's carriageways or its
-  median (C3); queued cars stand behind their stop lines through the people's half (C4). People
-  and cars never share ground, so neither needs the other's state. Nobody uses the people's half
-  yet. Both are ghosts to pilots, their cars and suits.
-- **Life drawn** (`bc-client/src/life.rs`): every screen draws the same cars and people from the
-  closed forms at the trams' clock; nothing is sent. Each frame `bc_client_core::life::Choice`
-  asks them for what's round the camera on its strip (the cars by distance from the eye, the people
-  only near the ground), leaves out what stands within 9 m of a suit on the city, fades a civilian
-  under a pilot on foot, and picks the nearest for each of five pools (people near and far, cars
-  near and far, parked cars) up to the tier's caps (`TierSettings::life`); `life::Slots` keeps an
-  entity on the car or person it showed while they stay picked. Pools are made once at Ultra's
-  caps. One material paints every part by its vertex's slot and the `MeshTag` (`life_lib.wgsl`
-  keeps the tag layout and slots that `life`'s tests read), and never changes after start-up (a
-  change would re-specialise every entity using it): what changes, an indicator's flash included,
-  rides in the tags. A car's look is keyed on its home (`traffic::Car::home`), a person's on their
-  strip, so nobody's changes as they move. Figures are posed by swapping meshes from a bank of
-  frames (`life_mesh`), with no skinning or vertex shader. The showcase's pilots are
-  walkers it names (`showcase_city`), which life leaves out (`LifeBorrowed`).
-- **Vehicles** are their drivers' own: a bicycle model in city coordinates against the city's
-  walls (`bc_client_core::vehicle`), taken at a motor pool (`colony::pools`), sent as the driver's
-  pose with what they drive, and drawn round them on everyone's screen. The Markab, the rocket car
-  (`bc_client_core::markab`), drives every face of the city: it gathers the boxes round it each
-  step (`each_solid`, the furniture, the floor round the canal's channels; every face is square to
-  the strip's axes), rides a face as a bicycle with tyres that slide past the load, rolls round a
-  corner onto the next face as one rigid turn about a line along it (into a wall a quarter-pipe's,
-  over an edge the edge's own, if the fan can hold it round), and flies in between; its pose is its
-  middle and its whole attitude (heading, pitch and the roll v34 added), blended between poses by
-  slerp. Like any car's, nothing of it is checked but where its middle is and how fast it went.
-- **Being there** is the hangar's business (`bc_econ::wire`: `enter_city`, `leave_city`, `place:
-  city`), open only when the server runs with `--colony` (the retired cylinder's inside, `RING.md`; the Welcome's COLONY). Walking is the client's, as
-  in the bay.
-- **The people** ("the plaza") stay off the tick too. A pilot in the city sends their pose 15
-  times a second (`bc_proto::presence`, datagram kind 3); their session task checks it against
-  the closed form (in the walls? too far from the last? first seen away from Hub Gate?) and keeps
-  it in `bc-server`'s `plaza` (a `Mutex`ed map: the session tasks', not the sector's). Every
-  100 ms each session sends its pilot the people near them (kind 4) with the sector's tick, which
-  keeps the client's clock on foot; in the bay it sends just the tick, twice a second. Clients
-  draw people 200 ms behind, between the poses heard (`bc_client_core::plaza`), as figures in
-  flight suits of their own colours (`figure`, `bc-client/src/people.rs`). People never enter the
-  sector's simulation: nothing to predict or rewind, and nothing on the hot path.
-- **Suits inside** fly the server's second sector, in the colony's own frame
-  (`bc_sim::colony::interior`, `SUITS_INSIDE.md`), on the colony's one clock (it keeps the first
-  sector's tick). Those on foot watch them: their session holds a spectator's slot in that sector
-  (`Control::Watch`), whose snapshots (marked SPECTATOR) carry the suits near the pilot and no own
-  suit, and the client draws them on the city's layer. A suit's pilot is sent the plaza's people
-  round the suit, from where the sector last had it (each slot's `Metrics::pilots[slot].pos`, an
-  atomic the sector writes in its tick). There the city is a body, `Body::City` ("Bodies and
-  frames"), and suits land and walk on it.
-- **The Blast Hall's live fire** (`bc_sim::colony::hall`, `TRAINING.md`): weapons are free only in
-  the Proving Ground's room. Each interior tick clears the weapons' buttons of any suit elsewhere,
-  from where it is as the tick starts, and the owner's prediction clears them alike. Shots there
-  meet no suit, and `first_blocker`'s interior branch stops them at the room's bounds or at one of
-  its targets (closed forms of the tick, drawn alike on every screen), which raises a `TargetHit`
-  event. Allocation-free and deterministic (`HALL_GOLDEN`, `no_alloc`), and outside the hall the
-  interior runs exactly as before.
-- **The Proving Ground's trainers, drill and board** (`TRAINING.md`, phases 3 and 4).
-  - **Trainers.** On foot at the hall's gantry's hatch, a pilot boards one of the Charter Board's
-    trainers (`Request::BoardTrainer`, `Control::Board`, `LaunchAt::Gantry`): an Argo standing on the
-    gantry's pad, flown through the inside's sector as a suit from the bays is. A trainer
-    (`Suits::trainer`) docks only on its gantry, which puts its pilot back on foot at the hatch
-    (`Plaza::enter_at`). Nothing of their hangar is in it.
-  - **Times.** The inside's sector times every pilot's course and drill in its tick. The run is
-    stepped with the suit's place at each tick's end, the place the pilot's prediction has for that
-    tick, so the client (stepping its own run on the predictor's samples) reads the same time. The
-    session puts the times on the day's board (`bc_econ::proving`, behind a lock as the exchange is:
-    `proving.rs`, `proving.json`) and a signed-in pilot's bests on their record.
-  - **The board** goes to everyone in the colony as `Update::Proving`, and is drawn on the hall's
-    back wall (`bc-client/src/board.rs`, laid out by the UI into a texture by a camera of its own)
-    and at its desk.
+- **Decks.** A place inside is walked in its deck's unrolled coordinates (`colony::deck::DeckPos {deck, x,
+  s, h}`: across, round, up towards the axis), walls plumb to the axis, so a building is a box and collision
+  is box against box. There are two decks: the base's in the hub (0.4 g) and the town's on the ring (1 g).
+- **The day** is the tick's (`colony::time`): the louvres' opening (`mirror_beta`), the light's height, the
+  lamps. Every client's colony shows the same hour.
+- **The town's plan** (`colony::town`, `content::town`): twelve districts of twelve cells round the ring, its
+  blocks in columns across it, what stands on each worked out by an integer hash. The walker, the cars, the
+  server's checks and the meshes all read the same boxes. `colony::roads` finds a way through its streets.
+- **Its traffic and people** (`colony::street`) are closed forms of the tick, never in each other's way:
+  cars run round the ring in lanes that never cross, people keep to the pavements round their own blocks.
+  `colony::census` says who each of them is (a name, a home, a job).
+- **What a pilot does to it** is the server's, off the tick: `bc-server`'s `street` holds what was taken
+  out of the closed form (somebody knocked down, a car driven off, a fare), by district with a version each;
+  `crowd` who has been frightened; `watch` and `dispatch` a pilot's heat and the units sent after them
+  (`colony::watch`'s tables); `brawl` the fights on foot.
+- **Drawing it** (`bc-client/src/town.rs`): a render layer of its own, in the frame upright where the view
+  stands, so nothing is ever far from the origin; cells built within the frame's budget at three distances
+  (`bc_client_core::town_mesh`), painted by `shaders/town.wgsl` in the station language. `hour.rs`'s colour
+  script drives the light, the exposure and the grade.
+- **Its life drawn**: `bc_client_core::life` picks the nearest people and cars up to the tier's caps and
+  `bc-client/src/life.rs` draws them from pools made once, all with one material: what changes, an
+  indicator's flash included, rides in each `MeshTag` (`life_lib.wgsl` keeps the layout `life`'s tests
+  read). Figures are posed by swapping meshes from a bank of frames (`life_mesh`), with no skinning.
+- **Being there** is the hangar's business (`bc_econ::wire`: `enter_town`, `leave_town`, and Bay Row's pair;
+  `place` in the hangar's update). Walking is the client's, as in the bay.
+- **The people** ("the plaza") stay off the tick too. A pilot on a deck sends their pose 15 times a second
+  (`bc_proto::presence`, datagram kind 3); their session task checks it against the closed form (in the
+  walls? too far from the last?) and keeps it in `bc-server`'s `plaza` (a `Mutex`ed map: the session tasks',
+  not the sector's). Every 100 ms each session sends its pilot the people near them (kind 4) with the
+  sector's tick, which keeps the client's clock on foot; in the bay it sends just the tick, twice a second.
+  Clients draw people 200 ms behind, between the poses heard (`bc_client_core::plaza`), as figures in flight
+  suits of their own colours (`figure`, `bc-client/src/people.rs`). People never enter the sector's
+  simulation: nothing to predict or rewind, and nothing on the hot path.
 
 ## AI layers
 
@@ -775,27 +626,18 @@ fire, beside 4 drones).
 | `e2e/tests/{spike,slice}.spec.ts` | The Bevy wasm client in Chromium: transport, then the full slice (autopilot flies, fights, sees agents and the Orrery futures; the server confirms hits and 0 hot-path allocations). |
 | `e2e/tests/frames.spec.ts` | Each Lodestar in the browser against the server's drones: the autopilot flies its kit until the server's per-pilot counters (`/status`) and the client's (`window.__bc`) show it: Antares' Full Salvo and missiles, Algol jamming and reaping, Canopus's missiles and blades, Thuban's fang or flame, Altair out as Aquila and back. |
 | `e2e/tests/gfx.spec.ts` | Every showcase scene renders cleanly, `lodestars` included (Full Salvo's salvo, the jammer, the blades and Pincer Strike, the fang at full reach, the flamethrower, Aquila), `surface` (an Argo walking on Fornax as it rolls, one kneeling asleep in the Aft Well, one landing on Hermit), and the hangar bay. |
-| `e2e/tests/hangar.spec.ts` | Survival in the browser: the pilot comes in through the airlock (the bay's line and the dot on screen), walks to each terminal and uses it, fabricates and trades through the panels (the colony open, the bay's exchange has no REST box and names the Exchange floor, and its Charter Board tab points at the board's desk and The Arrival, with no POST, terms or Most Wanted tab), boards at the hatch, launches through the bay doors into space (the line and the dot gone), presses Enter out by the bay ring, which opens the radio and asks the dock nothing, and docks home again. |
-| `bc-sim` `colony::transit`, `bc-client-core` `tram` | The timetable comes round to the bit and runs without jumps, never past 1.5 m/s² or its top speed; trains on a track stay 300 m apart; every door of a standing train is on its platform, a hand's breadth from its edge, open only there; the platform is climbed by its steps; a car's doors let a walker through only when open. A walker on a platform walks in through an open door, rides out of the station held by the car's walls against its push, and walks out onto the next platform. |
-| `bc-sim` `colony::traffic` (`tests/traffic.rs`) | No two cars ever touch; cars keep to the roads (off everything built, the furniture, the median and the pavements), keep right in a painted lane's middle and never cross a street along the strip; no car touches a tram; no car is on a signalised junction or its crossings in the people's half, nor ever on a narrow street's crossings; cars clear the junctions well before the amber; the signals go round every way at once; cars move smoothly and never appear or vanish in view, parking and pulling out included; the traffic comes round exactly; fewer are out at night, parked in the bays; the rows run on as the site is built out; `each_car` is `each_ring_car` and `each_bay_car`. |
-| `bc-sim` `colony::walkers` (`tests/walkers.rs`), `tests/life.rs` | Nobody stands in anything solid or within 0.6 m of anybody; every line is clear of everything solid, walked every 0.25 m; the square's people cross half a slot apart; people move smoothly and come and go only faded; everybody comes round each day (the platforms each week); tiles find everybody once; busy downtown and by day, quiet at night, nobody on the site; people cross only the narrow streets, on their zebras; sitters sit on the furniture's benches and never bump anybody getting up; people board and leave trains through open doors and platforms never crowd. With the traffic: no car ever comes within reach of anybody, over 7 million people sampled at four hours. |
-| `bc-client-core` `life`, `life_mesh`, `showcase_city`, `figure` | The shader keeps the tag layout and slots; tags round-trip; lights follow the traffic (a queue brakes, the parked show nothing); a frame keeps to its tier's caps and reaches, clear of suits, borrowed walkers and pilots, the same every time; the nearest are picked, ties by id; pooled entities keep their cars and people. Vehicles fit their kinds' footprints with their wheels on the ground and their lamps at their ends; figures fit the walkers' radius in every baked frame and a sitter the space `walkers::sitting` keeps; meshes are light and face out. The planted foot slides a third of the body's travel (it slid on ahead before the knee bent on the forward swing). The showcase's pilots are the city's walkers, its vehicles keep 0.3 m off every car and person, its street cameras stand where nobody walks or drives, and the third sees people and cars at its hours. |
-| `bc-sim` `colony::pools`, `bc-client-core` `vehicle` | Every motor pool stands on open road, room for a car. A car gets up to speed, brakes to a stop and then backs up; it turns the way its wheel says; it stops at a wall and is never inside one; its driver gets out beside it. The server takes a car only from a pool, at a car's speed. |
-| `bc-client-core` `markab`, `markab_mesh`, `showcase_markab`, `plaza`; `bc-server` `plaza` | A Markab stands on the road and the kerb; it gets up to speed, brakes and backs up; its tail's jets take it to 100 km/h in a second; it turns as its wheel says and slides on the handbrake. Fan off, a wall stops it; fan on, it rolls up the Blast Hall's back wall and on along its ceiling upside down, hangs there still, and backs down onto the floor; its fan cut on the ceiling, it falls and lands on its wheels; a leap and a barrel roll come down on its wheels; slow over a wall's top it rolls onto the roof, fast it flies; its middle is never in a wall. Its attitude goes round the pose's heading, pitch and roll and back; between two poses it turns the short way. Its mesh fits its body on its wheels, faces out and is light. The showcase's stunt goes through every act in order, hangs still and upside down, rolls whole and lands on the square, the same however its moment is come to. The server takes a Markab only from a pool, faster than any car, up walls and under a ceiling, and never inside a wall. |
+| `e2e/tests/hangar.spec.ts` | Survival in the browser: the pilot comes in through the airlock (the bay's line and the dot on screen), walks to each terminal and uses it, fabricates and trades through the panels, boards at the hatch, launches through the bay doors into space (the line and the dot gone), presses Enter out by the bay ring, which opens the radio and asks the dock nothing, and docks home again. |
+| `bc-sim` `colony` (`town`, `street`, `census`, `roads`) and `tests/{determinism,no_alloc}.rs` | The town's streets are clear to walk and drive, its buildings keep to their blocks, no car's path crosses another's or a pavement's people; the crowd and the traffic come round to the bit; the hashes are the same on native and wasm; nothing allocates. |
+| `bc-server/tests/{town,town_wake,base,taken,watch,dispatch,brawl,life}.rs` | Over real WebTransport: down a lift and back, poses checked and relayed, what's taken out of the street seen by everyone near, the Watch's heat, units and fines, fights on foot, meals. |
+| `e2e/tests/{town,base}.spec.ts` | The town and Bay Row in the browser: waking at Hub Gate, a car, a fare, the lift up, the bay's airlock out and back. |
+| `bc-client-core` `life`, `life_mesh`, `figure` | The shader keeps the tag layout and slots; tags round-trip; lights follow the traffic (a queue brakes, the parked show nothing); a frame keeps to its tier's caps and reaches, clear of suits, borrowed walkers and pilots, the same every time; the nearest are picked, ties by id; pooled entities keep their cars and people. Vehicles fit their kinds' footprints with their wheels on the ground and their lamps at their ends; figures fit the walkers' radius in every baked frame; meshes are light and face out. The planted foot slides a third of the body's travel (it slid on ahead before the knee bent on the forward swing). |
 | `bc-proto` `presence`, `bc-server` `plaza`, `bc-client-core` `plaza` and `figure` tests, `bc-server/tests/plaza.rs` | A pose goes round within half a step (14 B); 48 people fit one datagram; the bay's heartbeat carries only the tick; decoders never panic. The plaza takes walks, drops reordered poses, and doesn't pass on teleports, walls, another strip or a first pose away from Hub Gate; it shows only the strip and the near, and hides the silent. Clients draw people between the poses heard and hold them at the last; headings turn the short way. A figure is under 1,500 triangles and fits the walker's box; walking swings its legs. Over real WebTransport, two agents at Hub Gate see each other by name within 5 cm, a teleport isn't relayed, going back up removes a pilot, and the plaza keeps the clock within two ticks; riders are taken from beside a standing train's open doors to the next platform, and nobody boards a running train or stands outside its cars. |
-| `bc-server/tests/city.rs` | Over real WebTransport: with the colony open the Welcome says so, a pilot rides down to a strip's city and back, trades on the exchange from there, can't launch from it, and `/status` follows them; without it, the lifts are closed. |
-| `bc-server/tests/desks.rs` | Over real WebTransport, the colony open: from the bay, posting, a patrol, the charter, an ace's terms and the test range are refused with where to go, an order meant to rest trades at once and says so, and the rest works; a veteran whose record has a time is certified on going down, walks to The Arrival (its terms, salvage refused without standing), the Exchange floor (an order rests on the book) and the Charter Board's hall (the rifle paid out on walking in, a contract posted), fits the rifle at home, and isn't issued another. |
-| `bc-sector/tests/training_net.rs`, `bc-server/tests/proving.rs` | The Proving Ground: through the sector's queues, a trainer boarded on the Blast Hall's gantry clears the drill and docks back (none outside the colony), and the course flown from the inner gate is timed by the sector to the millisecond its pilot's run reads, with no heap operations. Over real WebTransport, a pilot walks from Hub Gate to the gantry's hatch, boards (their bay untouched), clears the drill, and the server's time is on the board, in `/status` and on their record, and is a flight certificate (the Board's rifle waiting at its desk, in `charter.json` at once, under no name, and not issued again); docked back, they're on foot at the hatch, their first step taken there; the board and their best outlive a restart; a pilot gone while flying a trainer wakes in their bay, their own suit there. |
-| `bc-server/tests/inside.rs`, `bc-sector/tests/watch_net.rs` | A suit launched into the colony by the inner gate flies there with its weapons safe and docks back out, and a pilot who leaves inside finds it towed home and is told so, once; the inside keeps the outside's tick; a suit flown down over Hub Gate sees a pilot walking there by name, where they are, and they see it (as a spectator), until they ride back up; armed, a suit lands on the avenue and walks up it, predicted as the server has it. A spectator's snapshots carry no own suit and the suits near it, tell it of one that leaves its view, and cost the tick nothing on the heap. |
-| `bc-sim` `ground::tests::city` | An armed suit over the avenue is caught by the city, comes down no faster than the brake, stands a stance over the floor, walks up the avenue at a walk and lifts off without a jump; walking into the blocks, it climbs the kerb and is stopped short of whatever stands there, never nearer anything than its stance; dropped on a roof it stands there, and walked over the edge it falls, kept off the walls it passes, and stands on what's below. The city's probe agrees with `colony::city::solid_built` (the city without its street furniture, which suits step over) everywhere in it and finds the ground straight under a suit. |
-| `e2e/tests/colony.spec.ts` | The colony in the browser (the server run with `--colony`, the retired cylinder's inside; an agent strolling outside Hub Gate): out through the bay's airlock, down the cap lift (skipped) to Hub Gate, the agent seen there, the map, a walk through the streets to the Exchange floor to buy there through its panel (where an order can rest on the book), on to the Charter Board's desk (a delivery to the second foundry, a contract posted and withdrawn) and The Arrival's counter (the Most Wanted, salvage terms taken), each desk's terminal showing only its own tab and the objectives leading from one to the next (the flight certificate seeded as earned), back to Hub Gate and up to the bay; the server's `/status` follows the pilot (`city`, then `hangar`), and the hot path never allocates. Then a tram from Hub Gate's platform one stop up the line, a car from its motor pool up the avenue, and a Markab from it backed up Hub Gate's terminal on its fan, held there, dropped off with the fan cut and leaping on its lift jets, with no pose refused; and Q at the airlock choosing the Canal strip's lift, down to its Hub Gate and The Depots, and back up from there. On foot the bay's line and the dot show, the menu says LEAVE THE CITY, and Esc closes the map without opening the menu. |
 | `e2e/tests/surface.spec.ts` | On the bodies in the browser, signed in: the lander autopilot flies to Fornax, lands in the Aft Well and hides; leaving parks the suit there, and coming back wakes in it, grounded and hidden; then, flown by hand, it wakes there again and lifts off, free past 40 m (`FLYING`). Throughout, no hot-path allocation, every snapshot fits, and every rider names a body the client knows. |
 | `bc-client-core` tests (`nav`, `chart`, `sphere`) | The Lagrange points balance (the restricted three-body problem's pull vanishes at L1, L2, L3) and L4 and L5 make equilateral triangles in the Moon's plane, which holds the Sun; Earth and the Moon sit on one line through L1, within 2.3° of the sky's first survey. Courses run straight when the way is clear, and otherwise round the colony and the landmarks without coming near them (over, under and along the colony, round its end to the dock, through Hermit and Fornax, and 120 random pairs across the sector), never far longer than the crow's flight. The auto-nav, flown tick by tick against a real `Sim` as its client would, takes every playable frame on five trips (out of the dock round Fornax to its Aft Well, Fornax across the field to Hermit's KEYHOLE, from under the colony to a rock, Hermit home to the dock, a point high over the field), by both flight rules and through the full field, and arrives at rest every time without touching the hull, a landmark or a rock. Every place is named, found and arrived at in the open; the chart's camera zooms out to frame Earth-Moon space and back in to the sector, tracks a suit at speed to the metre, picks what's under the cursor and keeps labels apart. |
 | `e2e/tests/chart.spec.ts` | The chart in the browser: open over the sector, out to Earth-Moon space and back, `]` to Fornax's Aft Well, a course set there (round the station), the auto-nav engaged and the chart closed; the suit flies itself and comes to rest over the well, and the hot path never allocates. Screenshots of each step in `e2e/artifacts/`. |
 | `bc-sim/tests/surface.rs` | Suits on bodies: the grip catches a slow suit and lands it feet first on a rock, Hermit and Fornax, and nothing attaches without it (flight then is bit for bit the old `step_in`); fast, boosting or climbing suits aren't caught, and catch and release have hysteresis; roll-level turns the feet down and leaves the nose; walking keeps the stance round a rock, inner corners block, rounded edges don't, walls slide; running off a ledge lands running; a suit on Fornax rides it round a full spin-and-orbit period bit for bit; hops, lift-off, the sticky crouch, letting go with the surface's velocity, legless and Aquila suits; other bodies and the colony stay solid to a rider; aiming overhead; a shattered rock, sleeping and waking on a body, specials asleep, seized riders; riders go on the wire in their body's frame. Combat: free suits, chunks, shots and flame stop at landmarks; the colony no longer eats shots before suits; shots hit a rider and the hull shields one on the far side; a crater's rim stops a level shot; a rider's lag-compensated shot and blade start where it was seen; seekers drop parked and hidden suits; a blade digs the rock underfoot only aimed down, and can free the suit; spills land outside the body; drones hunt riders from above; the Orrery never predicts a grounded suit into its ground. Every test checks the invariants (I1–I7, I11) on every tick. |
-| `bc-sim/tests/concealment.rs` | Parked suits power down after 8 s, or 60 s after a fight (by firing or by being hit), and never having fought isn't having fought; allies see parked and hidden suits; crouched still in a hide spot a suit goes dark in 3 s and is seen within 225 m; firing shows it for 5 s from the same tick; cold anywhere halves the signature; regrowth ignores distant sleepers but not one in the way; hidden sleepers are cleared for room last; a suit that slept hidden wakes hidden; what a pilot could park on is worked out once a tick, and a suit standing on the colony's city could park on nothing. |
-| `bc-sim` unit tests (`colony`), `bc-sim/tests/{determinism,no_alloc}.rs` | The colony's frames round-trip on every strip, walls are plumb, gravity is 1 g on the floor and 0.7 g at the bays; its day comes round to the bit, opens in daylight on a fresh server and flows without jumps; the louvres keep to the ring's hole, clear of the spine, the spokes and the ring; the city's streets, avenue, Hub Gate's square and lanes are clear to walk, buildings keep inside their blocks and under the cap, `solid` is what the boxes say, every key place's door faces a street; its hash is the same on native and wasm (`CITY_GOLDEN`); 100,000 queries allocate nothing. |
-| `bc-client-core` tests (`city`, `city_nav`, `city_mesh`, `city_atlas`, `controls`) | A walker on the avenue at 1 g jumps 0.66 m, stops at kerbs, walls and the glass's railing and crosses the canal by its bridges; the guide walks from Hub Gate to every place, keeping to the streets; every vertex of a chunk lies on a box of the rules, its faces face out, levels get lighter and stay in their triangle budgets, chunks tile the strip and come out the same every time; the atlas holds every block where the shader looks, and its grid is the rules' grid. |
+| `bc-sim/tests/concealment.rs` | Parked suits power down after 8 s, or 60 s after a fight (by firing or by being hit), and never having fought isn't having fought; allies see parked and hidden suits; crouched still in a hide spot a suit goes dark in 3 s and is seen within 225 m; firing shows it for 5 s from the same tick; cold anywhere halves the signature; regrowth ignores distant sleepers but not one in the way; hidden sleepers are cleared for room last; a suit that slept hidden wakes hidden; what a pilot could park on is worked out once a tick. |
+| `bc-sim` unit tests (`colony`), `bc-sim/tests/{determinism,no_alloc}.rs` | The decks' frames round-trip, walls are plumb, gravity is 1 g on the ring's floor and 0.4 g in the hub; its day comes round to the bit, opens in daylight on a fresh server and flows without jumps; the louvres keep to the ring's hole, clear of the spine, the spokes and the ring. |
 | `bc-sim` unit tests (`bodies`, `content::landmarks`, `ground`, `world`, `math`) | Probes are exact on the surface and Lipschitz; bounds are lower bounds; traces match dense sampling (none misses anything 6 m thick); poses are periodic bit for bit and their point velocities match their motion, exactly zero on a still body; the landmarks are clear of everything else in the sector, within the surface-speed budget, their hide spots on bowl floors behind walls; 75 rocks of the default field are grippable; placement converges to within 1 cm on every body; the stance stays on its grid; the colony's sweep matches dense sampling and its spin is 1 g. |
 | `bc-client-core/tests/{surface_predict,landmarks}.rs` | Seeded from every snapshot of a real Sim's suit catching, landing, walking, running, hopping, crouching, letting go, lifting off and digging itself free on a rock, Hermit and Fornax (and the Aft Well), the prediction keeps footing, body and stance exact and flies within 1 cm in the body's frame for 10 ticks ahead; it stops at a landmark where the server does. Unit tests: rock deaths are tick-stamped, riders interpolate in their body's frame and across a frame switch without a pop, a still rider stays glued and lives 300 ticks, an unknown body is dropped and counted, a frame switch is a correction and not a cut, the camera stays out of the body, the gait's planted feet don't slide on Fornax and roll onto their toes only as they push off, the landmarks' meshes lie on their surfaces, and the lander lands, walks and hides. |
 | `bc-sector/tests/netcode.rs`, on the bodies | Over the same link, with real clients drawing at 60 and 144 Hz: prediction holds up walking and hopping on Fornax; the own rider is drawn within the clock's bound; landing and letting go blend without a cut; other riders are drawn where the server had them, and still ones stay glued through loss; a pilot hits a walking rider as often as a free one, and a rider shooting from Fornax hits what it saw; still riders yield bandwidth. |
@@ -837,11 +679,8 @@ pilots out, and its limits are counted on `/status`.
 `SCALE.md` has the measurements (`cargo bench -p bc-sector --bench sector`), the bottlenecks in order
 and the plan in full; this is the short form.
 
-1. **One sector per server** (now), and a second for the colony's inside. The server builds one
-   sector and runs it on the thread `sector-0`, with its own rings and egress thread; the Welcome's
-   sector is 1. With the colony open (survival, with `--colony`) it builds the inside too (`sector-1`, `egress-1`, the Welcome's 2),
-   which keeps `sector-0`'s tick (`bc_sector::spawn_follower`: woken by it after each of its
-   ticks, never ahead), so the colony has one clock. Nothing else in a sector is shared with
+1. **One sector per server** (now). The server builds one sector and runs it on the thread `sector-0`,
+   with its own rings and egress thread; the Welcome's sector is 1. Nothing in a sector is shared with
    another, so many per process (a thread each) is a matter of building more.
 2. **Sector per process**, with a gateway that routes sessions by sector. Handoff moves the pilot
    record through the gateway when a transfer orbit completes. A suit hands off only flying free:

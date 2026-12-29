@@ -41,7 +41,7 @@ pub struct Day {
     pub mirror_beta: f32,
     /// The sun's height above the horizon inside, rad: twice the mirrors' opening.
     pub sun_elev: f32,
-    /// How many of the city's lamps are lit, 0..1: all of them at night, out by the dawn's middle,
+    /// How many of the town's lamps are lit, 0..1: all of them at night, out by the dawn's middle,
     /// coming on again from the dusk's.
     pub lamps: f32,
 }

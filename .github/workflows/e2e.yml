@@ -52,7 +52,7 @@ jobs:
       # One suite's failure never cancels the others.
       fail-fast: false
       matrix:
-        suite: [spike, slice, gfx, frames, lockon, ui, login, hangar, surface, colony, chart, inside, town, perf, report]
+        suite: [spike, slice, gfx, frames, lockon, ui, login, hangar, base, surface, chart, town, perf, report]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -75,7 +75,7 @@ jobs:
       - name: Install Chromium
         working-directory: e2e
         run: pnpm exec playwright install --with-deps chromium
-      # Each test has its own limit; gfx's 55 scenes run well over an hour in software, and their
+      # Each test has its own limit; gfx's 71 scenes run well over an hour in software, and their
       # limits add up to more. This one, under the job's, is for a hang, so that it fails here and
       # its traces are kept.
       - name: Run the ${{ matrix.suite }} suite (WebGL2 on SwiftShader)

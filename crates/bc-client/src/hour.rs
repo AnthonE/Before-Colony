@@ -327,7 +327,7 @@ fn key_at(keys: &[Key; 4], elev: f32) -> Key {
     keys[3]
 }
 
-/// How much of the daylight a camera metering the city sees, by the light's height: with it low, the
+/// How much of the daylight a camera metering the town sees, by the light's height: with it low, the
 /// ground is mostly in shade (but not all the way: the walls catch it).
 fn metered(elev: f32) -> f32 {
     0.35 + 0.65 * elev.sin().max(0.0)

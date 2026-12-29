@@ -45,7 +45,7 @@ pub mod slot {
     ];
 }
 
-/// A mesh of the city's life, ready to become a Bevy `Mesh` (positions, normals, colours, indices).
+/// A mesh of the town's life, ready to become a Bevy `Mesh` (positions, normals, colours, indices).
 #[derive(Clone, Debug, Default)]
 pub struct LifeMesh {
     pub positions: Vec<[f32; 3]>,

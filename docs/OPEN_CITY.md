@@ -1,11 +1,9 @@
 # The open city: homes, the street, heat and the Watch
 
-> **On hold for the ring** (October 2026, `RING.md`): the cylinder's homes are refunded in full when its inside is
-> cleared, and no rent runs till then. The lock, the crew and the tenure carry over to the ring's town.
->
-> **Being built in the ring's town now** (November 2026, `FREE_ROAM.md`, which wins where the two
-> disagree): its street, cars taken, heat and the Watch are there, as infrastructure first. The status
-> below says which phase stands where.
+> **Written for the cylinder's city, which is gone** (2026-12-29, `DECISIONS.md`): its homes are refunded and their
+> code deleted, and homes, cars you own and businesses wait on the first hour (`NOW.md`, "Parked"). What's built
+> here is in the ring's town (`FREE_ROAM.md`, which wins where the two disagree): its street, cars taken, heat and
+> the Watch, fights on foot. Read "city", "strip", "tram" and `CITY_VERSION` below as the old city's.
 
 > A multiplayer GTA inside one O'Neill cylinder, on Rust's rules: your flat is a real door in a real
 > building that everyone walks past, and what's behind it is yours for as long as you can keep it.
@@ -17,7 +15,7 @@ own, crime and the police, collisions, and businesses. And they said to take wha
 Gates, the survival game this one shares a timeline with (`AnthonE/Gates`).
 
 `STORY.md` is the world this lives in, `LIFE.md` the colony's jobs, meals and great works (whose
-GTA, Sims and WoW brief this continues), `COLONY.md` the city it's built into, `PEERS.md` what the
+GTA, Sims and WoW brief this continues), `FREE_ROAM.md` the town it's built into, `PEERS.md` what the
 nearest games teach and `ROADMAP.md` how its items are built. This document is the design for the open
 city, and its phases (below) are built the way `ROADMAP.md` builds its items: thin, joined end to end,
 each tested.
@@ -27,18 +25,18 @@ each tested.
 | Phase | State |
 |---|---|
 | D: this design | written |
-| H0: buildings you can walk into: lobbies, stairs, lifts, corridors, flats and houses as closed forms of the city | built |
-| H1: a door of your own: leases and deeds, the code lock, the panel, rent as upkeep | built |
-| H2: furnishing: furniture bought and placed, seen by everyone who comes in; storage | built |
-| H3: your bed: asleep at home when logged out, waking there | built |
-| S1: the street in the tick: people on foot and their vehicles in the interior sector | in progress: the shared models (`bc_sim::foot`, `car`, `markab`), the homes overlay and the v39 codecs built; in the ring's town, pilots on foot and at the wheel are the server's off the tick (the plaza), the crowd's people taken out of it when something's done by them (`FREE_ROAM.md`, P2); the interior sector's tick next |
+| H0: buildings you can walk into: lobbies, stairs, lifts, corridors, flats and houses as closed forms of the city | built in the old city, deleted with it; parked |
+| H1: a door of your own: leases and deeds, the code lock, the panel, rent as upkeep | built in the old city, deleted with it; parked |
+| H2: furnishing: furniture bought and placed, seen by everyone who comes in; storage | built in the old city, deleted with it; parked |
+| H3: your bed: asleep at home when logged out, waking there | built in the old city, deleted with it; parked |
+| S1: the street in the tick: people on foot and their vehicles in the interior sector | in progress: the shared models (`bc_sim::foot`, `car`) built; in the ring's town, pilots on foot and at the wheel are the server's off the tick (the plaza), the crowd's people taken out of it when something's done by them (`FREE_ROAM.md`, P2); the interior sector's tick next |
 | S2: collisions: cars meet cars and people | in part, in the ring's town: a car scrapes along walls and knocks against others (the Watch hears of it), people step aside from cars and are run down, and run from what frightens them; a pilot's car runs other pilots down too (X1's down, the server's to judge from its own poses) |
 | C1: cars you own | planned; any car can be taken in the ring's town (from its kerb, from its driver, where it was left) |
 | X1: heat and the Watch | built in the ring's town (`FREE_ROAM.md`, W1): heat from what's seen, the Watch's units sent by road, cordons, chases, stops and fines; its patrols to do. People can be hurt (open season on foot, `DECISIONS.md`, November 2026): the blow (F) anywhere on foot, and a car that runs a pilot down in the town, judged by the server from the plaza's last poses (`bc_sim::colony::brawl`, `bc-server`'s `brawl`); down (lying still, seen by all) and up again, a friend's hand up, a second lethal blow knocks out and up to the bay, health heals unhurt and is kept over a logout, gone while down wakes in the bay; the Watch minds a blow seen and a pilot put down in the town, never hitting back. The sidearm, pockets and the bag, death's own screen, and the Watch answering with force to do |
 | X2: a huge deal: incidents the whole strip sees | begun: the Watch's incidents told to everyone in the town (`Update::Incidents`) |
 | I1: intrusion: the Astrolabe's skills | planned |
 | R1: raids | planned |
-| B1: businesses: shopfronts leased like flats | planned |
+| B1: businesses: shopfronts leased like flats | planned; parked |
 
 ## The owner's decisions
 

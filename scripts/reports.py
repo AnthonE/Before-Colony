@@ -263,7 +263,7 @@ def self_test() -> int:
         d = pathlib.Path(td)
         files = [
             rep("aaa", "world", "2026-08-20T10:00:00Z", "[world] a car inside the tower"),
-            rep("aaa", "world", "2026-08-20T11:00:00Z", "[world] the tram drives through a wall"),
+            rep("aaa", "world", "2026-08-20T11:00:00Z", "[world] a car drives through a wall"),
             {**rep("aaa", "world", "2026-08-20T09:00:00Z", "[world] stuck in a wall"),
              "build": {"version": "0.1.0", "commit": "9fc2ff6abc", "runtime": "agent"}},
             rep("bbb", "net", "2026-08-20T12:00:00Z", "[net] rubber banding", "docs/NETCODE.md"),
@@ -317,7 +317,7 @@ def self_test() -> int:
         check(len(g) == 4, f"4 distinct bugs, got {len(g)}")
         check(g[0]["fingerprint"] == "aaa" and g[0]["count"] == 3, f"the 3 must lead: {g}")
         check(
-            g[0]["title"] == "[world] the tram drives through a wall",
+            g[0]["title"] == "[world] a car drives through a wall",
             f"the NEWEST wording represents the group, got {g[0]['title']!r}",
         )
         check(

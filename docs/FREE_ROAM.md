@@ -79,8 +79,8 @@ scale with it. Protocol 42.
 *Built: `bc_sim::colony::town` (the rules) and `content::town` (the districts and the key places),
 `TOWN_GOLDEN`, `TOWN_VERSION` 1, protocol 43.*
 
-The cylinder's city taught the way: a town is a closed form of where you ask, allocation-free and
-deterministic, its goldens checked native and wasm. The ring's town is one on the ring's deck
+The town is a closed form of where you ask, allocation-free and deterministic, its goldens checked native
+and wasm, on the ring's deck
 (`colony::deck::RING`). Nothing of it is stored or sent. Its coordinates are `x` across (the colony's own,
 fore at the hub's side to aft) and `t` round the floor from Hub Gate (`town::town_t` of the deck's `s`).
 
@@ -177,7 +177,7 @@ crowd costs nothing until somebody touches it:
 
 | Tier | What it is | Cost |
 |---|---|---|
-| **Ambient** | Closed forms of the tick and the place, as the cylinder's `walkers` and `traffic` were: lines and slots on the town's plan, the same on every screen, never stored or sent | Nothing on the server; the client draws the nearest under a budget, instanced |
+| **Ambient** | Closed forms of the tick and the place: lines and slots on the town's plan, the same on every screen, never stored or sent | Nothing on the server; the client draws the nearest under a budget, instanced |
 | **Promoted** | When something acts on an ambient person or car (hit, shot at, taken, scared off, spoken to), the server makes it an entity of the interior sector's tick at the closed form's state on that tick, and marks its slot taken so every client stops drawing the ghost | A slot in a pool sized at start-up; a brain from `bc_sim::ai`; replicated like any other entity |
 | **Released** | A promoted person out of everyone's sight and settled goes back: the slot's mark is cleared on the next tick its closed form is out of view too | Frees the pool slot |
 | **Players** | Entities always (`OPEN_CITY.md`'s S1) | As now |
@@ -187,7 +187,7 @@ What it needs, in order:
 - **A census** (`LIFE.md` 7.2): every ambient slot hashes to a stable identity (a name, a home, a job), a
   closed form.
 - **The taken set:** a fixed bit set of the slots promoted, on the server; on the wire as a compact list
-  per district, sent when it changes (a version per district, as the homes' register is).
+  per district, sent when it changes (a version per district).
 - **Promotion and release** in the interior sector's tick, from fixed pools (`no_alloc`, as every tick).
 - **Interest tiers on the wire** (`SCALE.md` C): near entities whole and delta-coded; mid as position and
   heading in a few bits; far as counts.
@@ -255,10 +255,10 @@ is one closed form, so neighbours can't disagree about it. This is `SCALE.md`'s 
 
 `SCALE.md`'s E, for the town:
 
-- **A floating origin**: `RenderOrigin` (the cylinder city's f64 origin, recentred every kilometre) for
-  the ring and the town.
+- **Drawn round the view**: the town is drawn upright where the pilot stands, so nothing is ever far from
+  the origin (`town_mesh::seen_from`).
 - **Build by distance and frame budget**: the town's blocks as chunks on a quadtree within the 3.3 km sight
-  line, built a few a frame, as `city.rs` built the cylinder's (1.5 to 4 ms a frame, 1,400 cached).
+  line, built a few a frame.
 - **The station language at three distances**, painted in bands (`bc::anime`): panels and their joints
   procedural in `station.wgsl` up close; a tower's faces as one quad each further off; past 1 km, blocks as
   boxes in the haze's painted layers.
@@ -276,7 +276,7 @@ Instancing turned out to be there already: the people and cars are pooled entiti
 each one's look in its `MeshTag`, so Bevy batches them by mesh (a frame of a stride, a car's body), and
 lamps, trees and railings are in the cells' own meshes. `?perf=1` now says what they cost: their triangles
 (not in the town's) and their batches. What grows with the crowd is the CPU's work per entity, not the
-draws. The floating origin is still to do.
+draws. The town is drawn round the view, so it needs no floating origin; what's left is `NOW.md` §fr-v1.
 
 ### 7. Start on foot (O)
 
@@ -296,7 +296,7 @@ the hub to another square, the quick way round an 18.85 km ring without a car.
 | FR0 | This plan | written |
 | F1 | The ring at 3 km, the hub on its own turn | done (protocol 42) |
 | T1 | The town's plan as a closed form on the ring's deck, its goldens | done (protocol 43) |
-| V1 | The town drawn in the station language, painted like the anime: chunks, a floating origin, level of detail; a showcase camera; the anime look made the default | done but the floating origin (protocol 47); people and cars were batched all along (below) |
+| V1 | The town drawn in the station language, painted like the anime: chunks, drawn round the view, level of detail; a showcase camera; the anime look made the default | done (protocol 47); people and cars were batched all along (below) |
 | P1 | Ambient people and traffic on the town's plan; the census | done (protocol 47) |
 | W1 | The Watch's stations, patrols and dispatch, with incidents from a test hook | done but patrols (protocol 47) |
 | P2 | Promotion and release: the taken set, the pools in the tick, the wire's tiers | the taken set (protocol 47); promotion, release and the crowd's tiers on the wire, on the server off the tick (protocol 48) |

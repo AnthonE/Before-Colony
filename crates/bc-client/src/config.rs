@@ -59,7 +59,7 @@ pub struct LaunchConfig {
     pub look: bool,
     /// The painted look (`docs/RING.md`, "The look"), unless `?look=plain` (or `?look=0`).
     pub paint: bool,
-    /// `?life=0`: no traffic or people in the city (`life.rs`), for comparing against and measuring.
+    /// `?life=0`: no traffic or people in the town (`life.rs`), for comparing against and measuring.
     pub life: bool,
     /// `?ssao=0`: no screen-space ambient occlusion (`gfx.rs`), for comparing against.
     pub ssao: bool,

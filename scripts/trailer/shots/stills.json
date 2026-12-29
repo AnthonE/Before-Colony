@@ -1,5 +1,5 @@
 {
-  "_": "The store's stills: scripts/trailer/make.sh stills. 1920x1080, moments from the gfx suite (e2e/tests/gfx.spec.ts) and a few closer in on a suit (follow), each run up to with a pre-roll. The capsule-* frames turn the camera about its eye so the suits sit high, clear of the shelf card's lettering. The city's scenes draw three frames first, not ten: each takes SwiftShader minutes at this size.",
+  "_": "The store's stills: scripts/trailer/make.sh stills. 1920x1080, moments from the gfx suite (e2e/tests/gfx.spec.ts) and a few closer in on a suit (follow), each run up to with a pre-roll. The capsule-* frames turn the camera about its eye so the suits sit high, clear of the shelf card's lettering. The town's scenes draw three frames first, not ten: they're slow in SwiftShader at this size.",
   "fps": 30,
   "size": [1920, 1080],
   "quality": "high",
@@ -25,9 +25,9 @@
     {"name": "lineup", "scene": "lineup", "cam": 2, "t": 6.2, "pre": 0.2},
     {"name": "surface-walk", "scene": "surface", "cam": 4, "t": 2.6, "pre": 1.0},
     {"name": "surface-land", "scene": "surface", "cam": 6, "t": 6.3, "pre": 0.5},
-    {"name": "city-avenue", "scene": "city", "cam": 1, "t": 6, "warm": 3},
-    {"name": "city-night", "scene": "city", "cam": 1, "t": 1900, "warm": 3},
-    {"name": "hub-gate", "scene": "markab", "cam": 4, "t": 33.9, "warm": 3},
+    {"name": "town-boulevard", "scene": "town", "cam": 1, "t": 6, "warm": 3},
+    {"name": "town-night", "scene": "town", "cam": 1, "t": 1900, "warm": 3},
+    {"name": "hub-gate", "scene": "town", "cam": 6, "t": 6, "warm": 3},
     {"name": "capsule-lineup", "scene": "lineup", "cam": 2, "t": 6.2, "pre": 0.2, "move": {"pan": true, "pitch": 0.2}},
     {"name": "capsule-salvo", "scene": "lodestars", "cam": 2, "t": 8.0, "pre": 0.2, "move": {"pan": true, "pitch": 0.18}}
   ]

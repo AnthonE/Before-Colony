@@ -1,4 +1,4 @@
-// The city's cars and people in the prepass (WebGPU's ambient occlusion, `gfx.rs`): their depth and
+// The town's cars and people in the prepass (WebGPU's ambient occlusion, `gfx.rs`): their depth and
 // normals, holding back what the main pass (`life.wgsl`) cuts out (one fading in or out, dithered; a
 // parked car's driver), which would otherwise leave a hole where the prepass's depth stands in for
 // them. Shadow passes (no PREPASS_FRAGMENT) hold nothing back, as before this shader.

@@ -1,5 +1,5 @@
 //! The base's deck in the hub over real WebTransport (`docs/RING.md`, "The base"): under survival
-//! rules (the old inside shut, as it is by default) two pilots step out of their bays' airlocks onto
+//! rules two pilots step out of their bays' airlocks onto
 //! Bay Row and each sees the other there; a suit can't be boarded from the row; and a pilot goes
 //! back in only from their own airlock's door. `/status` counts them, never where.
 
@@ -80,7 +80,6 @@ async fn pilots_step_out_onto_bay_row_see_each_other_and_go_back_in_by_their_air
     assert_eq!(b.people().len(), 1);
     let status = server.status();
     assert_eq!(status["game"]["base"]["people"], 2);
-    assert_eq!(status["game"]["city"]["people"], 0);
     let places: Vec<&str> =
         status["game"]["hangars"].as_array().unwrap().iter().filter_map(|h| h["place"].as_str()).collect();
     assert_eq!(places, ["base", "base"]);

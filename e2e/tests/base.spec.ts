@@ -1,8 +1,8 @@
 import { chromium, expect, test, type Page } from "@playwright/test";
 import { bc, collectConsole } from "./util";
 
-// The base's deck in the hub, in the browser (`scripts/e2e.sh base`: survival, the retired
-// cylinder's inside shut as it is by default, no drones; `docs/RING.md`, "The base"). A pilot walks
+// The base's deck in the hub, in the browser (`scripts/e2e.sh base`: survival, no
+// drones; `docs/RING.md`, "The base"). A pilot walks
 // to their bay's airlock and out onto Bay Row, crosses the row into the test hall to its counter,
 // and goes back to their airlock and in. Two pilots in two browsers step out of their bays and each
 // sees the other on the row. The walking is the dev hook's (a guide walks the pilot's own legs).
@@ -97,7 +97,7 @@ test("a pilot steps out onto Bay Row, into the test hall, and back into their ba
 test("two pilots step out onto Bay Row and see each other there", async ({ browser }) => {
   test.setTimeout(1_200_000);
   // Two browsers, two pilots, small windows (two software renderers share the machine; the second
-  // is a browser of its own, as `colony`'s two are).
+  // is a browser of its own).
   const small = { viewport: { width: 640, height: 360 } };
   const second = await chromium.launch(test.info().project.use.launchOptions ?? {});
   const [ca, cb] = [await browser.newContext(small), await second.newContext(small)];

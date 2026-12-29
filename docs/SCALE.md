@@ -1,6 +1,6 @@
 # Scale: what stops the world getting bigger
 
-The goal is GTA in space: one world people live in, from the city's streets to the far side of the
+The goal is GTA in space: one world people live in, from the town's streets to the far side of the
 Moon, with cars, crowds, crime and fleets, and many more players than a match holds. This is where
 the code stands against that, what breaks first, and the order to fix it in. `ARCHITECTURE.md`'s
 "Scaling path" is the short form; this is the long one, with numbers.
@@ -65,7 +65,7 @@ That is already EVE-class for one grid. The ceilings below come before that one.
   (`bc-server/src/net/session.rs`). So `--max-clients` (64) caps **connections per process**,
   not pilots flying.
 - What survival keeps is process-local: the pilot registry (`pilots.rs`), the exchange
-  (`market.rs`), the Charter Board, the Proving Ground and the homes are each a `Mutex` in this
+  (`market.rs`) and the Charter Board are each a `Mutex` in this
   process. Each is saved whole to its own JSON file, and the last writer wins. Two processes
   can't share any of them.
 
@@ -121,16 +121,16 @@ big one, and why a crowd needs another kind of record than a duelling suit.
 
 ### 6. The client: built at start-up, one f32 frame for space
 
-- **Nothing is streamed but the city.**
+- **Nothing is streamed but the town.**
   - All content is compiled into the wasm: shaders, fonts, and audio that is synthesised at boot.
   - Meshes are procedural: every suit model at every LOD, every landmark and every rock is built
     at start-up.
   - Each rock is three entities (`rocks.rs`).
   - Rocks and landmarks switch their LOD in a CPU loop over the whole set, every frame.
-  - The city alone streams: a quadtree of chunks at four LODs, built in 1.5–4 ms a frame, with
-    1,400 cached (`bc-client/src/city.rs`).
+  - The town alone streams: cells at three distances, built within the frame's budget
+    (`bc-client/src/town.rs`).
 - **No floating origin in space.**
-  - The city renders around an f64 `RenderOrigin` that re-centres every 1 km.
+  - The town is drawn round the view (`town_mesh::seen_from`).
   - Space is plain f32 world coordinates. That is fine within one 65 km sector, but not for a
     world of sectors, or a camera in one sector drawing its neighbour.
 - **No size budget for the wasm**, and no CI check on it.
@@ -140,7 +140,7 @@ big one, and why a crowd needs another kind of record than a duelling suit.
     rebuilt every frame (`people.rs`).
 
 What's in our favour: almost everything is a closed form of a seed and the tick (the bodies, the
-city, its traffic and its walkers). So **streaming the world means streaming seeds and versions,
+town, its traffic and its people). So **streaming the world means streaming seeds and versions,
 not meshes**. The client already rebuilds the field from the server's seed.
 
 ## The plan
@@ -223,11 +223,11 @@ block, each drawn and each able to be hit.
     crosses changes owner on a tick both agree on, with its state in body-local terms.
   - Bodies are already sector-local, and a suit only hands off flying free, which keeps this
     tractable.
-- **The colony's inside split along its 32 km.** Each district becomes a sector with the same
-  clock (`spawn_follower` already does one). Where the neighbours meet, the city is one closed
+- **The town split round the ring.** Each district becomes a sector with the same
+  clock. Where the neighbours meet, the town is one closed
   form, so it can't disagree with itself.
 - **Shared state out of the process:**
-  - Pilot records, homes and the Charter Board go to a database with row-level writes, such as
+  - Pilot records and the Charter Board go to a database with row-level writes, such as
     Postgres. The `PilotStore` trait is already the seam.
   - The exchange is one service with its own book, since it is one market.
   - The radio becomes a pub/sub.
@@ -238,11 +238,11 @@ block, each drawn and each able to be hit.
 
 ### E. A client that streams the world (weeks, alongside D)
 
-- **A floating origin everywhere**, generalising the city's `RenderOrigin` to space. Positions
+- **A floating origin in space.** Positions
   are f64 on the client, rendered relative to the camera, and each sector is a frame placed in
   the next one up (Earth-Moon space).
 - **Build by distance.** Rocks, landmarks and a sector's bodies are built when they come within
-  range and freed when they leave, as the city's chunks already are. Each needs a frame-time
+  range and freed when they leave, as the town's cells already are. Each needs a frame-time
   budget per frame. Instance the rocks.
 - **Content by manifest.** A sector's Welcome names its seed and content versions. Anything
   hand-made (textures, voice, music, authored interiors) is fetched over HTTP from a CDN, not

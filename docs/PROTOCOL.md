@@ -1,8 +1,16 @@
-# Before Colony wire protocol (v47)
+# Before Colony wire protocol (v50)
 
 Everything is little-endian and bit-packed LSB-first (`bc_proto::bits`). Datagrams are one QUIC
 datagram each, at most `min(1100, connection max)` bytes, and never fragmented. The first 4 bits
 of every datagram give the packet kind: `1` = input, `2` = snapshot.
+
+v50 (from v49): the retired cylinder's city is off the wire (`docs/DECISIONS.md`, 2026-12-29). The
+Welcome's COLONY, INTERIOR and STREET flags, the Hello's STREET, a snapshot's SPECTATOR and ON_FOOT flags
+with their sections, a command's `act`, the body reference's kind 2 (the city) and the event extension's
+sub-kind 3 (a training target hit) are gone, their numbers refused and not used again. A pose's strip (2
+bits) is a floor (1: 0 the base's deck, 1 the ring's), its ride 2 bits (0 on foot, 1 driving a car, 2
+knocked down), and its roll and jets are gone. On the hangar's messages, everything of the city's (its
+lifts, desks, homes, trainers and the Proving Ground's board) went with it.
 
 v49 (from v48): proximity voice (`bc_proto::voice`; the server's `voice`). Kind 5, Voice, both ways,
 one Opus frame (opaque to the wire, at most 160 B) per datagram, in whole bytes: up, the kind and
@@ -13,7 +21,7 @@ session's; over the radio their suit's entity slot, never a session's id), seq, 
 (6 B + payload, at most 166 B). The server takes only one 20 ms Opus frame (its TOC byte, RFC 6716
 §3.1) within the talker's own bucket (50 a second, 10 at once), and sends it on to whoever it
 picked: the people on the talker's floor within 30 m on foot, the live suits within the talker's
-frame's sensor range in space (none in the bay or flying inside the colony), at most 8 talkers a
+frame's sensor range in space (none in the bay), at most 8 talkers a
 listener, never an agent unless the server says so; nothing else of it, and nothing of the payload,
 is kept or logged (`/status`'s `voice` counts).
 
@@ -73,137 +81,7 @@ centred at (−16,250, −4,200, 0) and turning once every 1,903 ticks; the dock
 drum, spine and spokes on the same centre; the pilots' bays are on the drum's forward face, 400 m
 from the axis (0.4 g); and a lock-on's up is the sector's +Y (`bc_sim::world::up_at`).
 
-v39 (from v38): the walkers' codecs, for the street in the tick (`docs/OPEN_CITY.md`). No server
-walks anyone in the tick yet (that comes behind a later `--street`), so nothing below is sent by
-default. A snapshot's header flags gain ON_FOOT (bit 2): a walker's snapshot, which answers for
-their input as an own suit's does. An ON_FOOT snapshot carries two more sections after the objects:
-`foot_own`, a presence bit and then the pilot's own walker exactly (`FootOwn`: raw `f32` bits, 262
-bits on their feet), and `people`, `[1][person]` each (1 + 28 to 125 bits; 112 whole) closed by `[0]`: the
-people near, each a `PersonRecord` whole or delta-coded against a record the client acked, as
-suits' are (below, "The colony's people"). Every `InputCmd` gains `act` (1 bit, and with it a
-`FootAct`: kind 8, arg 16): what a walker does once on that command's tick. `InputCmd::neutral`
-never carries one and `InputCmd::stand_in` clears it explicitly, so a silent client's repeat never
-does it twice; four commands take 69 bytes, 100 locked on, 108 converging. The Hello's flags gain
-STREET (`1 << 2`: this client walks in the tick) and the Welcome's STREET (`1 << 6`: this server
-will walk you there).
-
-v38 (from v37): the own state carries the pilot's fed condition (`bc_sim::content::body::Fed`,
-`docs/LIFE.md`), 3 bits after the stim's clock: 0 fed, which changes nothing; 1 well fed; 2 peckish;
-3 hungry; 4 starving. Anything above 4 is invalid. The client's stat sheet adds what it does to the G
-the pilot bears, as it does the stim's, so its prediction stays exact. The own state grows from
-811..831 bits to 814..834; flying free, a full datagram now holds 39 suits on bodies whole, not 40.
-
-v37 (from v36): acks for every datagram, suits' records as deltas, and more than one datagram a
-tick (`docs/NETCODE.md`, "The wire's road"). A snapshot's header carries its datagram's number
-(`seq`, 16 bits, counted per client) and the stream it counts on (8 bits: the sector in the top two,
-the seat in the rest; 0 is a datagram with no number), so it grows from 116 bits to 140; its flags
-gain MORE (bit 1). An input packet's `ack_snapshot` (the newest tick) becomes `ack_stream` (8),
-`ack_seq` (16) and `ack_bits` (32): the newest datagram the client took on that stream and, bit `i`,
-whether it took `ack_seq − 1 − i` (below, "Acks, deltas and parts"), so four commands take 68 bytes, 99
-locked on, 107 converging. Every entity record has a delta bit after its slot: 0, the record whole
-as before (212 bits free, 195 on a rock or a landmark, 203 on the city); 1, a delta against a
-record of the same suit the client took (below). A tick may send a pilot up to three
-datagrams: the first is its snapshot, the rest (MORE) carry only more suits.
-
-v36 (from v35): no bits change, but the city does (`CITY_VERSION` 5): the Residential districts'
-buildings of one box are blocks of flats and Old Town's are rows of houses, walked in at their doors
-(`bc_sim::colony::homes`, `docs/OPEN_CITY.md`), so a pose a client a version apart would send from
-inside one is in a wall to the other. People on foot meet a home building's walls, floors and stairs
-(`city::solid`'s fine grain); suits still meet its envelope. A lift is a pose on one of a building's
-lift doors followed by one on another storey's: the plaza takes it.
-
-v35 (from v34): no bits change, but suits fly differently, so a client and server a version apart
-would predict them apart. BRAKE brakes as hard as the suit can: at once, at full thrust with
-boost's overdrive (burning as boost does) and past flight assist's G guard. Under the anime rules
-(the Welcome's ANIME) suits handle as the show's do (`bc_sim::tuning::ANIME_AGILITY`,
-`ANIME_THRUST`): they turn three times as fast, and their thrusters push every way as hard as the
-main ones ahead, half as hard again as the frame's own, with boost overdriving them all
-(`bc_sim::flight::thrusters`).
-
-v34 (from v33): the colony's rocket car, the Markab (`bc_client_core::markab`). A person's pose
-grows from 86 bits to 97: a roll (8 bits over [0, 360°)) after the pitch, what they ride takes a fifth bit
-(16: driving a Markab, its pitch and roll its body's, GROUNDED its wheels down, RUNNING its fan
-on), and two bits after it for a Markab's jets firing (lift, boost). A pose datagram is 15 bytes, a
-person in a plaza datagram 14.125. The server takes a Markab's pose where its middle is out of the
-walls, whichever way up it is, at up to 80.6 m/s.
-
-v33 (from v32): no bits change. Inside the colony a hovering suit (GRIP clear) reads a command's
-`LockOn` as one out in space does, relative to the colony's frame, which the shooter controls send
-with every command they shape (below, "Locked on"); before, the interior ignored it, so a client
-and server a version apart would fly it differently.
-
-v32 (from v31): a command that fires says how far along the crosshair the first thing the pilot sees
-is (`InputCmd::converge`, below), and the guns aim at that point.
-
-v31 (from v30): the Almagest's prototype pair (`DESIGN.md`, "The prototype pair"). `FrameId` 9 is the
-Sagittarius and 10 the Corona (still 4 bits), `WeaponKind` 21 the reactor cannon and 22 the beam
-gun (still 5 bits). A Corona's ward discs out (flying to their places or holding its field) set its
-entity's SPECIAL flag for every viewer, and its own state's SPECIAL_ACTIVE; the special's timer is
-how far they've come out (ticks, up to its deploy time). No field's state travels otherwise: a
-client stops a hostile beam at a Corona's field where SPECIAL shows it, as the server does.
-
-v30 (from v29): the suits, their weapons, the drones' side and siderium take the game's own names
-(`STORY.md`, "Voice and naming"). No bits change; the hangar's JSON (`bc_econ::wire`) carries the
-new slugs (`argo`, `altair`, `mat.siderium`, `weapon.heat_blades`, the side `almagest`), and the
-server still reads the old ones where a saved pilot or store has them (`FrameId::OLD_SLUGS`).
-
-v29 (from v28): the Welcome's last byte is the side the pilot flies for, which is the server's to
-say (below, "Control stream": a claim to the Almagest flies for the Colonies, as every human pilot does), and
-the client takes its friends and foes from it. In the own state, PARKABLE is never set inside the
-colony (its meaning only: no bits change).
-
-v28 (from v27): the death report and point defence (`PEERS.md`, "Mecha Royale"): `Kill` carries
-the weapon of the blow that breached the suit (5 bits after the killer: 0 none, else the weapon's
-kind plus one), and a missile burst's cause takes 3 bits, the new 4 being shot down by a gun's
-round. Every other cause and unknown weapon is refused.
-
-v27 (from v26): a pilot's bay on the colony's bay ring is a body (the body reference's kind 3, its
-7-bit number): a launch rides its catapult cradle in the bay's door until the grip lets go.
-Propellant grades: the own state's `grade` (2 bits, after `modules`: 0 Standard, 1 Refined,
-2 Ultra-pure, `bc_sim::content::propellant`), which multiplies the stat sheet's specific impulse;
-the hangar's `fuel` request, and a suit's `grade`. The hold's cargo takes 13 bits a kind (it was
-14: the largest hold takes 4,000 kg), so the own state shrinks by 2 bits.
-
-v26 (from v25): the enemy's gun (`docs/DESIGN.md`, "The enemy's gun"): while the own suit holds an
-arm that carried a gun (`bc_sim::content::salvage::held_gun`), the own state's secondary (its
-rounds, its ready bit and its arms' wait) is that gun's, whose trigger it has taken. Nothing new
-on the wire: the client tells which gun from the held chunk's description.
-
-v25 (from v24): specials charged by the fight (`docs/DESIGN.md`, "Specials charged by the
-fight"): the own state's special cooldown (8 bits, ticks ÷ 4) is now the special's charge (8 bits,
-in 255ths: 255 charged), since the fight takes time off it.
-
-v24 (from v23): stagger (`docs/DESIGN.md`, "Stagger"): the events' second extension (the
-extension's sub-kind 7 is now a 4-bit sub-kind of its own), whose sub-kind 0 is `Staggered`; in
-the own state, after the doom, the suit's impact (3 bits, in sixths of what it stands), the
-stagger's ticks left (5) and the designated target's impact (3 bits, 7 while it's staggered); and
-the doom in steps of 3 ticks (5 bits) rather than ticks (7). The own state grows by 9 bits, and a
-datagram still carries 37 free suits or 40 riders.
-
-v23 (from v22): doom and ejecting (`docs/DESIGN.md`, "Doom and ejecting"): the extension's
-sub-kinds 4 (`Doomed`), 5 (`Eject`) and 6 (`Blast`); the doom's ticks in the own state (7 bits,
-after the cover); `WeaponKind` 20, the reactor's blast; and the hangar frame `eject`, which any
-rules take.
-
-v22 (from v21): a suit's weathering on the roster: how worn its paint is, 0 to 7, from the life it
-has had (`bc_econ::weathering`), in the Roster flags' bits 2-4, for every client to draw.
-
-v21 (from v20): the Blast Hall, the Proving Ground off Hub Gate's square: a key place with a room
-at a suit's scale behind 40 m blast doors (new solids for everyone)
-(`content::city::CITY_VERSION` 4); its live fire, the colony's law's one exception; and the event
-for a training round scoring on one of its targets (the extension's sub-kind 3, `TargetHit`).
-
-v20 (from v19): the city's massing (crowns, setbacks, masts, roof plant: new solids for everyone)
-and its street furniture and trees (lamp posts, trunks and benches, solid to people and cars, not
-to suits) (`content::city::CITY_VERSION` 3). Nothing changes on the wire.
-
-v19 (from v18): suits standing on the colony's city, and walking it: the body reference's kind 2
-(`City`, no id), its riders placed over ±16 384 m (below).
-
-v18 (from v17): spectator snapshots, for pilots on foot in the colony's city watching the suits
-inside it (the header's SPECTATOR flag); the colony's inside keeping the outside's tick; plaza
-datagrams for pilots flying inside; and the key places' rooms in the city
-(`content::city::CITY_VERSION` 2).
+(What each version before v40 changed is in this file's git history.)
 
 ## Quantization
 
@@ -212,7 +90,7 @@ datagrams for pilots flying inside; and the key places' rooms in the city
 | Entity position | 3 × 21 bits over ±32 768 m (3.1 cm steps) |
 | Entity velocity | 3 × 14 bits over ±2 048 m/s (0.25 m/s) |
 | Entity rotation | smallest-three: 2-bit index + 3 × 10 bits |
-| Rider position (in its body's frame) | 3 × 15 bits over ±256 m on a rock, 3 × 17 bits over ±1 024 m on a landmark, 3 × 21 bits over ±16 384 m on the colony's city (1.5625 cm steps on each) |
+| Rider position (in its body's frame) | 3 × 15 bits over ±256 m on a rock, 3 × 17 bits over ±1 024 m on a landmark (1.5625 cm steps on each) |
 | Rider velocity (over its body) | 3 × 10 bits, two's complement, in steps of 32/511 m/s (6.26 cm/s; zero is exact) |
 | Own position, velocity, propellant, G-strain | raw `f32` (lossless: the client re-simulates from them) |
 | Own rotation | smallest-three at 16 bits per component |
@@ -230,7 +108,7 @@ datagrams for pilots flying inside; and the key places' rooms in the city
 | client_time_ms (echoed for RTT) | 16 |
 | count − 1 | 2 |
 | newest command's tick | 32 |
-| `count` × `InputCmd` body, newest first (ticks descend by 1) | 109 each, 171 locked on, 16 more firing, 24 more with an act |
+| `count` × `InputCmd` body, newest first (ticks descend by 1) | 108 each, 170 locked on, 16 more firing |
 
 `InputCmd` body:
 
@@ -249,7 +127,6 @@ datagrams for pilots flying inside; and the key places' rooms in the city
 | converging (a range follows) | 1 |
 | converge: how far along the aim from the pilot's eye the crosshair's point is, in quarter metres | 16 |
 | acting (a `FootAct` follows, v39) | 1 |
-| `FootAct`: kind (1 SIT, 2 STAND, 3 LIFT, 4 TAKE, 5 GET_OUT) and arg (which seat, storey or kind of vehicle) | 8 + 16 |
 
 **Converging** (`bc_sim::aim`): a pilot's client says how far along the aim the first thing under
 its crosshair is (the crosshair being the line from the frame's eye, `FrameSpec::eye`, along the
@@ -264,9 +141,7 @@ forward the aim laid flat), and the suit rolls level with `up`. The server check
 the target: the simulation caps `ref_vel` at the frame's boosted cruise, and that's all a lock-on
 can ask for. A free suit only; on a body the grip's rules fly it. Shooter controls
 (`bc_client_core::upright`, the default) send one with `ref_vel` zero and `up` the view's, so the
-stick is read in the view's axes. Inside the colony a hovering suit reads it the same way, relative
-to the colony's frame (rolled level with the colony's up whatever `up` says); a falling one, with
-GRIP set, doesn't.
+stick is read in the view's axes.
 
 Buttons, by bit: 0 FIRE_PRIMARY, 1 FIRE_SECONDARY, 2 MELEE, 3 BOOST, 4 BRAKE, 5 FLIGHT_ASSIST*,
 6 the Orrery*, 7 RCS_SHARP, 8 GRAB*, 9 STOW, 10 THROW, 11 JETTISON, 12 MODE* (the frame's mode: Aquila,
@@ -280,19 +155,12 @@ legs: x and z walk (Shift runs), and `thrust[1]` sets the stance and stays set: 
 crouches, 32 or more stands, 100 or more (standing) hops, and anything between keeps the stance it
 has, so a silent client stays crouched.
 
-Four commands fit in 69 bytes (110 + 4 × 109 bits), or 100 locked on (110 + 4 × 171), or 81 a walker's
-each with an act (110 + 4 × 133), and 120 at the most (110 + 4 × 211). A client sending several
+Four commands fit in 68 bytes (110 + 4 × 108 bits), or 99 locked on (110 + 4 × 170), and 107 at the
+most (110 + 4 × 186). A client sending several
 ticks at once sends overlapping windows two ticks apart, so each command is in two packets. States persist while a
 client is silent (the server repeats its last command, keeping only FLIGHT_ASSIST, the Orrery, GRAB,
 MODE and GRIP, and the lock-on for 30 ticks more); presses (STOW, THROW, JETTISON, MELEE, SPECIAL, BURST) act on the tick they first appear, and a
 repeated command never fires.
-
-**On foot in the tick** (v39, `bc_sim::foot`): the same command drives a walker. `thrust[2]` strides
-forward (+) or back and `thrust[0]` right (+) or left, each over 127; BOOST runs; `thrust[1]` at 100
-or more jumps; `aim`, read in the walker's frame on their strip (`(x, h, −s)`), turns their head:
-its heading the yaw, its rise the pitch. What a walker does once (sit, stand, ride a lift, take a
-vehicle, get out) is an `act` on the command for its tick; the repeats of that command in the next
-packets are for the same tick, and a stand-in for a missing one carries none.
 
 Lag compensation reaches back at most 8 ticks. A view delta of 128 or more (8 ticks) resolves at
 exactly `tick − 8`, so the 8-bit field's saturation at 15.9 ticks loses nothing.
@@ -309,22 +177,13 @@ exactly `tick − 8`, so the 8-bit field's saturation at 15.9 ticks loses nothin
 | missiles | repeated `[1][missile]` (119 bits each), closed by `[0]` |
 | entities | repeated `[1][entity]` (whole: 195 or 212 bits; a delta: 30 to about 140), closed by `[0]` |
 | objects | repeated `[1][object]` (12–232 bits each), closed by `[0]` |
-| foot own (ON_FOOT only, v39) | `[1][FootOwn]` (262 to 364 bits) or `[0]` |
-| people (ON_FOOT only, v39) | repeated `[1][person]` (whole: 112 bits; a delta: 28 to 125, about 46 at a walk), closed by `[0]` |
 
 The writer reserves room for every list terminator still owed before it writes a record, so a
 snapshot is never cut off mid-list.
 
-Header flags, by bit: 0 SPECTATOR (v18): a spectator's snapshot, sent to a pilot on foot in the
-colony's city by its inside sector (below, in "Survival: the hangar's messages": a pilot on foot
-watching the inside's suits). It has no own state and no Orrery, no events but Leave notices, no
-rocks, missiles or objects; its `ack_input_tick`, `input_health` and echo say nothing (the pilot
-sends no input). 1 MORE (v37): a tick's datagram after its first, carrying more of the suits the
+Header flags, by bit: 1 MORE (v37): a tick's datagram after its first, carrying more of the suits the
 pilot sees and nothing else (no own state, no Orrery, and its event, rock, missile and object lists
-empty). 2 ON_FOOT (v39): a walker's snapshot, the pilot on foot in the tick: after the objects come
-their own walker and the people near them (below, "The colony's people"), and its round trip and
-input health answer for their commands, as an own suit's do. Without it, those two sections
-aren't there at all.
+empty). 0 and 2 are the retired city's, never set.
 
 What fits, in the 8 800 bits of a 1 100-byte datagram: the fixed part is the header, the own state,
 the Orrery's presence bit and the five lists' terminators.
@@ -339,13 +198,10 @@ the Orrery's presence bit and the five lists' terminators.
 | A 256-byte connection (2 048 bits) | 5 / 5 | 5 / 5 |
 | Suits as deltas: at rest (1 + 30), moving (1 + about 90) | 96 (the most a snapshot lists) / about 86 | 96 / about 86 |
 
-A suit on the colony's city takes 203 bits whole (its place needs 21 bits an axis): 38 of them
-fit, the own suit flying free, and nothing else.
-
 ### Acks, deltas and parts
 
 **Acks** (`bc_proto::ack`). Each snapshot datagram is numbered per client (`seq`, the low 16 bits of
-the sector's count) on a stream: the sector in the top two bits (0 space, 1 the colony's inside), a
+the sector's count) on a stream: the sector in the top two bits (0 space), a
 count of the client's seats there in the other six, never 0, so a pilot seated again, or flying
 into the other sector, starts a stream the client can't take for the last. A client takes a
 datagram if it is newer than every one it took on that stream, or on another stream and of a newer
@@ -393,18 +249,15 @@ body's frame. A body is named by a `BodyRef`: a 2-bit kind, then an id.
 |---|---|---|
 | 0 | a rock of the debris field | 10 bits (the rock's index) |
 | 1 | a landmark (Fornax, Hermit: `bc_sim::content::landmarks`) | 4 bits (its index) |
-| 2 | the colony's city, in an interior sector (v19): its floor, its buildings and its end caps | none |
 | 3 | a pilot's bay on the colony's bay ring (v27, `bc_sim::colony::hub`): a suit launching rides its cradle | 7 bits (its number, 1–99) |
 
 Two rules keep this cheap and exact:
 - **Body poses never travel.** Rocks don't move, and come from the Welcome's field; a landmark's
-  pose is a closed form in the integer tick, from compiled content; the city stands still at an
-  interior sector's origin (its frame is the colony's own). Client and server work out the same
+  pose is a closed form in the integer tick, from compiled content. Client and server work out the same
   pose for the same tick, to the bit.
 - **A rider is never sent without its body known.** Its rock is in the field (a shattered rock
   keeps its pose: the riders on it are let go a tick later, and the next snapshot sends them
-  free), its landmark is one of the first `landmarks` of the Welcome, and the city is named only
-  in a sector the Welcome says is the colony's inside (INTERIOR). A client drops a record that
+  free), and its landmark is one of the first `landmarks` of the Welcome. A client drops a record that
   names any other.
 
 A rider's sector pose is its body's at the snapshot's tick composed with its body-frame pose: the
@@ -446,7 +299,7 @@ Own-state notes:
 - `weapon_ready` has a bit each for the primary, secondary, melee weapon and the frame's special.
 - Footing (2 bits): 0 flying free, 1 on its feet (or knees) on a body, 2 in a body's grip in the
   air; 3 is invalid. Unless it is 0, the body's `BodyRef` follows (2 bits of kind: 0 a rock and
-  its 10-bit index, 1 a landmark and its 4-bit index, 2 the colony's city, 3 a pilot's bay on the
+  its 10-bit index, 1 a landmark and its 4-bit index, 3 a pilot's bay on the
   bay ring and its 7-bit number, `bc_sim::colony::hub`), then the stance: how high the
   suit's origin rides over the surface, in sixteenths of a metre (96 crouched to 146 standing).
   Then the position, velocity, rotation and angular velocity above are in the body's frame (the
@@ -461,7 +314,7 @@ Own-state notes:
   LOCK_ACQUIRED (your missile lock), MISSILE_LOCK (someone's missile lock is on you),
   MISSILE_INCOMING (a guided missile is tracking you), PARKABLE (you're on your feet on a body, or
   resting against a rock or a landmark, slowly enough to park: a signed-in pilot who leaves now
-  stays parked there; never inside the colony, which keeps no sleepers).
+  stays parked there).
 - Charge is the primary's, as a fraction: the heavy beam rifle's charge, or on a weapon with a charged
   shot (the beam rifle) how long its trigger has been held, from the press to a full charge (1:
   let go and the charged shot, weapon kind 19, leaves). CHARGING, here and on the entity, is the
@@ -517,7 +370,7 @@ Events carry a 3-bit kind and an 8-bit age (ticks before the snapshot):
 | 4 | Clash | id, a, b |
 | 5 | Seizure | id, pilot, active |
 | 6 | Detach | id, from_hulk, source (suit slot, or hulk chunk), part, chunk (the limb) |
-| 7 | extension | 3-bit sub-kind: 0 = RockBreak {id, rock, by}; 1 = MissileBurst {id, missile id, position, cause (3 bits: hit, proximity, expired, blocked, shot down (v28))}; 2 = SystemHit {id, target (entity slot), system (4), level (2)}: a blow reached a system inside a suit; 3 = TargetHit {id, target (4 bits: one of the Blast Hall's), shooter (entity slot)}: a training round scored (v21); 4 = Doomed {id, suit}: its torso breached, its reactor going (v23); 5 = Eject {id, suit, position, velocity (3 × 14 bits over ±2 048 m/s)}: its pilot's capsule thrown clear (v23); 6 = Blast {id, suit, position}: a doomed suit blown up by its pilot, the damage arriving as Hits by weapon 20, the reactor (v23); 7 = the second extension (v24), a 4-bit sub-kind: 0 = Staggered {id, suit}: its attitude control overwhelmed, for `STAGGER_TICKS` (30) from the event's tick; 1–15 reserved |
+| 7 | extension | 3-bit sub-kind: 0 = RockBreak {id, rock, by}; 1 = MissileBurst {id, missile id, position, cause (3 bits: hit, proximity, expired, blocked, shot down (v28))}; 2 = SystemHit {id, target (entity slot), system (4), level (2)}: a blow reached a system inside a suit; 3 = none (refused; v50); 4 = Doomed {id, suit}: its torso breached, its reactor going (v23); 5 = Eject {id, suit, position, velocity (3 × 14 bits over ±2 048 m/s)}: its pilot's capsule thrown clear (v23); 6 = Blast {id, suit, position}: a doomed suit blown up by its pilot, the damage arriving as Hits by weapon 20, the reactor (v23); 7 = the second extension (v24), a 4-bit sub-kind: 0 = Staggered {id, suit}: its attitude control overwhelmed, for `STAGGER_TICKS` (30) from the event's tick; 1–15 reserved |
 
 Events repeat in every snapshot until the client acks one that carried them. `id` (the low 16 bits
 of the event sequence) lets clients de-duplicate the repeats.
@@ -543,66 +396,29 @@ answer to the bit.
 
 ## The colony's people: pose and plaza datagrams
 
-Pilots on foot in the colony's city (survival, with `--colony`) are relayed by their session tasks,
-off the sector's tick (`bc_proto::presence`; the server's `plaza`). Positions are a strip's city
-coordinates, where the city stands still: `x` along (22 bits over ±16,384 m), `s` across from the
-strip's edge (19 bits over 0–4,096 m), `h` up (15 bits over −8–248 m), all in 7.8 mm steps; the
-walker's yaw (10 bits), pitch (8 bits over ±90°), roll (8 bits over [0, 360°): a Markab's, 0 for
-anyone else), speed over the ground (6 bits, 0.2 m/s steps to 12.6), GROUNDED and RUNNING, what they
-ride (5 bits: 0 on foot, `k` + 1 on train `k` of the strip's line, 13 driving a car, 14 on a
-scooter, 15 sitting on a seat, 16 driving a Markab), and a Markab's jets firing (2 bits: the lift's,
-the tail's), 97 bits in all. A Markab's `x`, `s` and `h` are its middle, and its heading, pitch and
-roll its body's whole attitude (turned about up, its nose raised, rolled about its length), which
-every screen blends the short way round between two poses; GROUNDED is its wheels down and RUNNING
-its fan on. A rider's `x`, `s` and `h` are from their train's middle, from its
-track's middle plus 2,048 m, and from its floor: everyone draws them inside the train wherever
-their own screen has it (`transit::train` is a closed form of the tick).
+Pilots on foot in the colony, on the base's deck in the hub or in the ring's town, are relayed by their
+session tasks, off the sector's tick (`bc_proto::presence`; the server's `plaza`). A pose is on a floor, in
+the deck's own coordinates (`bc_sim::colony::deck::DeckPos`): `x` along the axis (22 bits), `s` round the
+deck (19 bits), `h` up (15 bits over −8–248 m), all in 7.8 mm steps, the two swapped between their fields on
+the ring's floor, which is longer round than across; the walker's yaw (10 bits), pitch (8 bits over ±90°),
+speed over the ground (6 bits, 0.2 m/s steps to 12.6), GROUNDED, RUNNING and STRIKING, and their ride (2
+bits: 0 on foot, 1 driving a car, 2 knocked down, the server's word alone): 85 bits in all.
 
 | Datagram | Content | Size |
 |---|---|---|
-| kind 3, Pose (client → server, 15 Hz in the city or on the base's deck) | kind (4), seq (u16), strip (2: a strip, or 3 the base's deck), the pose (97) | 15 B |
-| kind 4, Plaza (server → client: 10 Hz in the city and flying inside the colony, 2 Hz in the bay) | kind (4), the sector's tick (u32), in the city (1), floor (3), then until the bits run out: per person their session's id (16), how long before the tick their pose was heard (6 bits, 10 ms steps), the pose (97) and their heat (3: 0 to 5, the server's; v47) | 5 B + 15.25 B a person, at most 48 (737 B) |
+| kind 3, Pose (client → server, 15 Hz on a deck) | kind (4), seq (u16), floor (1: 0 the base's deck, 1 the ring's), the pose (85) | 14 B |
+| kind 4, Plaza (server → client: 10 Hz on a deck, 2 Hz in the bay) | kind (4), the sector's tick (u32), on a deck (1), floor (1), then until the bits run out: per person their session's id (16), how long before the tick their pose was heard (6 bits, 10 ms steps), the pose (85) and their heat (3: 0 to 5, the server's; v47) | 4.75 B + 13.75 B a person, at most 48 (665 B) |
 | kind 5, Voice (both ways, 50 Hz while talking; v49) | up: kind (4), flags (4: END), seq (u16), length (u8), the Opus frame; down: kind (4), flags (4: END, RADIO), the talker (u16), seq, length, the frame | up 4 B, down 6 B, + the frame (at most 160 B) |
 
-A pose is taken only if it could be: on the pilot's strip, inside the colony, out of the walls
-(`bc_sim::colony::city::solid`), no further from the last one taken than 13.5 m/s over the reach
-banked and 2 m allow (the time since the last pose earns reach, a move spends it, and up to 2 s of
-it is carried to the next: a slow page's walk, sent late and then at once, passes; a teleport
-doesn't), the first within 150 m of the strip's Hub Gate, and newer (`seq`) than the last. A rider must be inside
-their train's cars; getting on or off, within 8 m of the train while it stood with its doors open
-(within 3 s of the sector's tick). A driver's first pose must be at a motor pool
-(`bc_sim::colony::pools`), and no driver goes faster than 45.5 m/s (in a Markab, 80.6 m/s; up a
-wall, under a ceiling or in the air, so long as its middle is out of the walls). A seated pose must be on a
-seat (`bc_sim::colony::city::arrival_seats`, within 0.3 m), and stays put on it until its pilot
-stands. Anything else isn't
-passed on (`/status`'s `city.refused_poses`). Each pilot is sent the people on their strip within
-1.5 km of them, heard from in the last 5 s, nearest first; their names come once each on the
-control stream (`people`). A pilot flying a suit inside the colony is sent the people of the strip
-under the suit (over a window, the nearer strip's), within 1.5 km of it in the air, nearest first.
-The plaza's tick keeps a client's clock (and the colony's day) when none of the pilot's own
-snapshots come: in the bay, and in the city (a spectator's snapshots, below, carry no round trip).
-
-**People in the tick** (v39, `bc_proto::foot`; `docs/OPEN_CITY.md`, "The street in the tick"). A
-pilot walked in the tick (their Hello said STREET and the server's Welcome says so) sends no poses:
-they send commands, and their walker is the inside sector's, stepped by `bc_sim::foot` on the
-server and in their own prediction alike. Their snapshots say ON_FOOT and carry, after the objects:
-
-| Section | Content | Bits |
-|---|---|---|
-| foot own | present (1); strip (2); feet and velocity in the walker's frame (6 raw `f32`); yaw and pitch (2 raw `f32`); grounded (1); mode (3: 0 on foot, 1 on a train, 2 seated, 3 in a lift; 4–7 kept for kinds to come, refused); then the mode's: a train's `k` (4), its car (2) and the feet in the car's frame (3 raw `f32`); a seat (6); a lift's storey (5) and ticks left (8) | 1 + 262, 364, 268 or 275 |
-| people | per person `[1]`, their id (10: their sector-0 slot, as the plaza's), a delta bit, then whole: generation (2), strip (2) and the pose's codes as above (97); or a delta (below). `[0]` ends | whole 1 + 112 |
-
-The own walker is exact, as an own suit's state is: the predictor re-seeds from it to the bit, and
-nothing is snapped to the pose's grid (a body resting a hair above a floor, rounded down into it,
-would step up out of it every tick). A person's delta is against a record of the same person, life
-and strip the client took, `back` ticks before (8 bits, 1 to 255): the heading's change (2-bit mode:
-the same, 5 bits, 8 bits, or whole), the pitch's (the same, 4, 6, whole), whether the roll, the speed
-and the flags (grounded, running, what they ride, the jets) are the same (1 bit each, and the whole
-field if not), and the position (2-bit mode, then 3 × 6, 3 × 12 or whole) against where the
-baseline's position, carried `back` ticks at the record's own speed along its own heading, comes to
-(the heading's direction from polynomials, adds and multiplies only, so both ends agree to the bit).
-A person standing still is 29 bits with their continuation bit; at a walk, 47 or so. A delta whose
-baseline the client hasn't got is refused (`NoBaseline`).
+A pose is taken only if it could be: on the pilot's floor, out of the walls
+(`bc_sim::colony::deck::solid`), no further from the last one taken than 13.5 m/s (45.5 driving) over the
+reach banked and 2 m allow (the time since the last pose earns reach, a move spends it, and up to 2 s of
+it is carried to the next: a slow page's walk, sent late and then at once, passes; a teleport doesn't),
+the first within 150 m of where they came in, and newer (`seq`) than the last. Anything else isn't passed
+on (`/status` counts them). Each pilot is sent the people on their floor within 1.5 km of them, heard from
+in the last 5 s, nearest first; their names come once each on the control stream (`people`). The plaza's
+tick keeps a client's clock (and the colony's day) when none of the pilot's own snapshots come: in the bay
+and on a deck.
 
 ## Control stream
 
@@ -611,8 +427,8 @@ prefix, except the hangar's (tag 11), which may carry up to 64 KiB.
 
 | Tag | Message | Direction |
 |---|---|---|
-| 1 | Hello {version, pilot kind, frame, faction, name ≤ 16 B, flags (1 SIGN_IN, 2 RESUME, 4 STREET), resume token (32 B, only with RESUME)} | client → server (first frame) |
-| 2 | Welcome {version, client slot, tick, tick_hz, sector, orrery_allowed, max_datagram, field_seed, field_rocks, flags (1 SIGNED_IN, 2 WOKE, 4 SURVIVAL, 8 ANIME, 16 COLONY, 32 INTERIOR, 64 STREET, 128 OPEN_SPACE), landmarks (u8), faction (u8: the side flown for)} | server → client (again on moving between sectors) |
+| 1 | Hello {version, pilot kind, frame, faction, name ≤ 16 B, flags (1 SIGN_IN, 2 RESUME), resume token (32 B, only with RESUME)} | client → server (first frame) |
+| 2 | Welcome {version, client slot, tick, tick_hz, sector, orrery_allowed, max_datagram, field_seed, field_rocks, flags (1 SIGNED_IN, 2 WOKE, 4 SURVIVAL, 8 ANIME, 128 OPEN_SPACE), landmarks (u8), faction (u8: the side flown for)} | server → client (again on moving between sectors) |
 | 3 | Reject {reason: 1 version, 2 full, 3 bad hello, 4 frame not allowed, 5 sign-in failed, 6 sign-in required, 7 resume token expired, 8 no signature in time} | server → client |
 | 4 | Roster {entity slot, pilot kind, name (empty = left), flags (1 VERIFIED, 2 ASLEEP, bits 2-4 the suit's weathering 0-7, 32 PILL, 64 PAINTED, 128 DECAL), then its paint (u16, when PAINTED) and its decal's id (u8, when DECAL) (v49)} | server → client |
 | 5 | Respawn {frame} | client → server |
@@ -702,27 +518,24 @@ Client → server (`Request`):
 | `scrap` | `item` | melt one down for half its materials |
 | `fuel` | `grade` (`standard`, `refined`, `ultra`) | fill the suit's tank with that grade from the stores (what it has of another is pumped back to the stores first; a launch tops up from the suit's own grade) |
 | `paint` | `paint` {`body`, `trim`, `accent` (paint slugs), `eye` (a glow's), `decal` (a decal's, or `none`; left out: none)} | in the bay, the suit standing there: paint it, paid from the bay's credits for each thing that changes (`livery::PAINT_CR`). A paint, glow or decal that comes with a cosmetic needs the pilot's wallet to hold it (the server's read). Refused with a `note` otherwise; the hangar answers (v49) |
-| `order` | `item`, `side` (`buy`, `sell`), `price`, `qty`, `rest` | a limit order on the exchange; `rest: true` leaves what doesn't fill on the book (desk: the Exchange floor) |
+| `order` | `item`, `side` (`buy`, `sell`), `price`, `qty`, `rest` | a limit order on the exchange; `rest: true` leaves what doesn't fill on the book |
 | `cancel_order` | `id` | |
 | `watch` | `item` (or `null`) | send that item's book and history as they change |
 | `launch` | | board and launch the suit in the bay |
-| `dock` | | take the suit home (at rest inside the dock, or inside the colony the inner gate's ring; a trainer, on the Blast Hall's gantry) |
-| `launch_inside` | | board and launch the suit into the colony through the inner gate (the colony open) |
-| `board_trainer` | | on foot at the Blast Hall's gantry's hatch in the city: board one of the Charter Board's trainers there (the pilot's hangar untouched) |
-| `trainer` | `build`: `{"kind": "board"}`, `{"kind": "bay"}` or `{"kind": "line", "line": …}` (a frame's slug) | the test range: what the gantry readies for `board_trainer` (the Board's Argo; the bay's build, new and full; a new suit of a line the colony builds). The `proving` board says which (`trainer`) (desk: the Proving Ground, the Blast Hall's room) |
-| `enter_city` | `strip` (0–2) | ride the cap lift down from the bay to that strip's Hub Gate (the colony open, and the pilot in their bay) |
-| `leave_city` | | ride the lift back up from Hub Gate to the bay |
+| `dock` | | take the suit home (at rest inside the dock) |
+| `enter_town` | | ride a spoke's lift down from the bay to the ring's town, Hub Gate's square (survival, the pilot in their bay) |
+| `leave_town` | | ride a spoke's lift back up to the bay (from its door) |
 | `enter_base` | | out through the bay's airlock onto Bay Row, the base's deck (survival, the pilot in their bay) |
 | `leave_base` | | back in through the bay's airlock (from its doorstep: the plaza's last pose within 6 m of it) |
 | `watch_board` | `on` | send the Charter Board (`charter`) as it changes, or stop |
-| `post` | `item`, `qty`, `reward`, `hours` (1–72) | post a supply contract; the reward goes into escrow (desk: the Charter Board's) |
+| `post` | `item`, `qty`, `reward`, `hours` (1–72) | post a supply contract; the reward goes into escrow |
 | `withdraw` | `id` | take one's own contract down (what it hasn't paid comes back) |
 | `deliver` | `id`, `qty` | deliver to a supply contract from the stores, paid pro rata on the spot |
-| `take_patrol` · `drop_patrol` | `id` | take a militia patrol (one at a time; desk: the Charter Board's), or give it up (anywhere) |
+| `take_patrol` · `drop_patrol` | `id` | take a militia patrol (one at a time), or give it up (anywhere) |
 | `contribute` | `work` (`second_foundry`, `militia_hangar`), `item`, `qty` | deliver to one of the colony's great works |
-| `sign` | | sign the charter (the vote open, and the pilot of standing; desk: the Charter Board's) |
-| `ace_terms` | `salvage` | the Most Wanted: take an ace's bounty as the rights to its wreck (`true`: the tugs bring it home; only with standing, unless already on those terms) or as pay (`false`, the default) (desk: The Arrival) |
-| `eat` | `dish` (`ration_bar`, `orchard_plate`, `breakfast`, `noodles`, `fish_supper`) | a dish from the colony's staff, paid for from the bay's credits (`bc_econ::food::Dish::price`; the money leaves the economy) and answered with a `note` (`NOODLE BOWL · 25 CR · FED`) and a `body`. Refused short of the price (`a noodle bowl is 25 cr`), in flight (`you can't eat in the cockpit`), or when more than half of it wouldn't fit (`you couldn't eat another bite`) (desk: The Arrival) |
+| `sign` | | sign the charter (the vote open, and the pilot of standing) |
+| `ace_terms` | `salvage` | the Most Wanted: take an ace's bounty as the rights to its wreck (`true`: the tugs bring it home; only with standing, unless already on those terms) or as pay (`false`, the default) |
+| `eat` | `dish` (`ration_bar`, `orchard_plate`, `breakfast`, `noodles`, `fish_supper`) | a dish from the colony's staff, paid for from the bay's credits (`bc_econ::food::Dish::price`; the money leaves the economy) and answered with a `note` (`NOODLE BOWL · 25 CR · FED`) and a `body`. Refused short of the price (`a noodle bowl is 25 cr`), in flight (`you can't eat in the cockpit`), or when more than half of it wouldn't fit (`you couldn't eat another bite`) |
 | `use_kit` | `kit` (`patch_kit`, `coolant`, `chaff`, `stim`) | in flight: use one from the suit's rack (the hotbar; nothing answers, the own state shows it) |
 | `eject` | `destruct` (default false) | in flight, under any rules: eject from the suit, or (`destruct`, doomed) blow it up aboard. Nothing answers but the loss (`sortie`, and under survival the tugs' `news` on the wreck 45 s on) |
 | `say` | `text` | a line on the colony's radio, to everyone connected, under any rules: control characters stripped, whitespace made single spaces, cut to 160 characters; at most 5 lines in 10 s (more get a refusing `note`). Never logged; `/status` counts them (`radio_lines`) |
@@ -734,66 +547,33 @@ Client → server (`Request`):
 | `leave_car` | `x_cm`, `s_cm` (its middle on the ring's floor, cm), `yaw_mrad` (the way it faces, mrad) | in the ring's town, out of the car the server has them holding (taken by one of these): left there for anyone, within 15 m of where the plaza has them. Refused with a `note` otherwise. A pilot holding a car who rides a lift up or goes leaves it where they last were at its wheel (v47) |
 | `take_left` | `id` (a `street` car left about's) | in the ring's town, on foot within 8 m of it: take it (another pilot's: `took_a_car` to the Watch). Gone for everyone near (v47) |
 
-**Desks** (`Request::desk`, the colony open: the Welcome's COLONY flag). A request marked with a
-desk above is that place's alone, and the server takes it only from a pilot on foot in the city
-standing in that place's room (the plaza's last pose; the whole room counts). Anywhere else
-(the bay, another desk, the street) `post`, `take_patrol`, `sign`, `ace_terms`, `eat` and `trainer` are
-refused with a `note` saying where to go (the page shows it as `CAN'T: ` and the text in capitals):
-
-| Desk | Refusal |
-|---|---|
-| the Exchange floor | `a price that waits on the book is placed at the exchange floor's counter, on charter square` (never sent: see below) |
-| the Charter Board's | `that's done in person at the charter board's desk, in its hall on charter square` |
-| The Arrival | `meals and terms for an ace's bounty are at the arrival's counter, off charter square` |
-| the Proving Ground | `the test range is picked at the proving ground's desk, in the blast hall` |
-
-An `order` with `rest: true` away from the floor isn't refused: it's taken as `rest: false` (it
-trades at once and what doesn't fill comes back), and its `note` ends `· WHAT DIDN'T FILL CAME
-BACK: AN ORDER WAITS ON THE BOOK ONLY FROM THE EXCHANGE FLOOR, ON CHARTER SQUARE`. Everything
-else (`withdraw`, `deliver`, `contribute`, `drop_patrol`, `watch_board`, `watch`, `cancel_order`,
-an order with `rest: false`, and all the hangar's work) is taken anywhere. With the colony closed
-nothing is a desk's, and the bay does it all.
-
 Items are slugs: `ore.nickel_iron`, `mat.steel`, `mat.components`, `mat.propellant` (and the
 purer grades `mat.propellant_refined`, `mat.propellant_ultra`), `part.argo.torso`,
 `weapon.beam_rifle`, `module.g_seat`. Parts are
 `head`, `torso`, `arm_l`, `arm_r`, `legs`, `backpack`. Prices are credits a tonne for ores and
 materials (quantities in kg), credits a piece for everything else.
 
-Server → client (`Update`): `place` {`place`: `hangar`, `space`, `city` or `base`, `bay`, in the city
-its `strip`, and `trainer: true` flying one of the Board's trainers (absent otherwise)}; `hangar` (credits,
+Server → client (`Update`): `place` {`place`: `hangar`, `space`, `base` or `town`, `bay`}; `hangar` (credits,
 stock, parts with their condition, the bay: `empty`, `docked` or `out` with the suit, the job
 queues with their time left); `market` (every item's bid, ask, last and volume, the pilot's
 orders, the fee); `book` {`depth`, `history`}; `note` {`text`, `ok`} answering a request (or
 news: a job done, an order filled); `sortie` {`outcome`: `docked`, `lost`, `recovered`, `text`, and docked or lost its `debrief` {`lines`:
 [{`what`, `cr`}]}: the sortie's payout sheet, credits earned positive and spent negative; the
 Charter Board's pay for the sortie is among the earnings, before the costs: `PATROL #3` for a
-patrol flown, `ACE LYRA` for an ace's bounty, each with ` · AT THE BOARD` appended when it waits
-at its desk};
-`news` {`text`} (a pilot's arrival, the Charter Board's advance, its flight certificate's rifle
-(`THE CHARTER BOARD HAS YOUR FLIGHT CERTIFICATE · ...`, once, on a pilot's first time on the
-Proving Ground's board or their first visit to the city with one), word kept for a pilot while
+patrol flown, `ACE LYRA` for an ace's bounty};
+`news` {`text`} (a pilot's arrival, the Charter Board's advance, word kept for a pilot while
 they were away; the colony's announcements); `people` {`people`: [{`id`,
-`name`}]} (in the city: the names of people seen there for the first time, by the slot the plaza's
+`name`}]} (on a deck: the names of people seen there for the first time, by the slot the plaza's
 datagrams use); `charter` (the Charter Board, while watched: the era, the contracts with their
 `task` (`{"kind": "supply", "item", "qty", "delivered"}` or `{"kind": "patrol", "bounty",
 "earned"}`), reward, paid and seconds left, the great works with what each needs and has, their
 top contributors, the pilot's standing and the charter's signatures; and the Most Wanted:
 `wanted` [{`ace`, `name`, `bounty`, `out` (flying among the drones now), `last` {`by`, `at`, unix
 seconds} (who downed it last; absent: nobody)}], `ladder` [[name, aces downed]] most first, the
-pilot's own `mine_aces` and their terms, `salvage_terms`; and `waiting` {`credits`, `goods`:
-[[item, qty]]}, what the Board holds for the pilot at its desk (a certificate's beam rifle,
-patrols' rewards, aces' bounties: `"waiting":{"credits":1500,"goods":[["weapon.beam_rifle",1]]}`),
-paid out when they stand in its hall, absent when nothing waits; watched or not, a `charter` is
-also sent after a certificate, after a sortie that counted toward the pilot's patrol (its `note`s
-come once the sortie is settled and the record kept, before the `sortie`), after an ace the pilot
-downed (paid or claimed), as what waits at the desk is handed over, and, the colony open, on
-joining while something waits there); `said` {`from`, `text`} (a line
+pilot's own `mine_aces` and their terms, `salvage_terms`; watched or not, a `charter` is also sent after a sortie that counted toward the pilot's patrol and
+after an ace the pilot downed); `said` {`from`, `text`} (a line
 on the colony's radio, the speaker's own included,
-from the moment the pilot was welcomed, in the order the server heard them); `proving` (the
-Proving Ground's board, in the colony: `course` and `drill`, the day's best as [{`name`, `ms`,
-`you`}] fastest first, `course_record` and `drill_record` the best ever, `course_par_ms` and
-`drill_par_ms`, and `mine` {`course_ms`, `drill_ms`}, the pilot's own bests; no keys of anyone's); `body`
+from the moment the pilot was welcomed, in the order the server heard them); `body`
 {`fed` (`well_fed`, `fed`, `peckish`, `hungry` or `starving`), `food_s`, `well_fed_s`} (the pilot's
 body, `docs/LIFE.md`: how fed they are, and the seconds awake the food in them, and its glow, last;
 sent on entering, after a meal, when the condition changes, and each minute on foot); `heat`
@@ -840,11 +620,9 @@ the Almagest's aces out or downed) come to every pilot as `news`, wherever they 
 The Almagest's aces (`DESIGN.md`, "Aces: the Most Wanted"): the ace out among the drones is on the
 roster (`Roster`, pilot kind 2, a drone) by its callsign while its suit is in the sector,
 downed too until its slot is let go; then the roster forgets it. The pilot who downs one hears
-`news` at once: the Charter Board's pay or, the colony open, that it waits at the Board's desk
-(`LYRA DOWNED · ITS 1,500 CR BOUNTY WAITS FOR YOU AT THE CHARTER BOARD'S DESK`), with a `hangar`
-either way; or under salvage terms that the tugs are going out for its wreck, and 45 s on the `news`
+`news` at once: the Charter Board's pay; or under salvage terms that the tugs are going out for its wreck, and 45 s on the `news`
 of what they brought home (as for a pilot's own wreck after ejecting; already out for that, the
-bounty is paid instead). Paid or claimed, a `charter` (`mine_aces`, `waiting`) comes just before
+bounty is paid instead). Paid or claimed, a `charter` (`mine_aces`) comes just before
 that first `news`.
 
 A launch puts the suit in the sector in its pilot's bay (the pilot's slot and the Welcome stay the
@@ -854,50 +632,13 @@ throws it out of the door; and `place` says `space`. Docking answers with a `sor
 `place: hangar`, or a refusing `note`. A suit destroyed out there sends `sortie: lost` at once and
 `place: hangar` once the wreck clears.
 
-Suits inside the colony (the Welcome sets COLONY): `launch_inside` seats the suit in the
-server's second sector, the colony's inside (`sector-1`, in the colony's own frame:
-`bc_sim::colony::interior`), and the server sends a new Welcome: sector 2, INTERIOR set, no field
-and no landmarks, and the client slot the inside sector knows the pilot by. Inputs go to that
-sector, its snapshots come instead, and nothing fires there but in the Blast Hall (training
-rounds, which touch no suit). `dock` at rest in the inner gate's
-ring brings the suit home, with a `sortie` and a Welcome back to sector 1 (the client slot it
-had). A client welcomed mid-session forgets what it flew in the last sector. Leaving while
-inside, the colony's tugs bring the suit back to the bay, and the pilot's next session tells them
-so once, as `news`.
-
-The Proving Ground's trainers (`docs/TRAINING.md`): `board_trainer`, on foot at the Blast Hall's
-gantry's hatch (the plaza's last pose within 12 m), seats the pilot in a trainer standing on the
-gantry, with a Welcome to sector 2 as `launch_inside` gives and `place: space, trainer: true`; the
-pilot leaves the plaza. `dock` at rest on the gantry puts them back on foot at its hatch: a `note`,
-a Welcome back to sector 1 and `place: city` (their first pose is taken at the hatch, not Hub
-Gate). Nothing comes home from a trainer, and leaving in one loses nothing. The inside's sector
-times every pilot's course and drill; each one flown or cleared comes as a `note` (`THE BOARD ·
-…`) and a new `proving`, which everyone in the colony is sent as it changes (at most every 2 s).
-
-The inside keeps the outside's tick (v18): it ticks each time sector 1 has, right after it, so the
-colony has one clock. Its snapshots, the plaza's datagrams and the trams' timetable are the same
-moment, for a pilot on foot and one in a suit.
-
-A pilot on foot in the city watches the inside's suits (v18): while they're there, the inside
-sector gives them a spectator's slot of its own (no suit; it isn't in the Welcome) and sends them
-its snapshots marked SPECTATOR, with the suits within 2.5 km of where they are (the plaza's last
-pose of theirs, in the colony's frame, moved twice a second), interpolated as any. A suit that
-leaves their view gets a Leave notice for half a second (a spectator acks nothing; its client also
-forgets a suit it stops hearing of). Up the lift, it ends, and the client forgets what it watched.
-A client takes spectator snapshots only in the city, and knows the colony's city as a body for
-them (v19: the suits standing on it ride it).
-
-The colony (the Welcome sets COLONY: a survival server run with `--colony`): from the bay,
-`enter_city` answers `place: city` with the strip, or a refusing `note`; in the city the hangar and
-the market keep coming (the Exchange floor's terminal is the bay's), and `launch` is refused.
-`leave_city` answers `place: hangar`. `enter_base` answers `place: base` (out on Bay Row: poses on
-the base's deck go to the server as in the city, its people seen only by each other, and `launch` is
-refused); `leave_base`, `place: hangar`, or a refusing `note` away from the pilot's own airlock. The
-city itself is compiled content (`bc_sim::colony::city`,
-`content::city::CITY_VERSION`), the same on every client and the server, so any change to it bumps
-the protocol version (v18: the rooms behind the key places' doors, walked into and checked as any
-of the city's walls). Walking the city is the client's own, as in the bay; where the pilot stands goes
-to the server in pose datagrams (above), for the others there to see.
+On foot in the colony: `enter_base` answers `place: base` (out on Bay Row) and `leave_base` `place: hangar`,
+or a refusing `note` away from the pilot's own airlock; `enter_town` answers `place: town` and `leave_town`
+`place: hangar`. The hangar and the market keep coming on a deck, and `launch` is refused there. The base
+and the town are compiled content (`content::base::BASE_VERSION`, `content::town::TOWN_VERSION`), the same on
+every client and the server, so any change to them bumps the protocol version. Walking is the client's own,
+as in the bay; where the pilot stands goes to the server in pose datagrams (above), for the others there to
+see.
 
 ### Setting up the sector
 

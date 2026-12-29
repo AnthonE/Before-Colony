@@ -37,33 +37,17 @@ A space mech MMO prototype.
   the Muster, the base in the hub's drum, where you meet the other pilots and the test hall, its
   first building, stands across the row. The objectives walk a new Arrival from standing at the
   Charter Board to mining, selling and arming the suit, then out after the drones and their aces.
-- **The old city, behind `--colony`.** The retired cylinder's inside is kept until it's cleared: a
-  city at full scale you walk, ride by tram and drive (or take the Markab, its rocket car, up walls
-  and along ceilings), the Proving Ground's Blast Hall, and desks that each do one thing only they
-  do: the Exchange floor, the Charter Board's hall and The Arrival. The Exchange floor is also the
-  room the Elo Pros store's traders stand in: `/floor.json` lists who's there for the store's
-  trade page (`docs/FLOOR.md`).
 
 - **Server:** Rust. One allocation-free, lock-free simulation thread per sector at 30 Hz.
 - **Client:** Bevy 0.19 compiled to WebAssembly, in the browser (WebGL2 or WebGPU).
 - **Transport:** WebTransport, HTTP/3 over QUIC. Unreliable datagrams carry inputs and snapshots.
 
-**Status:** the First Colony is being rebuilt as a ring (`docs/RING.md`). Built: the ring, its hub,
-bays, spokes and louvres, in the sector and on every screen, with a first pass at its outside;
-Gates' building pieces in the simulation; and Bay Row, out of every bay's airlock, with the test
-hall across it. The painted look (`?look=anime`) waits on the owner's sign-off; next are the base's
-buildings one at a time (the briefing room, the armoury, the mess, the Proving Ground), then the
-ring's town. The cylinder's inside, Milestone 5 (`docs/COLONY.md`), is closed by default: its
-city, the Proving Ground's course, Blast Hall and drill (`docs/TRAINING.md`), and its desks.
-Alongside the colony (`docs/ROADMAP.md`): the lock-on, the Charter Board's contracts and great works (and its pay at its desk), a floor under
-loss, the colony's radio, bigger tanks, propellant grades and the ion drive, what the mech
-games teach (doom and ejecting, stagger, a debrief, a test range, aces…), and what Mecha Royale
-teaches (guns that shoot missiles down, the HUD saying why a weapon won't fire, a death report, a
-boot that says when it's stuck, wrecks that die their own way). Milestone 4 brought
-wear and tear: the systems inside the parts, statuses, equipment modules and overhauls, and the
-world bible (`docs/STORY.md`). Milestone 3 brought survival: the hangar bay on foot, building
-suits, and the Colony Exchange (see `docs/DESIGN.md`). Milestone 2 brought the five Lodestars. One
-sector (L1 Colony Cluster). Pilots and agents fly
+**Status** (`docs/PHASES.md`): the work now is **the first hour**, end to end (`docs/NOW.md`): wake in the
+town, take a car, carry a fare, ride up to the bay, launch, kill a drone, come home and get paid. Built: the
+ring in space and on every screen, the town on its floor with its traffic, crowd and Watch, Bay Row and the
+base's first building, the hangar bay on foot, building suits, wear and tear, the Colony Exchange and the
+Charter Board, salvage and mining, the lock-on, aces, fights between pilots, liveries, proximity voice and
+the radio, and sound throughout. One sector (L1 Colony Cluster). Pilots and agents fly
 the Argo, Altair (which folds into Aquila), Antares, Algol, Canopus and
 Thuban, against Corvus and Cetus drones. Each Lodestar brings its kit and its signature:
 - **Antares:** lock-on homing missiles, and the Full Salvo.
@@ -113,8 +97,9 @@ scripts/dev.sh                   # builds the client, starts a survival sector w
 BC_RULES=arcade scripts/dev.sh   # the arcade rules instead: any frame, free respawns
 ```
 
-Open <http://127.0.0.1:8080> in Chrome or Edge, enter a callsign and LAUNCH. You come in through
-your bay's airlock: click the game to look around, walk with W/A/S/D, and press E at the
+Open <http://127.0.0.1:8080> in Chrome or Edge, enter a callsign and LAUNCH. You wake in the ring's
+town, by Hub Gate's lift: click the game to look around, walk with W/A/S/D, E takes a car, F takes a
+fare, and E at a lift's door rides up to your bay. There E works the
 fabricator, the stores' racks, the exchange terminal, the suit's console or (up the stairs, on the
 catwalk) the cockpit hatch. There E launches you into space: the catapult throws your suit out of
 your bay's own door on the hub's face, at 40 m/s on top of the door's own 40 m/s round the axis.
@@ -123,29 +108,20 @@ ring of lights off the hub's mouth and press Enter, or arm the grip (L), land on
 near its middle, walk onto the deck hatch and press Enter. Enter docks only where the HUD's marker
 says ENTER; anywhere else it opens the radio. On foot, E at the bay's terminals opens their tabs:
 the EXCHANGE sells what you brought home, and the CHARTER BOARD takes deliveries for standing. E
-at the airlock steps out onto Bay Row, and E at your own door there brings you back in. Esc opens
+at the airlock steps out onto Bay Row (E at your own door there brings you back in), and Q there
+rides back down to the town. Esc opens
 the menu and F1 (or ?) lists the controls.
-
-With the old city open (`BC_COLONY=1 scripts/dev.sh`, the server's `--colony`), E at the airlock
-rides the cap lift down to the Charter strip's Hub Gate instead (Q there first chooses the Canal
-or the Gardens strip's lift), and Q at the cockpit launches the suit into the colony, out of the
-port by its inner gate. In the city M opens its map, the trams stop at the platforms, E at a motor
-pool takes a car (R a Markab: F its fan, Space its lift jets, Shift its tail's, Q/E a roll in the
-air), and E at Hub Gate's lift brings you back up. E at a desk's counter opens its terminal, with
-the one tab that desk keeps: the Exchange floor's exchange, the Charter Board's (what it holds for
-you is paid out as you walk into its hall), The Arrival's Most Wanted, the Proving Ground's board
-and test range.
 
 `?autoplay=1` skips the title screen. Add `?autopilot=1` to watch the kit-aware drone brain fly your suit
 with the Orrery engaged (it walks to the cockpit and launches first), and, under arcade rules,
 `?frame=argo|altair|antares|algol|canopus|thuban` to pick it.
 `?quality=low|medium|high|ultra` picks a graphics tier for the visit (F10 or O cycles them; the settings
 keep the choice). Without a server,
-`?showcase=lodestars|lineup|duel|battle|pair|colony|field|sky|chase|salvage|mining|hangar|surface|city|markab|base|ring|floor`
+`?showcase=lodestars|lineup|duel|battle|pair|colony|field|sky|chase|salvage|mining|hangar|surface|town|base|ring|fx`
 plays an offline scene (`?hz=20` runs its clock slower, to see effects at a low frame rate; 1, 2… pick its cameras):
-`battle` a skirmish, `pair` the Almagest's prototypes, `markab` the rocket car's stunt in the Blast Hall, `base` the
-Muster, `ring` the Ring Deck (the station language at a suit's scale), `floor` the Exchange floor as the store shows
-it. `?look=anime` tries the painted look on the colony, its bays and halls (`docs/RING.md`, "The look"); `?look=0`
+`battle` a skirmish, `pair` the Almagest's prototypes, `town` the ring's town, `base` the
+Muster, `ring` the Ring Deck (the station language at a suit's scale), `fx` one effect alone (`scripts/fx.sh`).
+`?look=plain` turns off the painted look (`docs/RING.md`, "The look"); `?look=0`
 turns off the game's own look (its grade, vignette, lit smoke and the bay's haze), `?tonemap=tony|agx` swaps the
 tonemapper (ACES by default) and `?ssao=0` turns off the WebGPU build's ambient occlusion, for comparing.
 
@@ -167,15 +143,14 @@ self-signed certificate depends on `serverCertificateHashes` pinning, and that m
 | M · N | the chart, out to Earth-Moon space (set a course on it) · the auto-nav on the course (on/off) |
 | G · B · T · J | grab (toggle) · stow · throw · jettison |
 | U | eject: doomed, a tap ejects and a hold blows the suit up; otherwise held a second |
-| Enter | survival: dock where the HUD's marker says ENTER (into your bay: at rest inside the dock's ring of lights, or standing on the hub's deck hatch; inside the colony, at rest in the inner gate's ring; in a trainer, at rest on the Blast Hall's gantry: both with `--colony`); anywhere else, the radio |
+| Enter | survival: dock where the HUD's marker says ENTER (into your bay: at rest inside the dock's ring of lights, or standing on the hub's deck hatch); anywhere else, the radio |
 | 1–4 | survival: the rack's patch kit · coolant flush · chaff · stim |
 | 1–6 | arcade rules: respawn as Argo, Altair, Antares, Algol, Canopus or Thuban |
 | / (or Enter) | talk on the colony's radio (Enter opens it on foot, and in a suit wherever there's nothing to dock): Enter says it, Esc closes |
 | Esc · F1 or ? · F10 or O | menu · controls · graphics quality |
 
-On foot: the mouse looks, W/A/S/D walk, Shift runs, Space jumps, E uses what you look at. With
-the old city open (`--colony`), Q at the cockpit launches into the colony, and Q at the airlock
-chooses the next strip's cap lift.
+On foot: the mouse looks, W/A/S/D walk, Shift runs, Space jumps, E uses what you look at
+(`docs/CONTROLS.md` has the street's keys).
 
 Frames with missiles lock on by themselves: hold the reticle on a hostile until its bracket reads
 LOCKED, then fire.
@@ -191,16 +166,11 @@ without asking the wallet again; signing in from a second window takes the pilot
 **Logging off.** Signed in, SLEEP & DISCONNECT (or just closing the tab) leaves your Lodestar in the
 sector with you asleep in the cockpit, drifting on as it was; you wake in it when you're back. Rest
 against an asteroid first (the HUD reads PARKED) and it stays put there, hidden from sensors beyond
-400 m. Drones leave sleepers alone. Pilots of another side can hunt them, but every human
-pilot flies for the Colonies (the server decides) and friendly fire is off, so today only an agent
-flying for the Alliance could hunt yours (where PvP lives is an open decision: `docs/ROADMAP.md`).
-Flying inside the colony (with `--colony`) nothing sleeps: DOCK & DISCONNECT, and its tugs bring the suit home to
-your bay (you're told so when you're back). On foot nothing is out, and you wake in your bay.
+400 m. Drones leave sleepers alone. Pilots can hunt each other only away from the colony (5 km past its
+hull: `docs/DECISIONS.md`). On foot nothing is out: you wake where you left, in the bay or the town.
 
-Server flags: `--rules survival|arcade` (default survival), `--colony` (open the retired cylinder's
-inside under survival rules: the cap lifts down into its city, suits inside it; closed by default),
-`--data-dir DIR` (keep pilot records,
-their hangars, the exchange, the Charter Board and the Proving Ground's board in files there;
+Server flags: `--rules survival|arcade` (default survival), `--data-dir DIR` (keep pilot records,
+their hangars, the exchange and the Charter Board in files there;
 otherwise they last one run), `--craft-speed X`
 (the fabricator works X times faster, for testing), `--drones N`, `--max-clients N`,
 `--oracle local|jev`, `--mode echo`, `--siwe-domain HOST` (the host pages are served from, which
@@ -217,7 +187,7 @@ without it, nothing is. Its public half is in the log at start, for `elo.json`'s
 Records go through a `PilotStore` trait a Redis or Mongo store can implement.
 
 `scripts/dev.sh` takes its settings from the environment: `BC_RULES`, `BC_FLIGHT` (`anime|real`),
-`BC_COLONY=1` (the server's `--colony`), `BC_DATA=DIR` (the server's `--data-dir`), `BC_DRONES` (24), `BC_AGENTS` and
+`BC_DATA=DIR` (the server's `--data-dir`), `BC_DRONES` (24), `BC_AGENTS` and
 `BC_MINERS` (1 each), `BC_ORACLE` (`local|jev`).
 
 ### The Orrery with TypeSafe Jev
@@ -244,8 +214,8 @@ write your own brain as a closure: see `crates/bc-bot/src/lib.rs`. The side an a
 the server's to say, and its Welcome says it: `--faction` takes `colonies` or `alliance` (the Almagest is the
 drones' own, and a claim to it flies for the Colonies, as every human pilot does).
 
-An agent flies as a guest unless it's given a wallet: `--key agent.key` (drone, miner, flaneur,
-suit_inside) signs it in with the key in that file, made there on first use and readable by its
+An agent flies as a guest unless it's given a wallet: `--key agent.key` (drone, miner,
+flaneur) signs it in with the key in that file, made there on first use and readable by its
 owner only (`bc_bot::key`; never on the command line). It then has its own address, and its
 hangar is kept like any signed-in pilot's. `scripts/dev.sh` does it for
 every resident agent with `BC_AGENT_KEYS=dir`.
@@ -302,7 +272,7 @@ crates/bc-alloc        counting allocator for the zero-allocation proofs
 crates/bc-auth         wallet sign-in (SIWE): the message both sides build, and the server's check
 docs/                  DESIGN.md · ARCHITECTURE.md · PROTOCOL.md · NETCODE.md · SCALE.md · STORY.md (the world)
                        CONTROLS.md · LOCK.md · UI.md · PEERS.md · ROADMAP.md · RING.md (the colony's plan of record)
-                       FLOOR.md · OPEN_CITY.md · TRAINING.md · LIFE.md · COLONY.md · COLONY_LOOK.md · SUITS_INSIDE.md
+                       FREE_ROAM.md (the town) · OPEN_CITY.md · LIFE.md · FLOOR.md · PHASES.md · NOW.md · DECISIONS.md
 web/, scripts/, e2e/   page shell, build and dev scripts, Playwright tests
 ```
 

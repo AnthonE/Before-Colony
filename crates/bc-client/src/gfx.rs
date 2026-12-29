@@ -170,7 +170,7 @@ pub struct TierSettings {
     pub dust: usize,
     /// The Sun's lens flare.
     pub flare: bool,
-    /// The city's traffic and people: how many are drawn, how far (`bc_client_core::life`).
+    /// The town's traffic and people: how many are drawn, how far (`bc_client_core::life`).
     pub life: life::LifeTier,
 }
 
@@ -187,7 +187,7 @@ pub struct Gfx {
     /// The painted look, unless `?look=plain`: the colony, the town, the bays and the stations in
     /// painted bands (`bc::anime`'s `paint_bands`), the suits as they are.
     pub paint: bool,
-    /// The city's traffic and people drawn; `?life=0` hides them, to compare and to measure.
+    /// The town's traffic and people drawn; `?life=0` hides them, to compare and to measure.
     pub life: bool,
     /// Ambient occlusion where the tier and the GPU have it; `?ssao=0` turns it off, to compare.
     pub ssao: bool,

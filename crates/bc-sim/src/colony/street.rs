@@ -1,6 +1,5 @@
 //! The town's street life (`docs/FREE_ROAM.md`, P1, the ambient tier): its traffic and its people on
-//! foot as closed forms of the tick and of where you ask, as the retired cylinder's `traffic` and `walkers`
-//! were. Every client works out the same cars and the same people from the tick; nothing about them
+//! foot as closed forms of the tick and of where you ask. Every client works out the same cars and the same people from the tick; nothing about them
 //! is stored or sent, and nothing here allocates.
 //!
 //! **Traffic** runs round the ring and never across it: every lane ([`lane`]) is a loop the whole way

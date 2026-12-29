@@ -3,7 +3,7 @@
 ## What this is
 
 <!-- One paragraph: what changed and why. Start with what it closes: a docs/NOW.md label
-     ("Closes NOW.md §fr-v1"), a bug report's issue, or the owner's ask. -->
+     ("Closes NOW.md §launch-clock"), a bug report's issue, or the owner's ask. -->
 
 Closes reports: <!-- the fingerprint of each player report this genuinely fixes, one line each;
 delete the line if none -->
