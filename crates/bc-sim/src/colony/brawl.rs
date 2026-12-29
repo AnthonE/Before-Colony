@@ -194,7 +194,8 @@ impl Blows {
 /// being hit back). Asked before the blow lands.
 pub fn self_defence(striker: &Brawl, striker_id: u16, target: &Brawl, target_id: u16, tick: u32) -> bool {
     let Some(theirs) = striker.blows_from(target_id, tick) else { return false };
-    target.blows_from(striker_id, tick).is_none_or(|mine| theirs.first < mine.first)
+    // (Struck and struck back in one tick: whose came first is lost, so neither's later blows count.)
+    target.blows_from(striker_id, tick).is_none_or(|mine| theirs.first <= mine.first)
 }
 
 /// One pilot's health and their fight's state, on the tick's clock.
@@ -594,6 +595,11 @@ mod tests {
             d.hurt(1, 10 + k, 100 + u32::from(k));
         }
         assert!(d.provoked_by(10 + HURT_BY as u16 + 1, 200) && !d.provoked_by(10, 200));
+        // Hit back in the very tick they were hit: still hitting back, blow after blow.
+        let (mut d, mut e) = (Brawl::default(), Brawl::default());
+        d.hurt(BLOW, 9, 700);
+        e.hurt(BLOW, 8, 700);
+        assert!(self_defence(&d, 8, &e, 9, 720));
     }
 
     #[test]
