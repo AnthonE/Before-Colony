@@ -11,10 +11,7 @@
 
 use core::f32::consts::{FRAC_PI_2, PI};
 
-use glam::Vec3;
-
-use crate::colony::frame::{STRIPS, strip_centre};
-use crate::math::{cos, sin};
+use crate::math::sin;
 
 /// Ticks in a colony day (48 min at 30 Hz).
 pub const DAY_TICKS: u32 = 86_400;
@@ -74,14 +71,6 @@ pub fn day(t: u32, frac: f32) -> Day {
         sun_elev: (2.0 * mirror_beta).min(FRAC_PI_2),
         lamps: 1.0 - smooth(daylight / LAMPS_OUT),
     }
-}
-
-/// The way to the sun from land strip `strip`, in the colony's own frame: up from the strip
-/// (towards the window overhead), leaning to +X by the sun's elevation.
-pub fn key_light(strip: usize, d: &Day) -> Vec3 {
-    let a = strip_centre(strip % STRIPS);
-    let up = Vec3::new(0.0, -cos(a), -sin(a));
-    Vec3::X * cos(d.sun_elev) + up * sin(d.sun_elev)
 }
 
 #[cfg(test)]
@@ -162,20 +151,6 @@ mod tests {
             } else if (DAWN / 2..=DAWN + DAY + DUSK / 2).contains(&a) {
                 assert_eq!(d.lamps, 0.0, "out from the dawn's middle to the dusk's, but not at {a}");
             }
-        }
-    }
-
-    #[test]
-    fn the_sun_stands_over_each_strip_from_the_plus_x_side() {
-        let d = day(0, 0.0);
-        for k in 0..STRIPS {
-            let l = key_light(k, &d);
-            assert!((l.length() - 1.0).abs() < 1e-5);
-            assert!(l.x > 0.0, "the mirrors throw it from +X");
-            // Up, from strip k: towards the axis from its middle.
-            let a = strip_centre(k);
-            let up = Vec3::new(0.0, -cos(a), -sin(a));
-            assert!(l.dot(up) > 0.0);
         }
     }
 }

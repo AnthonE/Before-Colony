@@ -80,10 +80,9 @@ struct Args {
     /// Admit signed-in pilots only (agents excepted).
     #[arg(long)]
     require_auth: bool,
-    /// Where the store lists the traders on its trade page, who stand on the Exchange floor
-    /// (`none`: nobody). Default: the store's list, when wallets sign in to elopros.com
-    /// (--siwe-domain); else nobody.
-    #[arg(long)]
+    /// The store's traders stood on the Exchange floor once, in the retired cylinder's city. Kept, and
+    /// ignored, so old command lines still run.
+    #[arg(long, hide = true)]
     floor_visitors: Option<String>,
     /// `survival`: pilots build and keep their suits, and trade on the exchange; `arcade`: any
     /// frame, free respawns.
@@ -103,14 +102,10 @@ struct Args {
     /// Reports `POST /bugs` takes from one address in ten minutes (behind nginx, its X-Real-IP).
     #[arg(long, default_value_t = bc_server::bugs::Limits::default().per_address)]
     reports_per_address: u32,
-    /// Open the colony's inside: the bays' airlocks lead to the cap lifts, down into the
-    /// cylinder's city, and suits fly inside it. That inside is retired (`docs/RING.md`): it's
-    /// closed by default and kept behind this flag for the browser suites until it's cleared.
-    /// (Arcade rules have no colony to open.)
-    #[arg(long)]
+    /// These opened and closed the retired cylinder's city. Kept, and ignored, so old command lines
+    /// still run.
+    #[arg(long, hide = true)]
     colony: bool,
-    /// The colony was open by default once, and this closed it; it's closed by default now. Kept
-    /// so old command lines still run.
     #[arg(long, hide = true)]
     no_colony: bool,
     /// Where a new pilot wakes (survival): on the street in the ring's town, their bay up the
@@ -151,19 +146,6 @@ enum Switch {
 impl Switch {
     fn on(self) -> bool {
         self == Switch::On
-    }
-}
-
-/// The store's list of traders to stand on the Exchange floor: `--floor-visitors` as given (`none`:
-/// nobody), else the store's own when wallets sign in to it (a deployment serving the store's page).
-fn floor_visitors(flag: Option<&str>, siwe_domains: &[String]) -> Option<String> {
-    match flag {
-        Some("none" | "") => None,
-        Some(url) => Some(url.to_string()),
-        None => siwe_domains
-            .iter()
-            .any(|d| d == "elopros.com")
-            .then(|| bc_server::config::STORE_VISITORS.to_string()),
     }
 }
 
@@ -233,12 +215,7 @@ fn main() -> anyhow::Result<()> {
             per_address: args.reports_per_address.max(1),
             ..bc_server::bugs::Limits::default()
         },
-        colony: args.rules == Ruleset::Survival && args.colony,
         start: args.start,
-        floor_visitors: floor_visitors(
-            args.floor_visitors.as_deref(),
-            &bc_server::config::split_list(&args.siwe_domain),
-        ),
         limits: bc_server::net::admit::Limits {
             connections: args.max_connections.max(1),
             quic_connections: args
@@ -265,17 +242,10 @@ fn main() -> anyhow::Result<()> {
             "--dev-hooks: the dev HTTP takes /dev/incident and /dev/scare (never in a deployment)"
         );
     }
-    match (args.rules, args.colony) {
-        (Ruleset::Survival, true) => {
-            tracing::info!("the colony's inside is open (--colony): its cap lifts run")
-        }
-        (Ruleset::Survival, false) => {
-            tracing::info!(
-                "the colony's inside is closed while the ring is built (--colony opens the old one)"
-            )
-        }
-        (Ruleset::Arcade, true) => tracing::warn!("--colony: arcade rules have no colony to open"),
-        (Ruleset::Arcade, false) => tracing::info!("the colony is closed: arcade rules have no colony"),
+    if args.colony || args.no_colony || args.floor_visitors.is_some() {
+        tracing::warn!(
+            "--colony, --no-colony and --floor-visitors do nothing now: the old cylinder's city is gone"
+        );
     }
     // Two workers are plenty: all game work happens on the dedicated sector thread.
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
@@ -301,15 +271,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_stores_traders_come_with_the_stores_sign_in() {
-        let store = ["game.elopros.com".to_string(), "elopros.com".to_string()];
-        assert_eq!(floor_visitors(None, &store).as_deref(), Some(bc_server::config::STORE_VISITORS));
-        assert_eq!(floor_visitors(None, &["127.0.0.1:8080".to_string()]), None);
-        assert_eq!(floor_visitors(Some("none"), &store), None);
-        assert_eq!(
-            floor_visitors(Some("http://127.0.0.1:3600/floor/x/visitors"), &[]).as_deref(),
-            Some("http://127.0.0.1:3600/floor/x/visitors")
-        );
+    fn command_lines_from_before_the_city_went_still_start() {
+        let a = Args::parse_from(["bc-server", "--colony", "--no-colony", "--floor-visitors", "none"]);
+        assert!(a.colony && a.no_colony && a.floor_visitors.is_some());
     }
 
     #[test]

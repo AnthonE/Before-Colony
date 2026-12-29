@@ -37,7 +37,7 @@ fn walk_to_the_plaza(
         if n.is_multiple_of(2) {
             seq = seq.wrapping_add(1);
             let mut buf = [0u8; 64];
-            let len = PosePacket { seq, pose: pose_of(ground.strip, w) }.encode(&mut buf).unwrap();
+            let len = PosePacket { seq, pose: pose_of(ground.floor, w) }.encode(&mut buf).unwrap();
             let sent = PosePacket::decode(&buf[..len]).unwrap();
             let now = t0 + Duration::from_secs_f32(n as f32 * DT);
             assert_eq!(plaza.accept(id, sent.seq, sent.pose, now, n), Verdict::Taken, "{:?}", sent.pose);
@@ -52,14 +52,14 @@ fn the_ticks_walker_walks_from_hub_gate_to_every_place_and_the_plaza_takes_it() 
     for (i, p) in PLACES.iter().enumerate() {
         let plaza = Plaza::default();
         let id = i as u16 + 1;
-        let ground = CityGround { strip: p.strip, stage: Stage(0) };
-        let (gate, _) = place_door(place(&format!("hub_gate_{}", p.strip + 1)).unwrap().1);
-        plaza.enter_at(id, "Kai", p.strip, gate);
-        let mut w = Walker::at(CityPos::new(p.strip, gate.1, gate.0, 0.0).walker(), Vec3::X);
+        let ground = CityGround { strip: p.floor, stage: Stage(0) };
+        let (gate, _) = place_door(place(&format!("hub_gate_{}", p.floor + 1)).unwrap().1);
+        plaza.enter_at(id, "Kai", p.floor, gate);
+        let mut w = Walker::at(CityPos::new(p.floor, gate.1, gate.0, 0.0).walker(), Vec3::X);
         for _ in 0..15 {
             w.tick(&ground, &Stride::default());
         }
-        let mut g = Guide::new(route_to_place(p.strip, ground.place(w.feet), i), None);
+        let mut g = Guide::new(route_to_place(p.floor, ground.place(w.feet), i), None);
         let n = walk_to_the_plaza(&plaza, id, &ground, &mut w, &mut g, 30 * 400);
         assert!(n > 0, "{} is somewhere", p.name);
     }

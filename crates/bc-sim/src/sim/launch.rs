@@ -10,9 +10,6 @@
 //! - [`Sim::dock`](super::Sim::dock) takes a suit that has come to rest in the dock out of the
 //!   sector again, and says what it brings home ([`Homecoming`]): what's left of it, its hold,
 //!   whatever it has in hand, and the bounties it earned.
-//! - Inside the colony a suit can also come in at the Blast Hall's gantry
-//!   ([`Sim::launch_at`](super::Sim::launch_at), [`LaunchAt::Gantry`]): one of the Charter Board's
-//!   trainers, standing on the gantry's pad (`colony::hall`). It docks back there.
 //! - A suit its pilot left parked in a landmark's hide spot outlives the server:
 //!   [`Sim::park_record`](super::Sim::park_record) says where it stands and what it carries
 //!   ([`ParkRecord`]), and [`Sim::restore_sleeper`](super::Sim::restore_sleeper) puts it back
@@ -23,46 +20,13 @@ use bc_proto::{CARGO_KINDS, ChunkDesc, Faction, FrameId, InputCmd, NO_CHUNK, Par
 use glam::{Quat, Vec3};
 
 use super::Sim;
-use crate::bodies::{Bodies, Body, Shape};
+use crate::bodies::{Bodies, Body};
 use crate::colony::hub::{BAY_RIDE_LOCAL, BAYS, bay_pose, bay_ride_rot, is_bay};
 use crate::content::{Grade, Kits, Modules, Systems, frame, weapon};
 use crate::ground::{self, Anchor, CROUCH_STANCE, Footing, STANCE};
 use crate::handle::SuitId;
-use crate::math::{cos, floor, look_rotation, quat_normalize, sin};
+use crate::math::{floor, quat_normalize};
 use crate::suits::{ALL_MOUNTS, NO_SPOT, Usage};
-
-/// Launches into the colony are spread round the inner gate, a place apart each.
-const LAUNCH_PLACES: u32 = 12;
-
-/// Where the `n`th suit comes into the colony from the bays: round the inner gate, nose down the
-/// colony, its head towards the axis (up, in there).
-fn inner_launch_pose(n: u32) -> (Vec3, Quat) {
-    use crate::colony::interior::INNER_GATE;
-    let a = (n % LAUNCH_PLACES) as f32 * core::f32::consts::TAU / LAUNCH_PLACES as f32;
-    let pos = INNER_GATE + Vec3::new(0.0, cos(a) * 40.0, sin(a) * 40.0);
-    (pos, look_rotation(Vec3::X, crate::colony::frame::up_at(pos)))
-}
-
-/// Where on the Blast Hall's gantry a trainer stands: its origin, a stance over the pad's middle,
-/// facing in toward the targets, upright.
-fn gantry_pose() -> (Vec3, Quat) {
-    use crate::colony::{frame::up_at, hall};
-    let up = up_at(hall::gantry());
-    let (pos, _, _) = ground::place(&Shape::city(), hall::gantry() + up * STANCE, STANCE);
-    (pos, look_rotation(hall::gantry_facing(), up))
-}
-
-/// Where a suit launched into the sector comes in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LaunchAt {
-    /// From its pilot's bay, by number (the session's, `bc_sector::Launch`): in space, riding the bay's
-    /// catapult cradle in its door until its pilot lets go; inside the colony, by the inner gate.
-    Bay(u8),
-    /// Inside the colony, at the Blast Hall's gantry (`colony::hall`): one of the Charter Board's
-    /// trainers, standing on the gantry's pad facing in, gripping until its pilot is heard from.
-    /// It docks back there (`hall::in_gantry`), not at the inner gate.
-    Gantry,
-}
 
 /// A suit as its pilot built it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -158,10 +122,10 @@ pub struct ParkRecord {
 
 impl Sim {
     /// Launches `loadout` from a bay, flown by `pilot` (a bay of its own each, round the ring, for
-    /// tests and scenarios: the sector launches each pilot from theirs, [`launch_at`]). `None` if
+    /// tests and scenarios: the sector launches each pilot from theirs, [`launch_from`]). `None` if
     /// the sector is full, the frame isn't one pilots fly, or there's no torso.
     ///
-    /// [`launch_at`]: Self::launch_at
+    /// [`launch_from`]: Self::launch_from
     pub fn launch(
         &mut self,
         frame_id: FrameId,
@@ -170,42 +134,29 @@ impl Sim {
         loadout: &Loadout,
     ) -> Option<SuitId> {
         let bay = (self.spawn_counter % BAYS + 1) as u8;
-        self.launch_at(frame_id, faction, pilot, loadout, LaunchAt::Bay(bay))
+        self.launch_from(frame_id, faction, pilot, loadout, bay)
     }
 
-    /// Launches `loadout` [`at`](LaunchAt) its pilot's bay (in space, riding its cradle; inside the
-    /// colony, by the inner gate), or inside the colony at the Blast Hall's gantry as a trainer.
-    /// `None` as [`launch`](Self::launch), for a gantry outside the colony or a frame without legs
-    /// to stand on it, and for a bay the ring doesn't have.
-    pub fn launch_at(
+    /// Launches `loadout` from its pilot's bay `bay` (the session's, `bc_sector::Launch`), riding the
+    /// bay's catapult cradle in its door until its pilot lets go. `None` as
+    /// [`launch`](Self::launch), and for a bay the ring doesn't have.
+    pub fn launch_from(
         &mut self,
         frame_id: FrameId,
         faction: Faction,
         pilot: PilotKind,
         loadout: &Loadout,
-        at: LaunchAt,
+        bay: u8,
     ) -> Option<SuitId> {
         let spec = frame(frame_id);
-        let gantry = at == LaunchAt::Gantry;
-        if !spec.playable
-            || loadout.parts[Part::Torso as usize] <= 0.0
-            || (gantry && (!self.interior() || !spec.has_legs()))
-            || matches!(at, LaunchAt::Bay(n) if !is_bay(n))
-        {
+        if !spec.playable || loadout.parts[Part::Torso as usize] <= 0.0 || !is_bay(bay) {
             return None;
         }
         let id = self.suits.allocate(frame_id, faction, pilot)?;
         self.spawn_counter += 1;
         // In its bay's cradle, as the bay stands this tick.
-        let cradle = match at {
-            LaunchAt::Bay(n) if !self.interior() => Some((n, bay_pose(n, self.tick, 0.0))),
-            _ => None,
-        };
-        let (pos, rot) = match (at, cradle) {
-            (LaunchAt::Gantry, _) => gantry_pose(),
-            (_, Some((_, pose))) => (pose.to_world(BAY_RIDE_LOCAL), pose.rot * bay_ride_rot()),
-            (LaunchAt::Bay(_), None) => inner_launch_pose(self.spawn_counter),
-        };
+        let pose = bay_pose(bay, self.tick, 0.0);
+        let (pos, rot) = (pose.to_world(BAY_RIDE_LOCAL), pose.rot * bay_ride_rot());
         let i = id.idx();
         self.suits.place(i, frame_id, pos, rot, self.tick);
         for (hp, (max, f)) in self.suits.part_hp[i].iter_mut().zip(spec.part_hp.iter().zip(loadout.parts)) {
@@ -227,41 +178,23 @@ impl Sim {
         let tank = crate::tuning::tank_cap(spec, &self.suits.tuning[i]);
         let f = &mut self.suits.flight[i];
         f.propellant = loadout.propellant.clamp(0.0, tank);
-        f.vel = rot * Vec3::Z * crate::colony::interior::INNER_LAUNCH_SPEED;
-        if let Some((n, pose)) = cradle {
-            // Standing in its bay's door, carried round with it, its grip held: it rides there
-            // until its pilot lets go, and is thrown out of the door.
-            let a = Anchor {
-                body: Body::Bay(n),
-                local: BAY_RIDE_LOCAL,
-                rot: bay_ride_rot(),
-                stance: STANCE,
-                ..Anchor::default()
-            };
-            ground::derive(&pose, &a, f);
-            (self.suits.footing[i], self.suits.anchor[i]) = (Footing::Grounded, a);
-            self.suits.input[i] =
-                InputCmd { aim: rot * Vec3::Z, buttons: FLIGHT_ASSIST | GRIP, ..InputCmd::default() };
-        } else if gantry {
-            // On its feet on the pad, at rest, its grip held: it stands there until its pilot is
-            // first heard from.
-            f.vel = Vec3::ZERO;
-            let a = Anchor { body: Body::City, local: pos, rot, stance: STANCE, ..Anchor::default() };
-            (self.suits.footing[i], self.suits.anchor[i]) = (Footing::Grounded, a);
-            self.suits.trainer.set(i, true);
-            self.suits.input[i] =
-                InputCmd { aim: rot * Vec3::Z, buttons: FLIGHT_ASSIST | GRIP, ..InputCmd::default() };
-        } else if self.interior() {
-            // Until its pilot is first heard from, flight assist holds it at the gate: the colony's
-            // pull would otherwise take it down to the floor while their page catches up.
-            self.suits.input[i] =
-                InputCmd { aim: rot * Vec3::Z, buttons: FLIGHT_ASSIST, ..InputCmd::default() };
-        }
+        // Standing in its bay's door, carried round with it, its grip held: it rides there until its
+        // pilot lets go, and is thrown out of the door.
+        let a = Anchor {
+            body: Body::Bay(bay),
+            local: BAY_RIDE_LOCAL,
+            rot: bay_ride_rot(),
+            stance: STANCE,
+            ..Anchor::default()
+        };
+        ground::derive(&pose, &a, f);
+        (self.suits.footing[i], self.suits.anchor[i]) = (Footing::Grounded, a);
+        self.suits.input[i] =
+            InputCmd { aim: rot * Vec3::Z, buttons: FLIGHT_ASSIST | GRIP, ..InputCmd::default() };
         Some(id)
     }
 
-    /// Takes suit `id` into the hangar: it must be alive, awake and at rest in the dock (a trainer,
-    /// on the Blast Hall's gantry). What it brings home; it's gone from the sector.
+    /// Takes suit `id` into the hangar: it must be alive, awake and at rest in the dock. What it brings home; it's gone from the sector.
     pub fn dock(&mut self, id: SuitId) -> Option<Homecoming> {
         if !self.suits.valid(id) {
             return None;

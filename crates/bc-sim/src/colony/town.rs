@@ -1,5 +1,5 @@
 //! The ring's town (`docs/FREE_ROAM.md`, T1): its streets, blocks and buildings as a closed form of
-//! where you ask, as the cylinder's city was. Nothing is stored. A block is worked out from its cell
+//! where you ask. Nothing is stored. A block is worked out from its cell
 //! round the ring and its column across it with an integer hash and plain `f32` arithmetic, the same
 //! to the bit on every machine, so the server checks a pose against the same walls every client draws
 //! and walks.
@@ -610,10 +610,6 @@ pub fn stands_clear(x: f32, t: f32) -> bool {
     let (e, s) = (0.4, deck_s(t));
     !crate::colony::deck::solid(RING, Vec3::new(x - e, 0.05, -s - e), Vec3::new(x + e, 1.8, -s + e))
 }
-
-/// What a `bc_econ::wire::Wake`'s `home` says when it's a spot on the town's floor ([`pack_spot`])
-/// and not a home's bed: no home's id has these bits (`colony::homes::HomeId` keeps to 29).
-pub const WAKE_IN_TOWN: u32 = u32::MAX;
 
 /// A spot on the town's floor in two `u16`s: `x` in 32nds of a metre from −1,024 m, and `t` round the
 /// ring in 65,536ths of its round (0.29 m). How a pilot's wake there is sent.

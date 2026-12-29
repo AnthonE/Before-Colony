@@ -14,7 +14,7 @@
 
 use glam::Vec3;
 
-use crate::city_mesh::CityMesh;
+use crate::piece_mesh::PieceMesh;
 use crate::station::{
     ARROWS, BACK, BAND, CANAL, CHARTER, CHEVRONS, DARK, GARDENS, LANES, ORANGE, Scale, Sign, Surface, WHITE,
     YELLOW, colour,
@@ -297,8 +297,8 @@ impl Layout {
     /// The deck's solids as the renderer's vertex arrays (`r` the surface, `g` the paint, `b` the
     /// flags, `a` a seed; UVs metres across the face: on an axis-aligned face the deck's own
     /// coordinates in its plane, so panels line up from one block to the next).
-    pub fn mesh(&self) -> CityMesh {
-        let mut m = CityMesh::default();
+    pub fn mesh(&self) -> PieceMesh {
+        let mut m = PieceMesh::default();
         for (i, block) in self.blocks.iter().enumerate() {
             let colour = colour(block.surface, block.paint, block.flags, ((i * 97 + 13) % 251) as u8);
             let mid = block.centre();
@@ -320,14 +320,14 @@ impl Layout {
 
     /// The rim's glass, one pane down the deck's length from the rim's wall to the trough's foot,
     /// facing into the hall (UVs metres across and along it).
-    pub fn glass(&self) -> CityMesh {
+    pub fn glass(&self) -> PieceMesh {
         let (w, l) = (HALF_WIDTH, HALF_LENGTH);
         let top = Vec3::new(-w, 0.0, -l);
         let down = Vec3::new(RIM_X + w, TROUGH, 0.0);
         let along = Vec3::Z * 2.0 * l;
         let n = glass_normal();
         let corners = [top, top + along, top + along + down, top + down];
-        CityMesh {
+        PieceMesh {
             positions: corners.iter().map(|q| q.to_array()).collect(),
             normals: vec![n.to_array(); 4],
             uvs: vec![[0.0, 0.0], [2.0 * l, 0.0], [2.0 * l, down.length()], [0.0, down.length()]],
@@ -449,7 +449,7 @@ mod tests {
     use super::*;
     use crate::station::stencils;
 
-    fn triangles(m: &CityMesh) -> impl Iterator<Item = [usize; 3]> + '_ {
+    fn triangles(m: &PieceMesh) -> impl Iterator<Item = [usize; 3]> + '_ {
         m.indices.chunks(3).map(|t| [t[0] as usize, t[1] as usize, t[2] as usize])
     }
 
@@ -473,7 +473,7 @@ mod tests {
     }
 
     /// A ray from `from` along `dir`: the nearest face it meets, and that face's normal.
-    fn hit(m: &CityMesh, from: Vec3, dir: Vec3) -> Option<(f32, Vec3)> {
+    fn hit(m: &PieceMesh, from: Vec3, dir: Vec3) -> Option<(f32, Vec3)> {
         let mut best: Option<(f32, Vec3)> = None;
         for [i, j, k] in triangles(m) {
             let (a, b, c) =

@@ -4,8 +4,7 @@
 
 use bc_econ::charter::CharterView;
 use bc_econ::exchange::Depth;
-use bc_econ::proving::{BoardView, Trainer};
-use bc_econ::wire::{self, HangarView, HomesView, MarketView, Outcome, Place, Request, Update};
+use bc_econ::wire::{self, HangarView, MarketView, Outcome, Place, Request, Update};
 use bc_econ::{Bay, Debrief, Item, Material};
 use bc_proto::control::encode_hangar;
 
@@ -15,22 +14,11 @@ pub struct HangarState {
     pub place: Option<Place>,
     /// Their bay's number.
     pub bay: u8,
-    /// In the city: the land strip they're on.
-    pub strip: Option<u8>,
-    /// Flying one of the Charter Board's trainers, from the Blast Hall's gantry (and, just docked
-    /// it, on foot there).
-    pub trainer: bool,
     pub view: Option<HangarView>,
     pub market: Option<MarketView>,
     /// The Charter Board (while the pilot is looking at it).
     pub charter: Option<CharterView>,
-    /// The Proving Ground's board (in the colony, where the server keeps it up to date: forgotten
-    /// back in the bay).
-    pub proving: Option<BoardView>,
-    /// The held homes of the buildings near the pilot in the city (`docs/OPEN_CITY.md`): the rest
-    /// are free.
-    pub homes: HomesView,
-    /// Into the city by waking at home (H3): where they get up, until the city's started there.
+    /// Into the town by waking there: where they get up, until the town's started there.
     pub wake: Option<bc_econ::wire::Wake>,
     /// The pilot's body (`bc_econ::body`): how fed they are, and for how long.
     pub body: Option<bc_econ::body::BodyView>,
@@ -75,7 +63,7 @@ pub struct HangarState {
     pub crowd: (Vec<bc_econ::wire::Promoted>, Vec<bc_econ::wire::Placed>, u32),
     pub crowd_heard: u64,
     pub news: Vec<String>,
-    /// In the city: the names of the people seen there, by the slot the plaza knows them by.
+    /// On foot: the names of the people seen there, by the slot the plaza knows them by.
     pub people: std::collections::HashMap<u16, String>,
     /// The colony's radio: who said what, oldest first (any rules). The UI takes it.
     pub said: Vec<(String, String)>,
@@ -89,22 +77,14 @@ pub struct HangarState {
 }
 
 impl HangarState {
-    /// Takes in an update. Whether the pilot just came back from the sector into the hangar, or
-    /// left the city (where they watched the suits inside the colony): what they saw is done with.
+    /// Takes in an update. Whether the pilot just came back from the sector into the hangar: what
+    /// they saw is done with.
     pub fn apply(&mut self, update: Update) -> bool {
         self.version += 1;
         match update {
-            Update::Place { place, bay, strip, trainer, wake } => {
-                let back = (self.place == Some(Place::Space) && place == Place::Hangar)
-                    || (self.place == Some(Place::City) && place != Place::City);
-                // Out of a trainer onto the hall's floor, it's still where they came from.
-                let from_trainer = self.trainer && place == Place::City;
-                (self.place, self.bay, self.strip) = (Some(place), bay, strip);
-                self.trainer = trainer || from_trainer;
-                self.wake = wake;
-                if place == Place::Hangar {
-                    self.proving = None;
-                }
+            Update::Place { place, bay, wake } => {
+                let back = self.place == Some(Place::Space) && place == Place::Hangar;
+                (self.place, self.bay, self.wake) = (Some(place), bay, wake);
                 return back;
             }
             Update::Hangar(view) => self.view = Some(view),
@@ -132,8 +112,6 @@ impl HangarState {
                 }
             }
             Update::Said { from, text } => self.said.push((from, text)),
-            Update::Proving(view) => self.proving = Some(view),
-            Update::Homes(view) => self.homes = view,
             Update::Body(view) => self.body = Some(view),
             Update::Street { near, districts, lanes } => {
                 self.taken.apply(&near, districts, lanes);
@@ -175,35 +153,9 @@ impl HangarState {
         self.body.map(|b| b.fed)
     }
 
-    /// Whether the pilot came into the city out of a trainer (at the Blast Hall's gantry, not down
-    /// the lift at Hub Gate), and is still on foot there: what puts them at the gantry's hatch.
-    pub fn off_a_trainer(&self) -> bool {
-        self.trainer && self.place == Some(Place::City)
-    }
-
-    /// What the Blast Hall's gantry readies for the pilot, by name: the test range's pick (the
-    /// Proving Ground's board carries it), the Charter Board's Argo till they pick another.
-    pub fn trainer_name(&self) -> String {
-        let pick = self.proving.as_ref().map_or(Trainer::Board, |p| p.trainer);
-        let frame = |line| bc_sim::content::frame_name(line).to_uppercase();
-        match pick {
-            Trainer::Board => "THE CHARTER BOARD'S ARGO".into(),
-            Trainer::Bay => match self.view.as_ref().map(|v| &v.bay) {
-                Some(Bay::Docked { suit }) => format!("YOUR {}, AS BUILT", frame(suit.line)),
-                _ => "YOUR BAY'S BUILD".into(),
-            },
-            Trainer::Line { line } => format!("A NEW {}", frame(line)),
-        }
-    }
-
     /// On foot in the hangar bay.
     pub fn in_hangar(&self) -> bool {
         self.place == Some(Place::Hangar)
-    }
-
-    /// On foot in the colony's city.
-    pub fn in_city(&self) -> bool {
-        self.place == Some(Place::City)
     }
 
     /// On foot out on the base's deck, out of the bay's airlock (`docs/RING.md`).
@@ -219,12 +171,6 @@ impl HangarState {
     /// Credits, as last told.
     pub fn credits(&self) -> u64 {
         self.view.as_ref().map_or(0, |v| v.credits)
-    }
-
-    /// Whether the Proving Ground's board holds a time of the pilot's own (the server's word:
-    /// what earns the Charter Board's flight certificate).
-    pub fn has_certificate(&self) -> bool {
-        self.proving.as_ref().is_some_and(|p| p.mine.any())
     }
 
     /// Whether the bay's suit (standing in it, or out) has every weapon its frame carries fitted:
@@ -246,13 +192,6 @@ impl HangarState {
     /// The Almagest's aces the pilot has downed, as the Charter Board last told it.
     pub fn aces_downed(&self) -> u32 {
         self.charter.as_ref().map_or(0, |c| c.mine_aces)
-    }
-
-    /// Whether the Charter Board holds something for the pilot at its desk (a certificate's rifle,
-    /// a patrol's reward, an ace's bounty), as it last told it: the server tells it as it's put
-    /// there and as it's handed over.
-    pub fn board_holds(&self) -> bool {
-        self.charter.as_ref().is_some_and(|c| c.waiting.is_some())
     }
 
     /// Whether the pilot has siderium in their stores, or a job making it.
@@ -287,15 +226,15 @@ mod tests {
         assert_eq!(wire::decode::<Request>(p), Some(Request::Launch));
 
         let mut h = HangarState::default();
-        let place = |place, strip, trainer| Update::Place { place, bay: 7, strip, trainer, wake: None };
-        assert!(!h.apply(place(Place::Hangar, None, false)));
+        let place = |place| Update::Place { place, bay: 7, wake: None };
+        assert!(!h.apply(place(Place::Hangar)));
         assert!(h.in_hangar());
-        assert!(!h.apply(place(Place::Space, None, false)));
-        assert!(h.apply(place(Place::Hangar, None, false)), "back from the sector");
-        assert!(!h.apply(place(Place::City, Some(2), false)));
-        assert!(h.in_city() && h.strip == Some(2));
-        assert!(h.apply(place(Place::Hangar, None, false)), "up from the city");
-        assert!(!h.apply(place(Place::City, Some(2), false)));
+        assert!(!h.apply(place(Place::Space)));
+        assert!(h.apply(place(Place::Hangar)), "back from the sector");
+        assert!(!h.apply(place(Place::Town)));
+        assert!(h.in_town());
+        assert!(!h.apply(place(Place::Hangar)), "up from the town");
+        assert!(!h.apply(place(Place::Base)));
         h.apply(Update::Note { text: "MADE 80 kg STEEL".into(), ok: true });
         assert_eq!(h.notes.len(), 1);
         assert_eq!(h.version, 7);
@@ -305,43 +244,14 @@ mod tests {
         h.apply(Update::Body(bc_econ::body::BodyView { fed: peckish, food_s: 2_400, well_fed_s: 0 }));
         assert_eq!(h.fed(), Some(peckish));
         assert_eq!(h.body.map(|b| b.food_s), Some(2_400));
-        // Into a trainer from the city, and out of it onto the hall's floor; then up the lift.
-        assert!(!h.off_a_trainer());
-        assert!(h.apply(place(Place::Space, None, true)), "the city's watching is done with");
-        assert!(h.trainer && !h.off_a_trainer());
-        assert!(!h.apply(place(Place::City, Some(0), false)));
-        assert!(h.off_a_trainer(), "on foot at the gantry");
-        h.apply(Update::Proving(bc_econ::proving::Board::default().view("", 0)));
-        assert!(h.proving.is_some());
-        h.apply(place(Place::Hangar, None, false));
-        assert!(!h.trainer && !h.off_a_trainer());
-        assert!(h.proving.is_none(), "the board's the colony's");
     }
 
-    #[test]
-    fn the_gantry_names_the_trainer_picked() {
-        let mut h = HangarState::default();
-        assert_eq!(h.trainer_name(), "THE CHARTER BOARD'S ARGO", "before the board's word");
-        h.apply(Update::Hangar(HangarView::of(&bc_econ::Hangar::starter(), 0)));
-        let mut board = bc_econ::proving::Board::default().view("", 0);
-        h.apply(Update::Proving(board.clone()));
-        assert_eq!(h.trainer_name(), "THE CHARTER BOARD'S ARGO");
-        // The suits by their names.
-        let name = |f| bc_sim::content::frame_name(f).to_uppercase();
-        board.trainer = Trainer::Bay;
-        h.apply(Update::Proving(board.clone()));
-        assert_eq!(h.trainer_name(), format!("YOUR {}, AS BUILT", name(bc_proto::FrameId::Argo)));
-        board.trainer = Trainer::Line { line: bc_proto::FrameId::Antares };
-        h.apply(Update::Proving(board));
-        assert_eq!(h.trainer_name(), format!("A NEW {}", name(bc_proto::FrameId::Antares)));
-    }
-
-    /// What the objectives read off the server's word: a certificate, a suit armed, standing, aces
+    /// What the objectives read off the server's word: a suit armed, standing, aces
     /// downed, siderium.
     #[test]
     fn the_objectives_read_the_servers_word() {
         let mut h = HangarState::default();
-        assert!(!h.has_certificate() && !h.armed() && !h.smelting(), "nothing told yet");
+        assert!(!h.armed() && !h.smelting(), "nothing told yet");
         assert_eq!((h.standing(), h.aces_downed()), (0, 0));
         // The worn Argo an Arrival is handed hasn't its beam rifle; a complete one, docked or out, is
         // armed.
@@ -358,32 +268,12 @@ mod tests {
         whole.bay = Bay::Empty;
         h.apply(Update::Hangar(HangarView::of(&whole, 0)));
         assert!(!h.armed(), "no suit in the bay");
-        // A time of their own on the Proving Ground's board.
-        let mut board = bc_econ::proving::Board::default().view("", 0);
-        h.apply(Update::Proving(board.clone()));
-        assert!(!h.has_certificate());
-        board.mine.drill_ms = Some(60_000);
-        h.apply(Update::Proving(board.clone()));
-        assert!(h.has_certificate());
-        board.mine = bc_econ::proving::Bests { course_ms: Some(150_000), drill_ms: None };
-        h.apply(Update::Proving(board));
-        assert!(h.has_certificate(), "the course counts as well");
         // The Charter Board's word.
         let mut charter = bc_econ::Board::new().view("a", 0);
         charter.standing = 120;
         charter.mine_aces = 2;
-        h.apply(Update::Charter(charter.clone()));
-        assert_eq!((h.standing(), h.aces_downed()), (120, 2));
-        assert!(!h.board_holds());
-        charter.waiting = Some(bc_econ::charter::Waiting {
-            credits: 0,
-            goods: vec![(Item::Weapon(bc_proto::WeaponKind::BeamRifle), 1)],
-        });
-        h.apply(Update::Charter(charter.clone()));
-        assert!(h.board_holds(), "a certificate's rifle at its desk");
-        charter.waiting = None;
         h.apply(Update::Charter(charter));
-        assert!(!h.board_holds(), "handed over");
+        assert_eq!((h.standing(), h.aces_downed()), (120, 2));
         // Siderium: a job making it, or some in the stores.
         let siderium = Item::Material(Material::Siderium);
         let mut view = HangarView::of(&starter, 0);

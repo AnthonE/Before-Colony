@@ -81,7 +81,7 @@ pub use conceal::{
 };
 pub use detection::Sight;
 pub use doom::{DOOM_PER_TORSO, DOOM_TICKS, Doom, EJECT_SPEED, Ejected};
-pub use launch::{Homecoming, LaunchAt, Loadout, ParkRecord};
+pub use launch::{Homecoming, Loadout, ParkRecord};
 pub use sleep::{Gone, PARK_SPEED, PARKED_VISUAL, SleeperFate};
 
 /// A pending hit, applied in the damage phase.
@@ -325,26 +325,11 @@ impl Sim {
         }
     }
 
-    /// Sets the command a player's suit will use next tick. Inside the colony nothing fires but in
-    /// the Blast Hall: elsewhere those buttons never reach the tick ([`Sim::step`]).
+    /// Sets the command a player's suit will use next tick.
     pub fn set_input(&mut self, id: SuitId, cmd: InputCmd) {
         if self.suits.valid(id) {
             self.suits.input[id.idx()] = cmd;
         }
-    }
-
-    /// Inside the colony its law holds but in the Blast Hall (`colony::hall::weapons_free`): any
-    /// other suit's weapons' buttons are cleared before the tick, from where it is as the tick
-    /// starts (as its pilot's prediction clears them).
-    fn colony_law(&mut self) {
-        let mut alive = core::mem::take(&mut self.iter_bits);
-        alive.copy_from(&self.suits.alive);
-        for i in alive.iter() {
-            if !crate::colony::hall::weapons_free(self.suits.flight[i].pos) {
-                self.suits.input[i].buttons &= !bc_proto::buttons::FIRE_MASK;
-            }
-        }
-        self.iter_bits = alive;
     }
 
     /// In its bay's cradle a suit does nothing but wait for the catapult: its weapons' buttons and
@@ -376,12 +361,8 @@ impl Sim {
     }
 
     /// Who's out in open space this tick, past the colony's reach (`colony::reach`), from where the
-    /// tick's flight left them: every hit and lock after it asks [`party`](Self::party). (Inside
-    /// the colony nobody is: nothing there strikes a suit anyway.)
+    /// tick's flight left them: every hit and lock after it asks [`party`](Self::party).
     fn reach_step(&mut self) {
-        if self.interior() {
-            return;
-        }
         let s = &mut self.suits;
         for i in s.used.iter() {
             let open = s.alive.get(i) && !crate::colony::reach::in_reach(s.flight[i].pos);
@@ -408,12 +389,6 @@ impl Sim {
     #[inline]
     pub fn harms(&self, by: usize, on: usize) -> bool {
         crate::colony::reach::harms(self.cfg.law, self.cfg.friendly_fire, self.party(by), self.party(on))
-    }
-
-    /// This sector is the colony's inside (`colony::interior`).
-    #[inline]
-    pub fn interior(&self) -> bool {
-        self.cfg.world == crate::colony::interior::WorldKind::Interior
     }
 
     /// Sets what a suit's pilot has earned (a signed-in pilot, back in a new suit, keeps theirs).
@@ -448,14 +423,7 @@ impl Sim {
             self.squad_logic();
         }
         self.ai_step(t);
-        // Inside the colony, weapons are safe by its law but in the Blast Hall: elsewhere there no
-        // special, lock, shot, missile or blade starts (their buttons never get this far), and
-        // what's fired in the hall stays in it, touching no suit (`colony::hall`).
-        if self.interior() {
-            self.colony_law();
-        } else {
-            self.bay_law();
-        }
+        self.bay_law();
         self.specials_step(t);
         self.flight_step(t);
         self.chunk_step(t);
@@ -806,7 +774,6 @@ impl Sim {
             + (s.cargo_total_kg(i) + held + tuned.module_kg) as i32;
         let drone = s.pilot[i] == PilotKind::Drone;
         let mut mods = tuning::flight_mods(&tuned, self.cfg.flight, drone, extra_mass_kg);
-        mods.interior = self.interior();
         mods.main *= tuning::sputter(&tuned, t, i as u16);
         // A scrammed reactor powers no ion drive (the owner's client knows for how long).
         if s.status[i].scram > 0 {
@@ -868,10 +835,8 @@ impl Sim {
         for i in used.iter() {
             self.suits.retune(i);
         }
-        // Every body where it is this tick (inside the colony, its city). It borrows only the
-        // field, so the suits can move.
-        let interior = self.interior();
-        let bodies = Bodies::at(&self.field, self.landmarks(), t).inside(interior);
+        // Every body where it is this tick. It borrows only the field, so the suits can move.
+        let bodies = Bodies::at(&self.field, self.landmarks(), t);
         for i in used.iter() {
             let asleep = self.suits.sleeping.get(i);
             self.suits.ion_load[i] = 0.0;
@@ -882,7 +847,7 @@ impl Sim {
                 f.pos += f.vel * DT;
                 self.field.collide(prev, f);
                 bodies.collide_landmarks(prev, f, None);
-            } else if asleep && !interior && self.suits.footing[i] != ground::Footing::Aloft {
+            } else if asleep && self.suits.footing[i] != ground::Footing::Aloft {
                 // Nobody's flying it (`sleep`): held to its body, or drifting.
                 sleep::sleeper_drift(&mut self.suits, &bodies, i);
             } else {

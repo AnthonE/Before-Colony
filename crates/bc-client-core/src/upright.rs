@@ -63,13 +63,9 @@ pub fn flies(p: &Predictor, world: &World, buttons: u16) -> bool {
         && p.form.frame != FrameId::Aquila
 }
 
-/// The ground's up where the predicted suit is, at tick `tick`: inside the colony, toward its axis;
-/// out in space with the grip armed (`grip`), the surface it's coming down to; else the sector's.
+/// The ground's up where the predicted suit is, at tick `tick`: with the grip armed (`grip`), the surface it's coming down to; else the sector's.
 pub fn ground(p: &Predictor, tick: u32, grip: bool) -> Vec3 {
     let s = &p.state;
-    if p.interior() {
-        return up_at(s.pos);
-    }
     if grip && let Some(h) = surface_hint(&p.bodies(tick), s) {
         return h.normal;
     }
@@ -137,9 +133,7 @@ pub fn shape(cmd: InputCmd, up: Vec3, ctx: &InputContext) -> InputCmd {
     if nose.angle_between(cmd.aim) > RCS_ANGLE || s.ang_vel.length() > RCS_SPIN {
         out.buttons |= RCS_SHARP;
     }
-    // Falling inside the colony, the hover's keys are its own (Space climbs, C sinks).
-    let falling = p.interior() && cmd.pressed(GRIP);
-    if cmd.lockon.is_some() || falling || !flies(p, ctx.world, cmd.buttons) {
+    if cmd.lockon.is_some() || !flies(p, ctx.world, cmd.buttons) {
         return out;
     }
     // The wire's own numbers, so the stick is read back exactly as it's meant.

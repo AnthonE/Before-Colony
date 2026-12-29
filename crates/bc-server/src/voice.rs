@@ -6,14 +6,14 @@
 //! each listener the server picked. The cull is the server's: a client never receives a frame from
 //! beyond the reach, so nobody can listen past it (zero bytes, not quieter bytes).
 //!
-//! - **On foot** (a city strip, the base's deck, the ring's town): the people on the talker's floor
+//! - **On foot** (the base's deck, the ring's town): the people on the talker's floor
 //!   within [`FOOT_M`] ([`crate::plaza::Plaza::near`]), through the air. The talker is named by their
 //!   plaza id (their session's), which the people near already know them by.
 //! - **In space**: the suits within the talker's sensor range (as tuned: its sensors' upgrades and
 //!   damage, `bc_sim::tuning`) whose pilots are at the controls, over the radio. The talker is
 //!   named by their suit's entity slot, as the roster does, never by a session's id; no position
 //!   goes with it. Nothing goes out from, or to, a wreck, an ejected pilot or a suit asleep.
-//! - In the hangar bay, and flying inside the colony: nobody is heard, and nobody hears (not yet).
+//! - In the hangar bay: nobody is heard, and nobody hears (not yet).
 //!
 //! Each listener hears at most [`LANES`] talkers at once; a lane is a talker's until their last
 //! frame or [`LANE_QUIET`] of quiet, and only a copy sent holds it. Agents hear nobody unless the
@@ -384,7 +384,7 @@ impl Mouth {
         }
     }
 
-    /// A frame from where nobody hears (the bay, a wreck, inside the colony): counted, not sent.
+    /// A frame from where nobody hears (the bay, a wreck): counted, not sent.
     pub fn nowhere(&self) {
         Relay::add(&self.relay.stats.nowhere);
     }

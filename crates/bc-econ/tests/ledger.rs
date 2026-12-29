@@ -64,17 +64,11 @@ enum Op {
     Wait {
         secs: u64,
     },
-    /// The Charter Board sees a pilot's flight certificate (once each: a rifle from the colony's
-    /// desk while it has one, else its worth).
-    Certify {
-        who: usize,
-    },
     /// A pilot downs one of the Almagest's aces, and the colony pays its bounty (into the hangar, or at
     /// the Board's desk).
     PayAce {
         who: usize,
         ace: u8,
-        at_desk: bool,
     },
 }
 
@@ -89,8 +83,7 @@ fn op() -> impl Strategy<Value = Op> {
         3 => (0..4usize, 0..12usize, 1..3_000u64).prop_map(|(who, nth, qty)| Op::Deliver { who, nth, qty }),
         1 => (0..4usize, 0..4usize).prop_map(|(who, nth)| Op::Withdraw { who, nth }),
         1 => (0..8_000u64).prop_map(|secs| Op::Wait { secs }),
-        1 => (0..4usize).prop_map(|who| Op::Certify { who }),
-        1 => (0..4usize, 0..9u8, any::<bool>()).prop_map(|(who, ace, at_desk)| Op::PayAce { who, ace, at_desk }),
+        1 => (0..4usize, 0..9u8).prop_map(|(who, ace)| Op::PayAce { who, ace }),
     ]
 }
 
@@ -168,7 +161,6 @@ proptest! {
                 Op::Collect { who } => {
                     hangars[who].collect(&mut ex, TRADERS[who]);
                     board.collect(&mut hangars[who], TRADERS[who]);
-                    board.collect_at_desk(&mut hangars[who], TRADERS[who]);
                 }
                 Op::Post { who, item, qty, reward } => {
                     let item = items()[item];
@@ -192,14 +184,9 @@ proptest! {
                     now += secs;
                     board.tick(now, &ex);
                 }
-                Op::Certify { who } => {
-                    let first = !hangars[who].certified;
-                    let news = board.certify(&mut hangars[who], TRADERS[who], &mut ex);
-                    prop_assert_eq!(news.is_some(), first);
-                }
-                Op::PayAce { who, ace, at_desk } => {
+                Op::PayAce { who, ace } => {
                     board.ace_downed(ace, TRADERS[who], "P", now);
-                    let _ = board.pay_ace(&mut hangars[who], ace, TRADERS[who], at_desk);
+                    let _ = board.pay_ace(&mut hangars[who], ace, TRADERS[who]);
                 }
             }
             let (c, g) = ledger(&hangars, &ex, &board);
@@ -221,7 +208,6 @@ proptest! {
             ex.cancel_all(t);
             hangars[k].collect(&mut ex, t);
             board.collect(&mut hangars[k], t);
-            board.collect_at_desk(&mut hangars[k], t);
         }
         prop_assert_eq!(ex.escrowed(), (0, BTreeMap::new()));
         prop_assert_eq!(board.held(), (0, BTreeMap::new()));

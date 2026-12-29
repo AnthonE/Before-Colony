@@ -37,7 +37,7 @@ async fn out(http: &str, name: &str) -> anyhow::Result<BotClient> {
 
 /// Standing on the deck at `at`.
 fn standing(at: DeckPos) -> PersonPose {
-    PersonPose { strip: BASE_DECK, x: at.x, s: at.s, h: at.h, grounded: true, ..PersonPose::default() }
+    PersonPose { floor: BASE_DECK, x: at.x, s: at.s, h: at.h, grounded: true, ..PersonPose::default() }
 }
 
 /// Steps both for `secs`.
@@ -74,7 +74,7 @@ async fn pilots_step_out_onto_bay_row_see_each_other_and_go_back_in_by_their_air
     // Each sees the other, by name, at their airlock: the next bay's along the row.
     let seen = a.people();
     assert_eq!(seen.len(), 1, "{seen:?}");
-    assert_eq!((seen[0].1.as_str(), seen[0].2.strip), ("Pagan", BASE_DECK));
+    assert_eq!((seen[0].1.as_str(), seen[0].2.floor), ("Pagan", BASE_DECK));
     let want = out_of_the_airlock(bay_b);
     assert!((seen[0].2.x - want.x).hypot(seen[0].2.s - want.s) < 0.05, "{:?} vs {want:?}", seen[0].2);
     assert_eq!(b.people().len(), 1);

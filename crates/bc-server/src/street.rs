@@ -282,7 +282,7 @@ pub struct Sent {
 
 /// On foot, for taking a car.
 fn afoot(pose: &PersonPose) -> Result<(), &'static str> {
-    if pose.strip != RING_DECK || pose.driving() {
+    if pose.floor != RING_DECK || pose.driving() {
         return Err("on foot, at a car's side: that's where it's taken from");
     }
     Ok(())
@@ -297,7 +297,7 @@ impl Street {
     /// `tick`: true if it could be, and that person is down from now (false too if they already
     /// are).
     pub fn hit(&self, person: u32, pose: &PersonPose, tick: u32) -> bool {
-        if pose.strip != RING_DECK || !pose.driving() {
+        if pose.floor != RING_DECK || !pose.driving() {
             return false;
         }
         let t = town::town_t(pose.s);
@@ -351,7 +351,7 @@ impl Street {
     /// within hail of their car, not down and not already gone. They're off the street from now
     /// (till [`Street::set_down`], or [`FARE_TICKS`]); the lift whose square they stood in.
     pub fn pick_up(&self, person: u32, pose: &PersonPose, tick: u32) -> Option<u16> {
-        if pose.strip != RING_DECK || !pose.driving() || pose.speed > 3.0 {
+        if pose.floor != RING_DECK || !pose.driving() || pose.speed > 3.0 {
             return None;
         }
         let t = town::town_t(pose.s);
@@ -458,7 +458,7 @@ impl Street {
         pose: &PersonPose,
         tick: u32,
     ) -> Result<u32, &'static str> {
-        if pose.strip != RING_DECK || !x.is_finite() || !s.is_finite() || !yaw.is_finite() {
+        if pose.floor != RING_DECK || !x.is_finite() || !s.is_finite() || !yaw.is_finite() {
             return Err("there's nowhere there to leave a car");
         }
         if apart((x, s), (pose.x, pose.s)) > LEAVE_REACH {
@@ -582,7 +582,7 @@ impl Street {
         inner.get_up(tick);
         for p in poses {
             let fast = p.speed.abs() >= SCARE_SPEED;
-            if p.strip != RING_DECK || !p.driving() || !fast || !colony_watch::where_people_walk(p.x, p.s) {
+            if p.floor != RING_DECK || !p.driving() || !fast || !colony_watch::where_people_walk(p.x, p.s) {
                 continue;
             }
             let (fx, fs) = bc_sim::car::forward(p.yaw);
@@ -681,7 +681,7 @@ mod tests {
 
     /// Standing (or at the wheel: `ride`) at `(x, s)` on the ring's floor.
     fn at(x: f32, s: f32, ride: u8) -> PersonPose {
-        PersonPose { strip: RING_DECK, x, s, ride, grounded: true, ..PersonPose::default() }
+        PersonPose { floor: RING_DECK, x, s, ride, grounded: true, ..PersonPose::default() }
     }
 
     /// What `street` sends a pilot at `s` who was last sent `sent`: the districts, and the lanes.

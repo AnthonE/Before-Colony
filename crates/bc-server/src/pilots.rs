@@ -228,13 +228,6 @@ pub struct PilotRecord {
     /// Survival: the suit asleep in a landmark's hide spot, kept for the next server run.
     #[serde(default)]
     pub parked: Option<ParkedSuit>,
-    /// Their best times at the Proving Ground, as the server checked them.
-    #[serde(default)]
-    pub proving: bc_econ::proving::Bests,
-    /// Survival: word for the pilot when they're next back, told then as news (what the colony's
-    /// tugs did with the suit they left flying inside the colony).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub word: Vec<String>,
     /// Survival: the pilot's body on the wall clock (`bc_econ::body`), kept asleep. An old record
     /// wakes an Arrival.
     #[serde(default)]
@@ -265,14 +258,13 @@ pub struct TownSpot {
 
 /// Where a pilot who left the town at `spot` wakes there (`bc_sim::colony::town::wake_spot`: the
 /// spot, out of any wall; else at the nearest Watch station's door), as the place's wake tells the
-/// client (its `home` [`WAKE_IN_TOWN`](bc_sim::colony::town::WAKE_IN_TOWN), its `x` and `s` the
-/// spot packed: `town::pack_spot`), and where the plaza has them come in: `(s, x)` on the ring's
+/// client (the spot packed: `town::pack_spot`), and where the plaza has them come in: `(s, x)` on the ring's
 /// deck.
 pub fn town_wake(spot: TownSpot) -> (bc_econ::wire::Wake, (f32, f32)) {
     use bc_sim::colony::town;
     let (px, pt) = town::wake_spot(spot.x, town::town_t(spot.s));
     let (x, t) = town::unpack_spot((px, pt));
-    (bc_econ::wire::Wake { home: town::WAKE_IN_TOWN, s: pt, x: px, storey: 0 }, (town::deck_s(t), x))
+    (bc_econ::wire::Wake { s: pt, x: px }, (town::deck_s(t), x))
 }
 
 impl PilotRecord {
@@ -288,8 +280,6 @@ impl PilotRecord {
             seen_unix: now,
             hangar: None,
             parked: None,
-            proving: bc_econ::proving::Bests::default(),
-            word: Vec::new(),
             body: bc_econ::body::Body::default(),
             town: None,
             heat: 0.0,
@@ -892,7 +882,6 @@ mod tests {
         assert_eq!(again, r);
         // Woken there: told so in the wake, and come in there.
         let (wake, (s, wx)) = town_wake(r.town.unwrap());
-        assert_eq!(wake.home, town::WAKE_IN_TOWN);
         let (ux, ut) = town::unpack_spot((wake.x, wake.s));
         assert!((ux - x).abs() < 0.05 && (ut - t).abs() < 0.2 && ux == wx && town::deck_s(ut) == s);
         // In a wall: out of it.

@@ -46,7 +46,7 @@ pub const RUN_REACH: f32 = 3.5;
 
 /// Where `b` lies from `a` over their floor, `(x, s)`, m (round the decks the short way).
 fn offset(a: &PersonPose, b: &PersonPose) -> (f32, f32) {
-    let ds = match a.strip {
+    let ds = match a.floor {
         RING_DECK => deck::round_from(RING, a.s, b.s),
         BASE_DECK => deck::round_from(BASE, a.s, b.s),
         _ => b.s - a.s,
@@ -60,9 +60,9 @@ fn apart(a: &PersonPose, b: &PersonPose) -> f32 {
     dx.hypot(ds)
 }
 
-/// On foot: nothing ridden or driven, not sitting (as `bc_client_core::brawl` has it).
+/// On foot: not driving (as `bc_client_core::brawl` has it).
 fn afoot(p: &PersonPose) -> bool {
-    !p.driving() && p.riding().is_none() && !p.seated() && !p.down()
+    !p.driving() && !p.down()
 }
 
 /// Where a striker stood for a blow, if what they say of it (`(x, s)` on their floor, the way they
@@ -140,7 +140,7 @@ pub fn runs_down(
         victim
             .iter()
             .filter(|(at, v)| fresh(at) && afoot(v))
-            .any(|(_, v)| d.strip == v.strip && apart(d, v) <= RUN_REACH)
+            .any(|(_, v)| d.floor == v.floor && apart(d, v) <= RUN_REACH)
     });
     if near { Ok(()) } else { Err("nobody there") }
 }
@@ -438,7 +438,7 @@ mod tests {
     fn at(dx: f32, ds: f32) -> PersonPose {
         let (x, t) = town::out_of_the_lift(0);
         let s = town::deck_s(t) + ds;
-        PersonPose { strip: RING_DECK, x: x + dx, s, yaw: FRAC_PI_2, grounded: true, ..PersonPose::default() }
+        PersonPose { floor: RING_DECK, x: x + dx, s, yaw: FRAC_PI_2, grounded: true, ..PersonPose::default() }
     }
 
     /// Poses heard every fifteenth of a second up to `now`, newest first: `f(k)` for the `k`-th back.

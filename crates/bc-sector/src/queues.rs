@@ -53,19 +53,7 @@ pub enum Control {
         comeback: Comeback,
         launch: Option<Launch>,
     },
-    /// Inside the colony: seats a pilot in one of the Charter Board's trainers, a `frame` carrying
-    /// `loadout` (the test range: any build, `bc_econ::proving::Trainer`), standing on the Blast
-    /// Hall's gantry (`bc_sim::sim::LaunchAt::Gantry`). It docks back there.
-    Board {
-        slot: u16,
-        pilot: PilotKind,
-        frame: FrameId,
-        faction: Faction,
-        max_datagram: u16,
-        loadout: Loadout,
-    },
-    /// Takes the pilot's suit into the hangar, if it's at rest in the dock (survival rules): a
-    /// trainer, at rest on its gantry.
+    /// Takes the pilot's suit into the hangar, if it's at rest in the dock (survival rules).
     Dock {
         slot: u16,
     },
@@ -75,7 +63,7 @@ pub enum Control {
         kit: bc_sim::content::Kit,
     },
     /// Survival: how fed the pilot is, from their body on the wall clock (`bc_econ::body`). The
-    /// session sends it right after `Join` and `Board`, and again as it changes; nothing else in
+    /// session sends it right after `Join`, and again as it changes; nothing else in
     /// the sector reads the body.
     Fed {
         slot: u16,
@@ -103,15 +91,7 @@ pub enum Control {
     Tow {
         slot: u16,
     },
-    /// A pilot on foot in the colony's city watches this sector's suits (the colony's inside) from
-    /// `at`, in its frame: the slot gets snapshots of the suits near there, and no suit of its own.
-    /// Sent again as the pilot walks, it moves where they watch from; `Leave` ends it.
-    Watch {
-        slot: u16,
-        at: glam::Vec3,
-        max_datagram: u16,
-    },
-    /// The pilot left: the suit goes too (a spectator just stops watching).
+    /// The pilot left: the suit goes too.
     Leave {
         slot: u16,
     },
@@ -216,12 +196,6 @@ pub enum Report {
     /// after a restart, as of sector tick `tick` (a later [`Reparked`] of it is newer). Sent
     /// before the slot is published free.
     Parked { rec: ParkRecord, tick: u32 },
-    /// Inside the colony, the Proving Ground (`docs/TRAINING.md`): the pilot flew its course, in
-    /// `ms` (the sector's run of it, `bc_sim::colony::course::Run`).
-    Course { ms: u32 },
-    /// They cleared the Blast Hall's drill, in `ms` from its first target to its last
-    /// (`bc_sim::colony::hall::Drill`).
-    Drill { ms: u32 },
     /// They downed ace `ace` (`bc_sim::content::aces`); its wreck is `hulk` of `generation`, for
     /// the tugs if they take its bounty as salvage ([`Control::Claim`]).
     AceDown { ace: u8, hulk: u16, generation: u8 },
@@ -337,8 +311,6 @@ pub struct SectorShared {
     pub field_seed: u32,
     pub field_rocks: u16,
     pub landmarks: u8,
-    /// The colony's inside (`bc_sim::colony::interior`), not space: for the Welcome.
-    pub interior: bool,
     /// The ace out among the drones (`bc_sim::sim::Sim::ace_out`), for the server's roster and the
     /// Charter Board: [`ace_word`] of its suit, which it is and whether it still flies; 0, none.
     pub ace: AtomicU32,
@@ -437,7 +409,6 @@ pub fn build(cfg: SectorConfig) -> (crate::Sector, Arc<SectorShared>, EgressEnds
         field_seed: cfg.sim.field_seed,
         field_rocks: cfg.sim.field_rocks,
         landmarks: cfg.sim.landmark_defs().len() as u8,
-        interior: cfg.sim.world == bc_sim::colony::interior::WorldKind::Interior,
         ace: AtomicU32::new(0),
         started: std::time::Instant::now(),
     });

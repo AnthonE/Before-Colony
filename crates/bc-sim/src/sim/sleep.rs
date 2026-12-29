@@ -77,7 +77,7 @@ impl Sim {
             // (Not in its bay's cradle: that's a launch waiting, and the bay goes home with it. Nor
             // on the colony's city: the inside keeps no sleepers, and the tugs take a suit left
             // there home.)
-            Footing::Grounded if matches!(s.anchor[i].body, Body::Bay(_) | Body::City) => None,
+            Footing::Grounded if matches!(s.anchor[i].body, Body::Bay(_)) => None,
             Footing::Grounded => (length(s.anchor[i].vel) <= PARK_SPEED).then_some(s.anchor[i].body),
             Footing::Aloft => None,
             Footing::Free => {
@@ -197,7 +197,7 @@ impl Sim {
                     }
                     // (No sleeper is parked on the colony's city: the inside keeps none. Nor in a
                     // bay's cradle: the sector takes a suit still in it home.)
-                    Some(Body::City | Body::Bay(_) | Body::None) | None => {}
+                    Some(Body::Bay(_) | Body::None) | None => {}
                 }
             }
         }
@@ -399,7 +399,7 @@ fn anchor_normal(pos: Vec3, anchor: Anchor, field: &Field) -> Vec3 {
         Body::Rock(r) => {
             field.rocks().get(usize::from(r)).map_or(Vec3::Y, |rock| normalize_or(pos - rock.pos, Vec3::Y))
         }
-        // Landmarks (and the colony's city, and the bays) never go away.
-        Body::Landmark(_) | Body::City | Body::Bay(_) | Body::None => Vec3::Y,
+        // Landmarks (and the bays) never go away.
+        Body::Landmark(_) | Body::Bay(_) | Body::None => Vec3::Y,
     }
 }

@@ -63,7 +63,7 @@ fn open_ground() -> (f32, f32) {
 
 /// Standing on the town's floor `dx` across and `ds` round from `at`, facing `yaw`.
 fn standing(at: (f32, f32), dx: f32, ds: f32, yaw: f32) -> PersonPose {
-    PersonPose { strip: RING_DECK, x: at.0 + dx, s: at.1 + ds, yaw, grounded: true, ..PersonPose::default() }
+    PersonPose { floor: RING_DECK, x: at.0 + dx, s: at.1 + ds, yaw, grounded: true, ..PersonPose::default() }
 }
 
 /// The way that faces from `a` to `b` (the walker's yaw: 0 faces −s, τ/4 faces +x).
@@ -86,7 +86,7 @@ async fn all(bots: &mut [&mut BotClient], secs: f64) -> anyhow::Result<()> {
 async fn walk_out(bots: &mut [(&mut BotClient, PersonPose)]) -> anyhow::Result<()> {
     let (lx, lt) = town::out_of_the_lift(0);
     let from =
-        PersonPose { strip: RING_DECK, x: lx, s: town::deck_s(lt), grounded: true, ..PersonPose::default() };
+        PersonPose { floor: RING_DECK, x: lx, s: town::deck_s(lt), grounded: true, ..PersonPose::default() };
     for k in 1..=8 {
         let u = k as f32 / 8.0;
         for (b, to) in bots.iter_mut() {

@@ -218,7 +218,7 @@ proptest! {
         for (i, &on) in locked.iter().enumerate().take(count as usize) {
             let t = tick - i as u32;
             let lockon = on.then_some(LockOn { ref_vel, up });
-            p.cmds[i] = InputCmd { tick: t, view_tick_q4: (t << 4).saturating_sub(view_back), aim, thrust, roll, buttons, lock_target: lock, shot_seq: shot, lockon, converge: converge[i], act: None }.quantized();
+            p.cmds[i] = InputCmd { tick: t, view_tick_q4: (t << 4).saturating_sub(view_back), aim, thrust, roll, buttons, lock_target: lock, shot_seq: shot, lockon, converge: converge[i] }.quantized();
         }
         let mut buf = [0u8; 128];
         let n = p.encode(&mut buf).unwrap();
@@ -399,22 +399,11 @@ proptest! {
             for _ in 0..64 { if !matches!(r.next_missile(), Ok(Some(_))) { break } }
             for _ in 0..64 { if !matches!(r.next_entity(), Ok(Some(_))) { break } }
             for _ in 0..64 { if !matches!(r.next_object(), Ok(Some(_))) { break } }
-            let _ = r.foot_own();
-            for _ in 0..64 { if !matches!(r.next_person(|_, _| None), Ok(Some(_))) { break } }
         }
         // Straight to a later list, skipping the earlier ones.
         if let Ok(mut r) = SnapshotReader::new(&bytes) {
             for _ in 0..64 { if !matches!(r.next_object(), Ok(Some(_))) { break } }
         }
-        // A walker's sections, straight to them, with and without baselines held.
-        if let Ok(mut r) = SnapshotReader::new(&bytes) {
-            let _ = r.foot_own();
-            for _ in 0..64 { if !matches!(r.next_person(|id, _| Some(bc_proto::QPerson { id, ..Default::default() })), Ok(Some(_))) { break } }
-        }
-        if let Ok(mut r) = SnapshotReader::new(&bytes) {
-            for _ in 0..64 { if !matches!(r.next_person(|_, _| None), Ok(Some(_))) { break } }
-        }
-        // (A walker's acts are `InputPacket::decode`'s above; the Hello's and Welcome's flags, `ControlMsg::decode`'s below.)
         if let Ok(mut r) = SnapshotReader::new(&bytes) {
             for _ in 0..64 { if !matches!(r.next_missile(), Ok(Some(_))) { break } }
         }
@@ -583,7 +572,7 @@ fn no_delta_across_suits_lives_or_bodies_or_too_far_back() {
     let on = |body| QEntity { on: Some(RiderOn { body, aloft: false }), ..a };
     assert!(Delta::plan(&on(BodyRef::Rock(1)), &on(BodyRef::Rock(2)), 1).is_none());
     assert!(Delta::plan(&on(BodyRef::Rock(1)), &a, 1).is_none());
-    assert!(Delta::plan(&on(BodyRef::City), &on(BodyRef::City), 1).is_some());
+    assert!(Delta::plan(&on(BodyRef::Rock(1)), &on(BodyRef::Rock(1)), 1).is_some());
 }
 
 #[test]

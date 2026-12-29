@@ -76,10 +76,6 @@ pub struct Hangar {
     /// When the Charter Board last advanced this pilot a suit ([`Hangar::reissue`]), unix seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reissued_at: Option<u64>,
-    /// The Charter Board has seen this pilot's flight certificate and issued its beam rifle for it
-    /// (`charter::Board::certify`): once.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub certified: bool,
     /// What the Charter Board paid for the sortie under way (a patrol flown, an ace's bounty), for
     /// its payout sheet: drained into it as the sortie ends, cleared as the next one launches.
     /// Kept, so a sleeper's wake keeps it.
@@ -1320,20 +1316,21 @@ mod tests {
         h.craft(Item::Material(Material::Munitions), 1, 5, &Rules::default()).unwrap();
         let json = serde_json::to_string(&h).unwrap();
         assert_eq!(serde_json::from_str::<Hangar>(&json).unwrap(), h);
-        // Uncertified, with nothing on a sortie's sheet, it says nothing of either, and a hangar
-        // kept before them reads as uncertified, with nothing.
-        assert!(!json.contains("certified") && !json.contains("sortie_pay"), "{json}");
-        h.certified = true;
+        // With nothing on a sortie's sheet it says nothing of it, and a hangar kept before there was
+        // one reads as nothing.
+        assert!(!json.contains("sortie_pay"), "{json}");
         h.board_paid("ACE LYRA".into(), 1_500);
         let json = serde_json::to_string(&h).unwrap();
-        assert!(json.contains(r#""certified":true"#) && json.contains("sortie_pay"), "{json}");
+        assert!(json.contains("sortie_pay"), "{json}");
         assert_eq!(serde_json::from_str::<Hangar>(&json).unwrap(), h);
         let mut old = serde_json::to_value(&h).unwrap();
         let o = old.as_object_mut().unwrap();
-        assert!(o.remove("certified").is_some() && o.remove("sortie_pay").is_some());
+        assert!(o.remove("sortie_pay").is_some());
+        // (And one kept while there was a flight certificate to have still reads.)
+        o.insert("certified".into(), true.into());
         let old: Hangar = serde_json::from_str(&old.to_string()).unwrap();
-        assert!(!old.certified && old.sortie_pay.is_empty());
-        assert_eq!(Hangar { certified: true, sortie_pay: h.sortie_pay.clone(), ..old }, h);
+        assert!(old.sortie_pay.is_empty());
+        assert_eq!(Hangar { sortie_pay: h.sortie_pay.clone(), ..old }, h);
     }
 
     /// What the Charter Board pays for a sortie goes on its sheet, home or lost, once; the next

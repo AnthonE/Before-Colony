@@ -1,7 +1,6 @@
 //! On foot: a first-person body (a box 0.6 m across and 1.8 m tall) under the gravity of where it
 //! is. It slides along what it runs into, steps up stairs and kerbs, jumps, and falls. What it
-//! walks among is a [`Solid`]: the colony's city ([`CityGround`]), the bay's layout and the inside
-//! of a car it rides (the client's).
+//! walks among is a [`Solid`]: a deck of the ring ([`DeckGround`]) or the bay's layout (the client's).
 //!
 //! The same stepper for the tick and for the pilot's own prediction, as `ground::move_step` is for
 //! suits: its trig goes through `math` (libm), so a walker steps to the same bits on the server and
@@ -10,8 +9,6 @@
 
 use glam::Vec3;
 
-use crate::colony::city::{Stage, solid};
-use crate::colony::frame::{CityPos, gravity};
 use crate::math::{atan2, cos, sin, sqrt, wrap_tau};
 
 /// The pull where nothing says otherwise, m/s²: the bays', on the docking hub's drum at 0.4 g
@@ -247,24 +244,6 @@ impl Walker {
     }
 }
 
-/// A strip of the city, to walk: `city::solid` under the colony's gravity, which weakens with
-/// height (1 g at the floor), in the walker's frame on the strip, `(x, h, −s)`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CityGround {
-    pub strip: u8,
-    pub stage: Stage,
-}
-
-impl Solid for CityGround {
-    fn hits(&self, min: Vec3, max: Vec3) -> bool {
-        solid(self.strip, min, max, self.stage)
-    }
-
-    fn gravity(&self, feet: Vec3) -> f32 {
-        gravity(feet.y)
-    }
-}
-
 /// A deck of the ring (`colony::deck`: the base's or the ring's floor), to walk: `deck::solid` under
 /// the deck's pull, in the walker's frame on it, `(x, h, −s)`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -279,12 +258,5 @@ impl Solid for DeckGround {
 
     fn gravity(&self, feet: Vec3) -> f32 {
         crate::colony::deck::gravity(self.deck, feet.y)
-    }
-}
-
-impl CityGround {
-    /// Where `feet` (in the walker's frame) are in city coordinates.
-    pub fn place(&self, feet: Vec3) -> CityPos {
-        CityPos::from_walker(self.strip, feet)
     }
 }

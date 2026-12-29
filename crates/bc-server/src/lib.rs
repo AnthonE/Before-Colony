@@ -28,13 +28,11 @@ pub mod net;
 pub mod online;
 pub mod pilots;
 pub mod plaza;
-pub mod proving;
 pub mod radio;
 pub mod secret;
 pub mod serverkey;
 pub mod street;
 pub mod telemetry;
-pub mod visitors;
 pub mod voice;
 pub mod watch;
 
@@ -138,7 +136,6 @@ pub async fn start(cfg: Config) -> anyhow::Result<ServerHandle> {
         Ruleset::Arcade => cfg.max_sessions.min(cfg.max_clients),
     };
     let online = shared.as_ref().map(|g| g.online.clone());
-    let floor_game = shared.clone().filter(|g| g.colony);
     let nonce_game = shared.clone();
     // The dev hooks (tests and playtests only): an incident of the Watch's raised by hand.
     let incident: Option<http::IncidentFn> = shared.clone().filter(|g| g.dev_hooks).map(|g| {
@@ -191,10 +188,7 @@ pub async fn start(cfg: Config) -> anyhow::Result<ServerHandle> {
             let nonce = nonce_game.as_ref().and_then(|g| g.pass_nonce());
             serde_json::json!({ "nonce": nonce, "game": bc_auth::GAME })
         }),
-        floor: Arc::new(move || match floor_game.as_ref() {
-            Some(g) => g.floor_json(),
-            None => crate::floor::json(None, None, |_| false),
-        }),
+        floor: Arc::new(crate::floor::json),
         cors_origins: cfg.cors_origins.clone().into(),
         incident,
         scare,
@@ -214,10 +208,6 @@ pub async fn start(cfg: Config) -> anyhow::Result<ServerHandle> {
         }
     });
 
-    // The store's traders, standing on the Exchange floor.
-    if let (Some(url), Some(g)) = (cfg.floor_visitors.clone(), shared.as_ref().filter(|g| g.colony)) {
-        tokio::spawn(visitors::run(url, g.plaza.clone(), shutdown_rx.clone()));
-    }
     let admission = net::admit::Admission::new(cfg.limits);
     tokio::spawn(net::endpoint::accept_loop(
         endpoint,

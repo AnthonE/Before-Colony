@@ -117,8 +117,6 @@ pub struct Metrics {
     /// quarter tick past where the cap leaves it.
     pub rewind_cut: AtomicU64,
     pub clients: AtomicU64,
-    /// Spectators watching the sector's suits (pilots on foot in the colony's city).
-    pub watchers: AtomicU64,
     pub suits_alive: AtomicU64,
     /// Suits whose pilots are offline, asleep in the cockpit; and those of them parked on a body.
     pub sleepers: AtomicU64,
@@ -166,7 +164,6 @@ impl Metrics {
             inputs_missing: AtomicU64::new(0),
             rewind_cut: AtomicU64::new(0),
             clients: AtomicU64::new(0),
-            watchers: AtomicU64::new(0),
             suits_alive: AtomicU64::new(0),
             sleepers: AtomicU64::new(0),
             parked: AtomicU64::new(0),

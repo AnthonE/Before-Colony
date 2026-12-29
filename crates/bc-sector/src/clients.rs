@@ -4,10 +4,7 @@ use bc_proto::entity::KEPT;
 use bc_proto::{InputCmd, PilotKind, QEntity};
 use bc_sim::SuitId;
 use bc_sim::chunks::MAX_CHUNKS;
-use bc_sim::colony::course::Run;
-use bc_sim::colony::hall::Drill;
 use bc_sim::storage::{BitSet, boxed};
-use glam::Vec3;
 
 use crate::jitter::JitterBuffer;
 
@@ -22,10 +19,6 @@ pub(crate) const ROCKS_PER_SNAPSHOT: usize = 16;
 pub(crate) const SENT_ENTS: usize = 4_096;
 /// A client holds nothing of a chunk.
 pub(crate) const NONE: u16 = u16::MAX;
-/// How long a spectator is told a suit left their view, ticks (it acks nothing; its client also
-/// forgets a suit it stops hearing of).
-pub(crate) const WATCH_LEAVE_TICKS: u32 = 15;
-
 /// What a client holds of a chunk: its generation and version.
 pub(crate) fn packed(generation: u8, version: u8) -> u16 {
     u16::from(generation & 0x7F) << 8 | u16::from(version)
@@ -123,13 +116,6 @@ pub(crate) struct ClientState {
     pub base: Box<[Baseline]>,
     pub sent_ents: Box<[SentEnt]>,
     pub ents_head: u32,
-    /// A spectator (`Control::Watch`): where they watch from, with no suit of their own (`active`
-    /// stays false).
-    pub watch: Option<Vec3>,
-    /// Inside the colony, the Proving Ground (`docs/TRAINING.md`): the pilot's run of its course
-    /// and their drill in the Blast Hall, kept by the sector to check their times.
-    pub course: Run,
-    pub drill: Drill,
 }
 
 impl ClientState {
@@ -168,16 +154,12 @@ impl ClientState {
             base: boxed(max_suits, Baseline::default()),
             sent_ents: boxed(SENT_ENTS, SentEnt { generation: 0, nth: 0, tick: 0, q: QEntity::default() }),
             ents_head: 0,
-            watch: None,
-            course: Run::default(),
-            drill: Drill::default(),
         }
     }
 
     /// Seats a new session in this slot (no allocation: everything is reset in place).
     pub fn seat(&mut self, sector: u8, suit: SuitId, pilot: PilotKind, max_datagram: usize, event_seq: u32) {
         self.active = true;
-        self.watch = None;
         self.suit = suit;
         self.pilot = pilot;
         self.max_datagram = max_datagram.clamp(256, bc_proto::MAX_DATAGRAM);
@@ -209,28 +191,6 @@ impl ClientState {
         self.sends.fill(0);
         self.base.fill(Baseline::default());
         self.ents_head = 0;
-        self.course.clear();
-        self.drill.reset();
-    }
-
-    /// Seats a spectator in this slot, watching from `at` (no allocation, as [`Self::seat`]).
-    pub fn spectate(&mut self, sector: u8, at: Vec3, max_datagram: usize, event_seq: u32) {
-        self.seat(sector, SuitId::NONE, PilotKind::Human, max_datagram, event_seq);
-        self.active = false;
-        self.watch = Some(at);
-    }
-
-    /// A spectator acks nothing (it sends no input): a "left your view" notice is repeated for
-    /// [`WATCH_LEAVE_TICKS`] and then dropped.
-    pub fn retire_watched_leaves(&mut self, tick: u32) {
-        let mut k = 0;
-        for i in 0..self.n_leaves {
-            if tick.saturating_sub(self.leaves[i].1) < WATCH_LEAVE_TICKS {
-                self.leaves[k] = self.leaves[i];
-                k += 1;
-            }
-        }
-        self.n_leaves = k;
     }
 
     pub fn queue_leave(&mut self, slot: u16, tick: u32) {

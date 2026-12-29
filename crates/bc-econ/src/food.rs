@@ -1,19 +1,16 @@
 //! What's eaten (`docs/LIFE.md`, 2): the colony's dishes, how long each keeps a pilot going, and
 //! what the staff's counter charges for it. A [`Meal`] is a dish as it was cooked: by the colony's
-//! staff, at their baseline, or by an Arrival in a cook's seat, as well as they cook it
-//! (`crate::seats`). Only a good one makes a pilot well fed.
+//! staff, at their baseline, or better. Only a good one makes a pilot well fed.
 
 use serde::{Deserialize, Serialize};
 
-use crate::seats::{MASTER_QUALITY, NOVICE_CEILING, STAFF_QUALITY};
-
 /// An hour, s.
 pub const HOUR: u32 = 3_600;
-/// A meal this good or better makes a pilot well fed. The staff cook below it, and so does a new
-/// cook, so only an Arrival who has practised can.
+/// How well the colony's staff cook, of 100.
+pub const STAFF_QUALITY: u8 = 50;
+/// A meal this good or better makes a pilot well fed: the staff cook below it.
 pub const GOOD_QUALITY: u8 = 70;
-const _: () = assert!(STAFF_QUALITY < GOOD_QUALITY && NOVICE_CEILING < GOOD_QUALITY);
-const _: () = assert!(GOOD_QUALITY <= MASTER_QUALITY);
+const _: () = assert!(STAFF_QUALITY < GOOD_QUALITY && GOOD_QUALITY <= 100);
 
 /// A dish.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

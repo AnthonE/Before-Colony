@@ -94,10 +94,6 @@ pub struct SimConfig {
     /// back up). Clients are told in their Welcome, and predict by the same rules. Drones
     /// fly by the real rules either way.
     pub flight: crate::tuning::FlightRules,
-    /// Space round the colony, or the colony's inside (`colony::interior`): its own frame, the
-    /// spin's pull and the air, weapons safe by the colony's law. Clients are told in their
-    /// Welcome. An interior has no drones, no field and no landmarks.
-    pub world: crate::colony::interior::WorldKind,
     /// Ticks between the Almagest's aces (`content::aces`), one out at a time among the drones; 0: none.
     pub ace_every: u32,
     /// Who harms whom (`colony::reach`): by side, or pilots against pilots in open space past the
@@ -133,7 +129,6 @@ impl Default for SimConfig {
             max_sleepers: 256,
             survival: false,
             flight: crate::tuning::FlightRules::Real,
-            world: crate::colony::interior::WorldKind::Space,
             ace_every: crate::content::aces::ACE_EVERY,
             law: crate::colony::reach::Law::Sides,
         }

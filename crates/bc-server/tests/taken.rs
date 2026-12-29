@@ -104,7 +104,7 @@ fn to_a_car() -> (Vec<PersonPose>, Vehicle) {
 /// On foot at the side of a car at `(x, s)` facing `yaw` (its kerb side, as `route` stands one).
 fn beside(x: f32, s: f32, yaw: f32) -> PersonPose {
     let (fx, fs) = bc_sim::car::forward(yaw);
-    PersonPose { strip: RING_DECK, x: x + fs * 2.1, s: s - fx * 2.1, grounded: true, ..PersonPose::default() }
+    PersonPose { floor: RING_DECK, x: x + fs * 2.1, s: s - fx * 2.1, grounded: true, ..PersonPose::default() }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -3,7 +3,7 @@
 //! same of the poses it took), who E helps up, what E does when more than one thing is in reach,
 //! and their own health and time down as the server last said (`Update::Hurt`).
 
-use bc_proto::presence::{PersonPose, VISITOR_BASE};
+use bc_proto::presence::PersonPose;
 use bc_sim::colony::brawl::{self, MAX_HP};
 
 /// The pilot's fight on foot, as the server last said it (`Update::Hurt`).
@@ -32,10 +32,10 @@ impl Hurt {
     }
 }
 
-/// Whether someone in the plaza could be struck, helped or run down at all: another pilot (never
-/// one of the store's traders on the Exchange floor), on foot (not driving, riding or seated).
-fn on_foot(id: u16, p: &PersonPose) -> bool {
-    id < VISITOR_BASE && !p.driving() && p.riding().is_none() && !p.seated()
+/// Whether someone in the plaza could be struck, helped or run down at all: another pilot on
+/// foot, not driving.
+fn on_foot(p: &PersonPose) -> bool {
+    !p.driving()
 }
 
 /// Who a blow thrown from `me` would land on, of `people` (each by the id the plaza knows them by,
@@ -45,7 +45,7 @@ fn on_foot(id: u16, p: &PersonPose) -> bool {
 pub fn target(me: &PersonPose, people: &[(u16, PersonPose)]) -> Option<(u16, u8)> {
     people
         .iter()
-        .filter(|(id, p)| on_foot(*id, p))
+        .filter(|(_, p)| on_foot(p))
         .filter_map(|(id, p)| {
             let damage = brawl::lands(me, p)?;
             let far = (p.x - me.x).hypot(p.s - me.s);
@@ -60,7 +60,7 @@ pub fn target(me: &PersonPose, people: &[(u16, PersonPose)]) -> Option<(u16, u8)
 pub fn down_near(me: &PersonPose, people: &[(u16, PersonPose)]) -> Option<u16> {
     people
         .iter()
-        .filter(|(id, p)| *id < VISITOR_BASE && p.down() && brawl::helps(me, p))
+        .filter(|(_, p)| p.down() && brawl::helps(me, p))
         .min_by(|a, b| {
             let far = |p: &PersonPose| (p.x - me.x).hypot(p.s - me.s);
             far(&a.1).total_cmp(&far(&b.1))
@@ -107,7 +107,7 @@ mod tests {
     }
 
     fn at(x: f32, s: f32, yaw: f32) -> PersonPose {
-        PersonPose { strip: RING_DECK, x, s, yaw, grounded: true, ..PersonPose::default() }
+        PersonPose { floor: RING_DECK, x, s, yaw, grounded: true, ..PersonPose::default() }
     }
 
     #[test]

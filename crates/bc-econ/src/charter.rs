@@ -20,10 +20,6 @@
 //! - **Standing**: credits a pilot has earned from the colony's contracts and works. It is what
 //!   signing the charter takes, and what taking an ace's wreck as its bounty takes; the board's
 //!   lists of contributors are ranked by it.
-//! - **Its desk.** What the Board itself pays out (a flight certificate's beam rifle, patrols'
-//!   rewards and aces' bounties, with the colony open) waits at its desk in its hall on Charter
-//!   Square, collected there; escrow handed back and goods delivered to a pilot's contracts still
-//!   arrive in their bay.
 //!
 //! The ledger: credits come into the economy only from the colony (`colony_paid`); a pilot's
 //! contract never makes or loses any (`tests/ledger.rs`).
@@ -36,7 +32,6 @@ use crate::catalogue::{value, worth};
 use crate::exchange::{Account, Exchange, Trader};
 use crate::hangar::{Done, Hangar};
 use crate::item::{Item, Material, Ore, thousands};
-use bc_proto::WeaponKind;
 
 /// Most open contracts one pilot may have posted.
 pub const MAX_POSTED: usize = 8;
@@ -241,9 +236,9 @@ pub struct Board {
     names: BTreeMap<Trader, String>,
     /// What pilots are owed: escrow handed back, goods delivered to them, rewards.
     accounts: BTreeMap<Trader, Account>,
-    /// What the Board pays out at its desk: a certificate's rifle, patrols' rewards, aces'
-    /// bounties.
-    #[serde(default)]
+    /// What waited at the Board's desk in the retired cylinder's city when it closed: handed over in
+    /// the bay with the rest ([`Board::collect`]), and never added to.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     at_desk: BTreeMap<Trader, Account>,
     news: Vec<Notice>,
     next_id: u64,
@@ -425,60 +420,15 @@ impl Board {
     }
 
     /// The colony pays `trader` the bounty on ace `ace` (a source, with the standing they earn):
-    /// into their hangar, or (`at_desk`, the colony open) to collect at the Board's desk. It goes
+    /// into their hangar, and
     /// on the sortie's sheet ([`Hangar::board_paid`]). Its note.
-    pub fn pay_ace(&mut self, hangar: &mut Hangar, ace: u8, trader: &str, at_desk: bool) -> String {
+    pub fn pay_ace(&mut self, hangar: &mut Hangar, ace: u8, trader: &str) -> String {
         let a = bc_sim::content::aces::ace(ace);
         let bounty = u64::from(a.bounty);
         self.colony_pays(trader, bounty);
-        hangar.board_paid(sheet_label(&format!("ACE {}", a.name), at_desk), bounty);
-        if !at_desk {
-            hangar.credits += bounty;
-            return format!("{} DOWNED · THE CHARTER BOARD PAYS {} CR", a.name, thousands(bounty));
-        }
-        let desk = self.desk_owes(trader);
-        desk.credits += bounty;
-        desk.notes.push(format!("{}'S BOUNTY: {} CR", a.name, thousands(bounty)));
-        format!(
-            "{} DOWNED · ITS {} CR BOUNTY WAITS FOR YOU AT THE CHARTER BOARD'S DESK",
-            a.name,
-            thousands(bounty)
-        )
-    }
-
-    /// The Charter Board has seen `trader`'s flight certificate (any time at the Proving Ground,
-    /// of any class: `docs/TRAINING.md`), and trusts them with a beam rifle, once per hangar: one
-    /// from the colony's desk, waiting at the Board's (goods moved, not made), or, the desk out of
-    /// them, a rifle's worth in credits (a source, without standing). The news to give them;
-    /// `None` if it has issued one already. The flag is the hangar's, and the Board keeps no name
-    /// for it: a guest who only flies a trainer leaves nothing of theirs in `charter.json` once
-    /// their desk account is collected.
-    pub fn certify(&mut self, hangar: &mut Hangar, trader: &str, ex: &mut Exchange) -> Option<String> {
-        if hangar.certified {
-            return None;
-        }
-        hangar.certified = true;
-        let rifle = Item::Weapon(WeaponKind::BeamRifle);
-        if ex.colony_issue(rifle, 1) == 1 {
-            let desk = self.desk_owes(trader);
-            *desk.goods.entry(rifle).or_default() += 1;
-            desk.notes.push(
-                "FROM THE CHARTER BOARD, FOR YOUR FLIGHT CERTIFICATE: A BEAM RIFLE, TO YOUR STORES".into(),
-            );
-            return Some(
-                "THE CHARTER BOARD HAS YOUR FLIGHT CERTIFICATE · A BEAM RIFLE WAITS FOR YOU AT ITS DESK, ON CHARTER SQUARE"
-                    .into(),
-            );
-        }
-        let v = value(rifle);
-        self.colony_paid += v;
-        let desk = self.desk_owes(trader);
-        desk.credits += v;
-        desk.notes.push(format!("FROM THE CHARTER BOARD, FOR YOUR FLIGHT CERTIFICATE: {} CR", thousands(v)));
-        Some(format!(
-            "THE CHARTER BOARD HAS YOUR FLIGHT CERTIFICATE · A BEAM RIFLE'S WORTH, {} CR, WAITS FOR YOU AT ITS DESK, ON CHARTER SQUARE",
-            thousands(v)
-        ))
+        hangar.board_paid(format!("ACE {}", a.name), bounty);
+        hangar.credits += bounty;
+        format!("{} DOWNED · THE CHARTER BOARD PAYS {} CR", a.name, thousands(bounty))
     }
 
     fn name_of(&self, trader: &str) -> String {
@@ -489,11 +439,6 @@ impl Board {
         self.accounts.entry(trader.to_string()).or_default()
     }
 
-    /// What `trader` collects at the Board's desk.
-    fn desk_owes(&mut self, trader: &str) -> &mut Account {
-        self.at_desk.entry(trader.to_string()).or_default()
-    }
-
     /// Credits the colony pays a pilot (a source), with the standing they earn.
     fn colony_pays(&mut self, trader: &str, credits: u64) {
         self.colony_paid += credits;
@@ -502,35 +447,23 @@ impl Board {
 
     /// Whether anything waits for `trader` to collect.
     pub fn owed(&self, trader: &str) -> bool {
-        self.accounts.get(trader).is_some_and(|a| !a.is_empty())
+        [&self.accounts, &self.at_desk].iter().any(|m| m.get(trader).is_some_and(|a| !a.is_empty()))
     }
 
     /// Hands `trader` what they're owed. Its notes.
     pub fn collect(&mut self, hangar: &mut Hangar, trader: &str) -> Vec<String> {
-        let Some(a) = self.accounts.remove(trader) else { return Vec::new() };
-        hangar.credits += a.credits;
-        for (item, qty) in a.goods {
-            hangar.stores.add(item, qty);
+        let mut notes = Vec::new();
+        for a in [self.at_desk.remove(trader), self.accounts.remove(trader)].into_iter().flatten() {
+            hangar.credits += a.credits;
+            for (item, qty) in a.goods {
+                hangar.stores.add(item, qty);
+            }
+            notes.extend(a.notes);
         }
-        a.notes
+        notes
     }
 
-    /// Whether the Board holds anything for `trader` at its desk.
-    pub fn waiting(&self, trader: &str) -> bool {
-        self.at_desk.get(trader).is_some_and(|a| !a.is_empty())
-    }
-
-    /// Hands `trader` what the Board holds for them at its desk. Its notes.
-    pub fn collect_at_desk(&mut self, hangar: &mut Hangar, trader: &str) -> Vec<String> {
-        let Some(a) = self.at_desk.remove(trader) else { return Vec::new() };
-        hangar.credits += a.credits;
-        for (item, qty) in a.goods {
-            hangar.stores.add(item, qty);
-        }
-        a.notes
-    }
-
-    /// Credits and goods held here (escrow, accounts and the desk's), for the ledger.
+    /// Credits and goods held here (escrow and accounts), for the ledger.
     pub fn held(&self) -> (u64, BTreeMap<Item, u64>) {
         let mut credits: u64 =
             self.contracts.values().filter(|c| c.issuer.is_some()).map(Contract::unpaid).sum();
@@ -809,17 +742,10 @@ impl Board {
     }
 
     /// A sortie of `trader`'s ended with `bounty` credits of bounties: it counts toward the patrol
-    /// they hold, which pays once it's flown: to their account, collected in their bay, or
-    /// (`at_desk`, the colony open) at the Board's desk. Its reward goes on the sortie's sheet
+    /// they hold, which pays once it's flown: to their account, collected in their bay. Its
+    /// reward goes on the sortie's sheet
     /// ([`Hangar::board_paid`]). What to tell them.
-    pub fn bounties(
-        &mut self,
-        hangar: &mut Hangar,
-        trader: &str,
-        bounty: u64,
-        now: u64,
-        at_desk: bool,
-    ) -> Vec<String> {
+    pub fn bounties(&mut self, hangar: &mut Hangar, trader: &str, bounty: u64, now: u64) -> Vec<String> {
         if bounty == 0 {
             return Vec::new();
         }
@@ -838,16 +764,9 @@ impl Board {
         let (reward, who) = (c.reward, c.issuer_name.to_uppercase());
         self.contracts.remove(&id);
         self.colony_pays(trader, reward);
-        hangar.board_paid(sheet_label(&format!("PATROL #{id}"), at_desk), reward);
-        let n = thousands(reward);
-        if !at_desk {
-            self.owe(trader).credits += reward;
-            return vec![format!("PATROL #{id} FLOWN · {who} PAYS {n} CR")];
-        }
-        let desk = self.desk_owes(trader);
-        desk.credits += reward;
-        desk.notes.push(format!("PATROL #{id}: {who}'S {n} CR"));
-        vec![format!("PATROL #{id} FLOWN · {who}'S {n} CR WAITS FOR YOU AT THE CHARTER BOARD'S DESK")]
+        hangar.board_paid(format!("PATROL #{id}"), reward);
+        self.owe(trader).credits += reward;
+        vec![format!("PATROL #{id} FLOWN · {who} PAYS {} CR", thousands(reward))]
     }
 
     /// Delivers up to `qty` of `item` toward great work `work`, paid by the colony.
@@ -1015,23 +934,8 @@ impl Board {
             },
             mine_aces: self.aces.get(trader).copied().unwrap_or(0),
             salvage_terms: self.salvage_terms(trader),
-            waiting: self.at_desk.get(trader).filter(|a| a.credits > 0 || !a.goods.is_empty()).map(|a| {
-                Waiting { credits: a.credits, goods: a.goods.iter().map(|(item, q)| (*item, *q)).collect() }
-            }),
         }
     }
-}
-
-/// A line on a sortie's sheet for the Board's pay: `what`, and where it waits if at its desk.
-fn sheet_label(what: &str, at_desk: bool) -> String {
-    if at_desk { format!("{what} · AT THE BOARD") } else { what.to_string() }
-}
-
-/// What the Board holds for a pilot at its desk, as they see it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Waiting {
-    pub credits: u64,
-    pub goods: Vec<(Item, u64)>,
 }
 
 /// The ladder's length, as the board shows it.
@@ -1109,15 +1013,13 @@ pub struct CharterView {
     pub mine_aces: u32,
     #[serde(default)]
     pub salvage_terms: bool,
-    /// What the Board holds for the pilot at its desk, if anything (paid out there).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub waiting: Option<Waiting>,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::debrief::Line;
+    use bc_proto::WeaponKind;
 
     fn rich() -> Hangar {
         let mut h = Hangar { credits: 1_000_000, ..Hangar::default() };
@@ -1257,17 +1159,13 @@ mod tests {
         assert!(b.take("a", "A", ids[1], 100).is_err(), "one at a time");
         assert!(b.take("b", "B", ids[0], 100).is_err(), "taken");
         let mut h = Hangar::default();
-        assert_eq!(
-            b.bounties(&mut h, "a", 250, 200, false),
-            [format!("PATROL #{}: 250 OF 1,000 CR", ids[0])]
-        );
-        assert!(b.bounties(&mut Hangar::default(), "b", 5_000, 200, false).is_empty());
+        assert_eq!(b.bounties(&mut h, "a", 250, 200), [format!("PATROL #{}: 250 OF 1,000 CR", ids[0])]);
+        assert!(b.bounties(&mut Hangar::default(), "b", 5_000, 200).is_empty());
         assert!(h.sortie_pay.is_empty(), "nothing paid yet");
-        // The colony closed: flown, its issuer pays into the pilot's account, collected in the bay.
-        let notes = b.bounties(&mut h, "a", 800, 300, false);
+        // Flown, its issuer pays into the pilot's account, collected in the bay.
+        let notes = b.bounties(&mut h, "a", 800, 300);
         assert_eq!(notes, [format!("PATROL #{} FLOWN · THE MILITIA PAYS 1,500 CR", ids[0])]);
         assert_eq!(h.sortie_pay, [Line { what: format!("PATROL #{}", ids[0]), cr: PATROL_REWARD as i64 }]);
-        assert!(!b.waiting("a"));
         b.collect(&mut h, "a");
         assert_eq!(h.credits, PATROL_REWARD);
         assert_eq!(b.colony_paid, PATROL_REWARD);
@@ -1278,35 +1176,13 @@ mod tests {
         assert!(b.contract(ids[1]).is_none());
         assert_eq!(b.contracts().filter(|c| matches!(c.task, Task::Patrol { .. })).count(), COLONY_PATROLS);
         assert!(b.owed("b"));
-        // The colony open: flown, its reward waits at the Board's desk, in its issuer's name.
-        let id = b.contracts().find(|c| matches!(c.task, Task::Patrol { .. })).unwrap().id;
-        b.contracts.get_mut(&id).unwrap().issuer_name = "The Colony's Watch".into();
-        b.take("c", "C", id, 2_000).unwrap();
-        let mut h = Hangar { credits: 10, ..Hangar::default() };
-        let notes = b.bounties(&mut h, "c", PATROL_BOUNTY, 2_100, true);
-        assert_eq!(
-            notes,
-            [format!(
-                "PATROL #{id} FLOWN · THE COLONY'S WATCH'S 1,500 CR WAITS FOR YOU AT THE CHARTER BOARD'S DESK"
-            )]
-        );
-        assert_eq!(h.credits, 10, "not into the hangar");
-        assert!(!b.owed("c"), "nor the bay's account");
-        assert_eq!(b.view("c", 2_100).waiting, Some(Waiting { credits: PATROL_REWARD, goods: vec![] }));
-        assert_eq!(b.standing("c"), PATROL_REWARD);
-        assert_eq!(b.colony_paid, 2 * PATROL_REWARD);
-        let line = Line { what: format!("PATROL #{id} · AT THE BOARD"), cr: PATROL_REWARD as i64 };
-        assert_eq!(h.sortie_pay, [line]);
-        assert_eq!(b.collect_at_desk(&mut h, "c"), [format!("PATROL #{id}: THE COLONY'S WATCH'S 1,500 CR")]);
-        assert_eq!(h.credits, 10 + PATROL_REWARD);
-        assert!(!b.waiting("c") && b.view("c", 2_200).waiting.is_none());
         // Given up, a patrol goes back on the board with its own bounty, none of it earned.
         let id =
             b.contracts().find(|c| matches!(c.task, Task::Patrol { .. }) && c.holder.is_none()).unwrap().id;
         b.contracts.get_mut(&id).unwrap().task = Task::Patrol { bounty: 700, earned: 0 };
         b.take("d", "D", id, 3_000).unwrap();
         assert_eq!(
-            b.bounties(&mut Hangar::default(), "d", 300, 3_100, true),
+            b.bounties(&mut Hangar::default(), "d", 300, 3_100),
             [format!("PATROL #{id}: 300 OF 700 CR")]
         );
         assert!(b.drop_patrol("c", id, 3_200).is_err(), "not theirs");
@@ -1326,14 +1202,13 @@ mod tests {
         // Paid, unless the pilot says otherwise.
         assert!(!b.salvage_terms("a"));
         assert!(!b.ace_downed(0, "a", "Ann", 100));
-        let note = b.pay_ace(&mut h, 0, "a", false);
+        let note = b.pay_ace(&mut h, 0, "a");
         let bounty = u64::from(ACES[0].bounty);
         assert_eq!(h.credits, bounty);
         assert_eq!(b.colony_paid, bounty, "the colony pays it");
         assert_eq!(b.standing("a"), bounty);
         assert_eq!(note, "LYRA DOWNED · THE CHARTER BOARD PAYS 1,500 CR");
         assert_eq!(h.sortie_pay, [Line { what: "ACE LYRA".into(), cr: bounty as i64 }]);
-        assert!(!b.waiting("a") && b.view("a", 100).waiting.is_none());
         assert!(b.news_since(0).any(|n| n.text == "THE ALMAGEST'S LYRA DOWNED BY ANN"));
         // Its wreck instead (for a pilot of standing), then pay again.
         b.contribute(&mut rich(), "b", "Bo", Work::SecondFoundry, STEEL, 100, 150).unwrap();
@@ -1369,94 +1244,24 @@ mod tests {
         assert_eq!(ladder[0], ("Bo".to_string(), 4));
     }
 
-    /// With the colony open, an ace's bounty waits at the Charter Board's desk: the colony pays it
-    /// (with standing) as ever, and it's on the sortie's sheet, but not in the hangar till it's
-    /// collected there.
+    /// What waited at the Board's desk in the retired city when it closed comes home with the rest of
+    /// what a pilot's owed, once.
     #[test]
-    fn an_aces_bounty_waits_at_the_boards_desk() {
-        let mut b = Board::new();
+    fn what_waited_at_the_old_desk_is_handed_over_in_the_bay() {
+        let mut old = serde_json::to_value(Board::new()).unwrap();
+        assert!(old.get("at_desk").is_none(), "a board with nothing there says nothing of it");
+        old["at_desk"] = serde_json::json!({
+            "a": { "credits": 1_500, "goods": { "weapon.beam_rifle": 1 }, "notes": ["LYRA'S BOUNTY: 1,500 CR"] }
+        });
+        let mut b: Board = serde_json::from_value(old).unwrap();
         let mut h = Hangar { credits: 100, ..Hangar::default() };
-        assert!(!b.ace_downed(0, "a", "Ann", 100));
-        let note = b.pay_ace(&mut h, 0, "a", true);
-        let bounty = u64::from(bc_sim::content::aces::ACES[0].bounty);
-        assert_eq!(note, "LYRA DOWNED · ITS 1,500 CR BOUNTY WAITS FOR YOU AT THE CHARTER BOARD'S DESK");
-        assert_eq!(h.credits, 100);
-        assert_eq!((b.standing("a"), b.colony_paid), (bounty, bounty));
-        assert_eq!(h.sortie_pay, [Line { what: "ACE LYRA · AT THE BOARD".into(), cr: bounty as i64 }]);
-        assert_eq!(b.view("a", 200).waiting, Some(Waiting { credits: bounty, goods: vec![] }));
-        assert!(b.waiting("a") && !b.owed("a"));
-        assert!(b.collect(&mut h, "a").is_empty(), "the bay's collection doesn't hand it over");
-        assert_eq!(b.held(), (bounty, BTreeMap::new()));
-        assert_eq!(b.collect_at_desk(&mut h, "a"), ["LYRA'S BOUNTY: 1,500 CR"]);
-        assert_eq!(h.credits, 100 + bounty);
-        assert!(!b.waiting("a") && b.view("a", 300).waiting.is_none());
-        assert!(b.collect_at_desk(&mut h, "a").is_empty());
-        assert_eq!(b.held(), (0, BTreeMap::new()));
-    }
-
-    /// A flight certificate (any time at the Proving Ground) earns one beam rifle per hangar from
-    /// the colony's desk, waiting at the Board's; the colony's desk out of them, a rifle's worth.
-    #[test]
-    fn a_flight_certificate_earns_one_beam_rifle_at_the_boards_desk() {
         let rifle = Item::Weapon(WeaponKind::BeamRifle);
-        let mut b = Board::new();
-        let mut ex = Exchange::new();
-        let mut h = Hangar::starter();
-        assert_eq!(ex.colony_stock(rifle), Some(3.0));
-        let news = b.certify(&mut h, "a", &mut ex).unwrap();
-        assert_eq!(
-            news,
-            "THE CHARTER BOARD HAS YOUR FLIGHT CERTIFICATE · A BEAM RIFLE WAITS FOR YOU AT ITS DESK, ON CHARTER SQUARE"
-        );
-        assert!(h.certified);
-        assert_eq!(ex.colony_stock(rifle), Some(2.0), "from the colony's desk");
-        assert_eq!(b.colony_paid, 0, "goods moved, not made");
-        assert_eq!(b.standing("a"), 0);
-        assert_eq!(b.view("a", 0).waiting, Some(Waiting { credits: 0, goods: vec![(rifle, 1)] }));
-        assert_eq!(h.stores.get(rifle), 0, "it waits at the desk");
-        assert_eq!(b.held(), (0, BTreeMap::from([(rifle, 1)])));
-        assert!(b.names.is_empty(), "no name kept for a certificate: {:?}", b.names);
-        // Once.
-        assert_eq!(b.certify(&mut h, "a", &mut ex), None);
-        assert_eq!(ex.colony_stock(rifle), Some(2.0));
-        let notes = b.collect_at_desk(&mut h, "a");
-        assert_eq!(
-            notes,
-            ["FROM THE CHARTER BOARD, FOR YOUR FLIGHT CERTIFICATE: A BEAM RIFLE, TO YOUR STORES"]
-        );
-        assert_eq!(h.stores.get(rifle), 1);
-        assert!(!b.waiting("a") && b.view("a", 0).waiting.is_none());
-        // It goes on the worn Argo's empty mount.
-        h.fit(rifle).unwrap();
-        assert!(h.suit().unwrap().mounts.iter().all(|m| *m));
-        assert_eq!(b.certify(&mut h, "a", &mut ex), None);
-        // The colony's desk out of rifles: a rifle's worth, paid by the colony, with no standing.
-        assert!(ex.colony_take(rifle, 10));
-        let mut h = Hangar::starter();
-        let v = value(rifle);
-        let news = b.certify(&mut h, "b", &mut ex).unwrap();
-        assert_eq!(
-            news,
-            format!(
-                "THE CHARTER BOARD HAS YOUR FLIGHT CERTIFICATE · A BEAM RIFLE'S WORTH, {} CR, WAITS FOR YOU AT ITS DESK, ON CHARTER SQUARE",
-                thousands(v)
-            )
-        );
-        assert_eq!(b.colony_paid, v);
-        assert_eq!(b.standing("b"), 0, "no standing for it");
-        assert_eq!(b.view("b", 0).waiting, Some(Waiting { credits: v, goods: vec![] }));
-        assert_eq!(b.certify(&mut h, "b", &mut ex), None);
-        assert_eq!(b.colony_paid, v);
-        let c0 = h.credits;
-        let notes = b.collect_at_desk(&mut h, "b");
-        assert_eq!(
-            notes,
-            [format!("FROM THE CHARTER BOARD, FOR YOUR FLIGHT CERTIFICATE: {} CR", thousands(v))]
-        );
-        assert_eq!(h.credits, c0 + v);
-        assert_eq!(b.held(), (0, BTreeMap::new()));
-        // Collected, nothing of either pilot is left on the Board (a guest's visit leaves no key).
-        assert!(b.names.is_empty() && b.at_desk.is_empty() && b.accounts.is_empty());
+        assert!(b.owed("a"));
+        assert_eq!(b.held(), (1_500, BTreeMap::from([(rifle, 1)])));
+        assert_eq!(b.collect(&mut h, "a"), ["LYRA'S BOUNTY: 1,500 CR"]);
+        assert_eq!((h.credits, h.stores.get(rifle)), (1_600, 1));
+        assert!(!b.owed("a") && b.collect(&mut h, "a").is_empty(), "once");
+        assert_eq!(b, Board::new());
     }
 
     #[test]
@@ -1478,29 +1283,6 @@ mod tests {
         assert!(b.salvage_terms("old"));
     }
 
-    /// What was saved before the Board's desk, and a view an old server sends, still read.
-    #[test]
-    fn a_board_and_a_view_from_before_the_desk_read() {
-        let mut b = Board::new();
-        let ex = Exchange::new();
-        b.tick(0, &ex);
-        b.contribute(&mut rich(), "a", "Ann", Work::SecondFoundry, STEEL, 100, 0).unwrap();
-        let mut old = serde_json::to_value(&b).unwrap();
-        assert!(old.as_object_mut().unwrap().remove("at_desk").is_some());
-        assert_eq!(serde_json::from_str::<Board>(&old.to_string()).unwrap(), b);
-        // A view with nothing waiting says nothing of it, and one without it reads as nothing.
-        let view = b.view("a", 0);
-        let json = serde_json::to_value(&view).unwrap();
-        assert!(json.get("waiting").is_none(), "{json}");
-        assert_eq!(serde_json::from_str::<CharterView>(&json.to_string()).unwrap(), view);
-        // As the page reads it.
-        let w = Waiting { credits: 1_500, goods: vec![(Item::Weapon(WeaponKind::BeamRifle), 1)] };
-        assert_eq!(
-            serde_json::to_string(&w).unwrap(),
-            r#"{"credits":1500,"goods":[["weapon.beam_rifle",1]]}"#
-        );
-    }
-
     #[test]
     fn a_board_and_its_view_fit_in_a_frame_and_read_back() {
         let mut b = Board::new();
@@ -1516,16 +1298,12 @@ mod tests {
         let id = b.contracts().next().unwrap().id;
         let mut h = rich();
         b.deliver(&mut h, &mut ex, "x", "X", id, 1, 1).unwrap();
-        // Something waits at the desk for the pilot who looks.
-        b.certify(&mut h, "pilot-3", &mut ex).unwrap();
-        b.pay_ace(&mut h, 8, "pilot-3", true);
         let view = crate::wire::encode(&crate::wire::Update::Charter(b.view("pilot-3", 5)));
         assert!(view.len() < 16_000, "{}", view.len());
         let back: crate::wire::Update = crate::wire::decode(&view).unwrap();
         let crate::wire::Update::Charter(v) = back else { panic!() };
         assert_eq!(v.contracts.len(), VIEW_CONTRACTS);
         assert!(v.contracts[0].mine);
-        assert!(v.waiting.as_ref().is_some_and(|w| w.credits > 0 && w.goods.len() == 1), "{:?}", v.waiting);
         let saved = serde_json::to_vec(&b).unwrap();
         assert_eq!(serde_json::from_slice::<Board>(&saved).unwrap(), b);
     }

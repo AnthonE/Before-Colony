@@ -40,7 +40,7 @@ async fn down(http: &str, name: &str) -> anyhow::Result<BotClient> {
 fn standing(dx: f32, ds: f32) -> PersonPose {
     let (x, t) = town::out_of_the_lift(0);
     PersonPose {
-        strip: RING_DECK,
+        floor: RING_DECK,
         x: x + dx,
         s: town::deck_s(t) + ds,
         grounded: true,
@@ -79,7 +79,7 @@ async fn pilots_ride_a_spoke_down_to_the_town_see_each_other_drive_and_ride_back
     // Each sees the other, by name, in Hub Gate's square.
     let seen = a.people();
     assert_eq!(seen.len(), 1, "{seen:?}");
-    assert_eq!((seen[0].1.as_str(), seen[0].2.strip), ("Pagan", RING_DECK));
+    assert_eq!((seen[0].1.as_str(), seen[0].2.floor), ("Pagan", RING_DECK));
     let want = standing(-3.0, 2.0);
     assert!((seen[0].2.x - want.x).hypot(seen[0].2.s - want.s) < 0.05, "{:?} vs {want:?}", seen[0].2);
     assert_eq!(b.people().len(), 1);
@@ -389,7 +389,7 @@ async fn a_pilot_rides_across_the_hub_from_one_lifts_square_to_another() -> anyh
     // Out of lift 3's door, both: each passed on, and seen by the other there.
     let (x, t) = town::out_of_the_lift(3);
     let at = |dx: f32, ds: f32| PersonPose {
-        strip: RING_DECK,
+        floor: RING_DECK,
         x: x + dx,
         s: town::deck_s(t) + ds,
         grounded: true,

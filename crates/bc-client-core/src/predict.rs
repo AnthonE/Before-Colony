@@ -294,9 +294,6 @@ pub struct Predictor {
     rock_deaths: Vec<(u16, u32)>,
     /// How the sector's suits fly (from the Welcome).
     rules: FlightRules,
-    /// The sector is the colony's inside (from the Welcome): suits fly its pull, its air and its
-    /// city (`bc_sim::colony::interior`).
-    interior: bool,
 }
 
 impl Default for Predictor {
@@ -323,7 +320,6 @@ impl Default for Predictor {
             landmarks: LANDMARKS.len() as u8,
             rock_deaths: Vec::new(),
             rules: FlightRules::Real,
-            interior: false,
         }
     }
 }
@@ -396,15 +392,6 @@ impl Predictor {
         self.rules = rules;
     }
 
-    /// Whether the sector is the colony's inside, from the Welcome.
-    pub fn set_interior(&mut self, interior: bool) {
-        self.interior = interior;
-    }
-
-    pub fn interior(&self) -> bool {
-        self.interior
-    }
-
     pub fn rules(&self) -> FlightRules {
         self.rules
     }
@@ -438,15 +425,11 @@ impl Predictor {
         legs_ok: bool,
         cmd: &InputCmd,
     ) -> MoveOut {
-        // Inside the colony its law clears the weapons' buttons but in the Blast Hall, from where
-        // the suit is as the tick starts, as the server's tick does (`Sim::colony_law`); in its
-        // bay's cradle, the bay's law clears them and a change of form (`Sim::bay_law`).
+        // In its bay's cradle, the bay's law clears the weapons' buttons and a change of form
+        // (`Sim::bay_law`).
         let lawful;
         let in_bay = m.footing != Footing::Free && matches!(m.anchor.body, Body::Bay(_));
-        let cmd = if flying.mods.interior && !bc_sim::colony::hall::weapons_free(m.flight.pos) {
-            lawful = InputCmd { buttons: cmd.buttons & !bc_proto::buttons::FIRE_MASK, ..*cmd };
-            &lawful
-        } else if !flying.mods.interior && in_bay {
+        let cmd = if in_bay {
             lawful = InputCmd { buttons: cmd.buttons & !bc_sim::sim::bay_cleared(), ..*cmd };
             &lawful
         } else {
@@ -499,7 +482,7 @@ impl Predictor {
         self.rocks_as_at(cmd.tick);
         let mut m = self.mover();
         // (The field alone is borrowed, so the form and the arms can move.)
-        let bodies = Bodies::at(&self.field, self.landmarks(), cmd.tick).inside(self.interior);
+        let bodies = Bodies::at(&self.field, self.landmarks(), cmd.tick);
         let out = Self::step(
             &bodies,
             &mut m,
@@ -563,27 +546,19 @@ impl Predictor {
         &self.flying.mods
     }
 
-    /// The sector's bodies (its field and landmarks; inside the colony, its city) at tick `t`.
+    /// The sector's bodies (its field and landmarks) at tick `t`.
     pub fn bodies(&self, t: u32) -> Bodies<'_> {
-        Bodies::at(&self.field, self.landmarks(), t).inside(self.interior)
+        Bodies::at(&self.field, self.landmarks(), t)
     }
 
     /// Where `body` is at time `t` (ticks, fractional).
     pub fn body_pose(&self, body: Body, t: f64) -> Option<BodyPose> {
-        match body {
-            Body::City => self.interior.then(|| BodyPose::fixed(Vec3::ZERO, glam::Quat::IDENTITY)),
-            Body::Bay(_) if self.interior => None,
-            _ => body_pose(&self.field, self.landmarks(), body, t),
-        }
+        body_pose(&self.field, self.landmarks(), body, t)
     }
 
     /// The shape of `body`, in its frame.
     fn shape_of(&self, body: Body) -> Option<bc_sim::bodies::Shape> {
-        match body {
-            Body::City => self.interior.then(bc_sim::bodies::Shape::city),
-            Body::Bay(_) if self.interior => None,
-            _ => body_shape(&self.field, self.landmarks(), body),
-        }
+        body_shape(&self.field, self.landmarks(), body)
     }
 
     /// The bay the suit is riding in its catapult's cradle, waiting to be thrown out of the door
@@ -699,7 +674,6 @@ impl Predictor {
         }
         self.form = form;
         self.flying = Self::mods_from(own, self.rules, server_tick);
-        self.flying.mods.interior = self.interior;
         self.legs_ok = own.parts[Part::Legs as usize] > 0.0;
         // The server's state for that tick (the G and thrust aren't sent; see below).
         let mut m = mover_from(own, &self.bodies(server_tick));

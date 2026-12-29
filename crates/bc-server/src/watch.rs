@@ -329,7 +329,7 @@ impl Watch {
     /// wheel faster than [`tables::RECKLESS_SPEED`] where people walk, or past one of the town's
     /// people, each second of it is reckless. True if their heat rose a level.
     pub fn moved(&self, id: u16, name: &str, pose: &PersonPose, tick: u32) -> bool {
-        if pose.strip != RING_DECK {
+        if pose.floor != RING_DECK {
             return false;
         }
         let reckless = self
@@ -540,7 +540,7 @@ mod tests {
 
     /// At the wheel at `(x, s)` on the ring's floor.
     fn driving(x: f32, s: f32) -> PersonPose {
-        PersonPose { strip: RING_DECK, x, s, ride: RIDE_CAR, grounded: true, ..PersonPose::default() }
+        PersonPose { floor: RING_DECK, x, s, ride: RIDE_CAR, grounded: true, ..PersonPose::default() }
     }
 
     #[test]

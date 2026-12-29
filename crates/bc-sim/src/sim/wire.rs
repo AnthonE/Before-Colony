@@ -102,8 +102,8 @@ impl Sim {
         if self.special_ready(i) {
             ready |= 1 << 3;
         }
-        // Inside the colony nothing is ready to fire but in the Blast Hall; staggered, nothing is.
-        if (self.interior() && !crate::colony::hall::weapons_free(f.pos)) || self.staggered(i) {
+        // Staggered, nothing is ready to fire.
+        if self.staggered(i) {
             ready = 0;
         }
         let charge = spec.loadout[0]

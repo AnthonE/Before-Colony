@@ -1,89 +1,58 @@
-//! The colony's register of homes, shared by every session (`docs/OPEN_CITY.md`, H1): one
-//! [`Homes`] behind a lock (network side; the sector never sees it), a version that moves when it
-//! does, and its file in the data directory, if there is one. The plaza asks it (through
-//! [`HomeRegister::may_enter`]) whether a pose may cross into a home: the plaza's lock is taken
-//! first, then this one, and never the other way round.
+//! What the colony owes pilots for the retired cylinder's homes, shared by every session
+//! ([`bc_econ::homes`]), and its file in the data directory: the old register's, which is settled as
+//! the server opens it and written back with no homes left in it, before anyone's paid from it.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use bc_econ::homes::Homes;
-use bc_sim::colony::homes::{HomeId, OverlayHome};
 
 use crate::pilots::write_atomically;
 
 pub struct HomeRegister {
     homes: Mutex<Homes>,
-    version: AtomicU64,
     path: Option<PathBuf>,
     saving: tokio::sync::Mutex<()>,
 }
 
 impl HomeRegister {
-    /// The register kept at `path` (a new one if there's nothing there), or in memory only.
+    /// What the register at `path` leaves owed (nothing, if there's no such file). A file that can't
+    /// be read is left as it is, for a person to look at: nobody's paid from it, and nothing's
+    /// written over it.
     pub fn open(path: Option<PathBuf>) -> Self {
-        let loaded = path.as_ref().and_then(|p| std::fs::read(p).ok()).and_then(|bytes| {
-            serde_json::from_slice::<Homes>(&bytes)
-                .map_err(|e| tracing::warn!("register of homes unreadable, starting afresh: {e}"))
-                .ok()
-        });
-        if let Some(h) = &loaded {
-            tracing::info!(held = h.all().count(), "the register of homes restored");
+        let mut path = path.filter(|p| p.exists());
+        let mut homes = Homes::default();
+        if let Some(p) = &path {
+            let read = std::fs::read(p)
+                .map_err(|e| e.to_string())
+                .and_then(|bytes| serde_json::from_slice::<Homes>(&bytes).map_err(|e| e.to_string()));
+            let settled = read.and_then(|mut h| {
+                let n = h.settle();
+                if n > 0 {
+                    // Kept as it was, beside it.
+                    let old = p.with_extension("before-refund.json");
+                    std::fs::copy(p, &old).map_err(|e| e.to_string())?;
+                    let bytes = serde_json::to_vec(&h).map_err(|e| e.to_string())?;
+                    write_atomically(p, &bytes).map_err(|e| e.to_string())?;
+                    tracing::info!(homes = n, pilots = h.waiting(), "the retired cylinder's homes settled");
+                }
+                Ok(h)
+            });
+            match settled {
+                Ok(h) => homes = h,
+                Err(e) => {
+                    tracing::error!("the register of homes can't be settled, so nobody's paid back: {e}");
+                    path = None;
+                }
+            }
         }
-        Self {
-            homes: Mutex::new(loaded.unwrap_or_default()),
-            version: AtomicU64::new(1),
-            path,
-            saving: tokio::sync::Mutex::new(()),
-        }
+        Self { homes: Mutex::new(homes), path, saving: tokio::sync::Mutex::new(()) }
     }
 
     /// Runs `f` on the register.
     pub fn with<R>(&self, f: impl FnOnce(&mut Homes) -> R) -> R {
         let mut h = self.homes.lock().unwrap_or_else(|e| e.into_inner());
         f(&mut h)
-    }
-
-    /// Something changed: views are out of date.
-    pub fn changed(&self) {
-        self.version.fetch_add(1, Ordering::AcqRel);
-    }
-
-    pub fn version(&self) -> u64 {
-        self.version.load(Ordering::Acquire)
-    }
-
-    /// Whether `who` may go into home `id` (`Homes::may_enter`).
-    pub fn may_enter(&self, id: HomeId, who: &str) -> bool {
-        self.with(|h| h.may_enter(id, who))
-    }
-
-    /// Home `id` as everyone's walker meets it (`bc_sim::colony::homes::Overlay`): its door shut or
-    /// not and its solid furniture, built as each client builds it from what it's told. None for a
-    /// home nobody holds (its door open, its rooms empty).
-    pub fn overlay_home(&self, id: HomeId) -> Option<OverlayHome> {
-        let home = bc_sim::colony::homes::home(id)?;
-        self.with(|h| {
-            let held = h.get(id)?;
-            let pieces = held.pieces.iter().map(|p| (p.kind, p.at(), p.turn, u32::from(p.storey)));
-            Some(OverlayHome::of(&home, held.open, pieces))
-        })
-    }
-
-    /// The clock at `now` (Unix seconds): rent charged, leases lapsed, homes left a month sold back.
-    pub fn tick(&self, now: u64) {
-        if self.with(|h| h.tick(now)) {
-            self.changed();
-        }
-    }
-
-    /// The clock at `now` with the colony's inside closed: rent held, nothing lapses
-    /// (`Homes::hold`).
-    pub fn hold(&self, now: u64) {
-        if self.with(|h| h.hold(now)) {
-            self.changed();
-        }
     }
 
     /// Writes the register to its file, if it has one (one write at a time).

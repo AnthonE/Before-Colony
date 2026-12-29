@@ -1,4 +1,4 @@
-//! The people in the colony's city, as this pilot sees them (`bc_proto::presence`): the poses the
+//! The people on foot, as this pilot sees them (`bc_proto::presence`): the poses the
 //! server relays, each kept with when it was heard, and drawn a little in the past, between two of
 //! them. Off the sector's tick, like the hangar, but on its clock: each plaza datagram carries the
 //! sector's tick, which keeps the client's clock (and the colony's day) right on foot.
@@ -7,8 +7,6 @@ use std::collections::{HashMap, VecDeque};
 
 use bc_proto::presence::{PersonPose, PlazaReader};
 use bc_sim::TICK_HZ;
-
-use crate::markab::{attitude, euler};
 
 /// People are drawn this far behind the server's clock, ticks (200 ms): poses come at 15 Hz and
 /// are relayed at 10, so two of them nearly always straddle it.
@@ -28,11 +26,11 @@ struct Track {
     seen: f64,
 }
 
-/// Everyone in the city near the pilot.
+/// Everyone on foot near the pilot.
 #[derive(Clone, Debug, Default)]
 pub struct PlazaView {
-    /// The strip the plaza's people are on (`None`: not in the city).
-    pub strip: Option<u8>,
+    /// The floor the plaza's people are on (`None`: not on foot out of the bay).
+    pub floor: Option<u8>,
     tracks: HashMap<u16, Track>,
     /// The newest plaza datagram's tick.
     pub tick: u32,
@@ -45,36 +43,28 @@ fn lerp_angle(a: f32, b: f32, u: f32) -> f32 {
     (a + d * u).rem_euclid(tau)
 }
 
-/// Between two poses, `u` of the way (a Markab's attitude the shortest way round between its two,
-/// whatever its heading, pitch and roll make of it).
+/// Between two poses, `u` of the way.
 pub fn blend(a: &PersonPose, b: &PersonPose, u: f32) -> PersonPose {
     let l = |x: f32, y: f32| x + (y - x) * u;
-    let (yaw, pitch, roll) = if a.markab() && b.markab() {
-        let (qa, qb) = (attitude(a.yaw, a.pitch, a.roll), attitude(b.yaw, b.pitch, b.roll));
-        euler(qa.slerp(qb, u))
-    } else {
-        (lerp_angle(a.yaw, b.yaw, u), l(a.pitch, b.pitch), lerp_angle(a.roll, b.roll, u))
-    };
     // Round the ring's floor the short way: across where its `s` wraps, not back round the town.
-    let s = if a.strip == bc_proto::presence::RING_DECK && b.strip == a.strip {
+    let s = if a.floor == bc_proto::presence::RING_DECK && b.floor == a.floor {
         use bc_sim::colony::deck::{DeckPos, RING, round_from};
         DeckPos::new(RING, 0.0, a.s + round_from(RING, a.s, b.s) * u, 0.0).wrapped().s
     } else {
         l(a.s, b.s)
     };
     PersonPose {
-        strip: b.strip,
+        floor: b.floor,
         x: l(a.x, b.x),
         s,
         h: l(a.h, b.h),
-        yaw,
-        pitch,
-        roll,
+        yaw: lerp_angle(a.yaw, b.yaw, u),
+        pitch: l(a.pitch, b.pitch),
         speed: l(a.speed, b.speed),
         grounded: if u < 0.5 { a.grounded } else { b.grounded },
         running: if u < 0.5 { a.running } else { b.running },
         ride: b.ride,
-        jets: if u < 0.5 { a.jets } else { b.jets },
+        strike: if u < 0.5 { a.strike } else { b.strike },
         heat: b.heat,
     }
 }
@@ -88,9 +78,9 @@ impl PlazaView {
         }
         self.packets += 1;
         self.tick = r.tick;
-        if r.strip != self.strip {
+        if r.floor != self.floor {
             self.tracks.clear();
-            self.strip = r.strip;
+            self.floor = r.floor;
         }
         let hz = f64::from(TICK_HZ);
         while let Some((id, age, pose)) = r.next_person() {
@@ -137,7 +127,7 @@ impl PlazaView {
                     let k = s.iter().position(|(ts, _)| *ts > t).unwrap_or(s.len() - 1);
                     let (a, b) = (&s[k - 1], &s[k]);
                     let u = ((t - a.0) / (b.0 - a.0).max(1e-6)) as f32;
-                    // Getting on or off a train, into or out of a vehicle: no blending a place in it with one outside.
+                    // Into or out of a car, or knocked down: one or the other, never a blend.
                     if a.1.ride != b.1.ride { if u < 0.5 { a.1 } else { b.1 } } else { blend(&a.1, &b.1, u) }
                 };
                 Some((*id, pose))
@@ -235,30 +225,6 @@ mod tests {
             );
         }
         assert_eq!(v.people_at(80.0).iter().map(|(id, _)| *id).collect::<Vec<_>>(), vec![1]);
-    }
-
-    #[test]
-    fn a_markab_turns_between_its_poses_the_short_way_round() {
-        use bc_proto::presence::RIDE_MARKAB;
-        let m = |yaw: f32, pitch: f32, roll: f32| PersonPose {
-            yaw,
-            pitch,
-            roll,
-            ride: RIDE_MARKAB,
-            ..at(0.0, 0.0)
-        };
-        // Rolled a little either side of upright: half way it's upright, not upside down.
-        let p = blend(&m(1.0, 0.0, 6.1), &m(1.0, 0.0, 0.3), 0.5);
-        assert!((attitude(p.yaw, p.pitch, p.roll) * glam::Vec3::Y).y > 0.99, "{p:?}");
-        // Nose up a wall, and on over onto the ceiling (heading back, upside down): half way, along
-        // the wall's corner with it, nose straight up still.
-        let wall = attitude(1.0, std::f32::consts::FRAC_PI_2 - 0.2, 0.0);
-        let ceiling = attitude(1.0, std::f32::consts::FRAC_PI_2 + 0.2, 0.0);
-        let (ya, pa, ra) = euler(wall);
-        let (yb, pb, rb) = euler(ceiling);
-        let p = blend(&m(ya, pa, ra), &m(yb, pb, rb), 0.5);
-        let nose = attitude(p.yaw, p.pitch, p.roll) * glam::Vec3::Z;
-        assert!(nose.y > 0.99, "{p:?} {nose:?}");
     }
 
     #[test]

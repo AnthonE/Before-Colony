@@ -1,28 +1,19 @@
-//! Driving in the colony's city: cars and scooters from its motor pools (`colony::pools`), on a
-//! bicycle model in a strip's city coordinates, against the city's walls (`colony::city::solid`;
-//! kerbs it rides over, the canal it doesn't drive into).
+//! Driving on the ring's floor (`docs/FREE_ROAM.md`): a car on a bicycle model in the deck's
+//! coordinates (`colony::deck`: `x` across the ring, `s` round it, any turn of it), against the
+//! town's walls (`deck::solid`); kerbs it rides over, and the canal it doesn't drive into.
 //!
-//! Shared by the tick and the driver's own prediction, as `foot` is: its trig goes through `math`
-//! (libm), and a vehicle's whole state is its seven fields, so a copy steps on exactly as the
+//! Shared by the server and the driver's own prediction, as `foot` is: its trig goes through `math`
+//! (libm), and a vehicle's whole state is its five fields, so a copy steps on exactly as the
 //! original. [`Vehicle::step`] drives it a frame's worth (the client); [`Vehicle::tick`] one tick,
 //! in [`SUBSTEPS`] fixed substeps.
 //!
-//! Headings are the walker's yaw (0 faces −s, across the strip; τ/4 faces +x, along it).
-//!
-//! On the ring's floor (`docs/FREE_ROAM.md`), the same car in the deck's coordinates (`colony::deck`:
-//! `x` across the ring, `s` round it, any turn of it): its `strip` is [`RING_FLOOR`], and what it
-//! drives against is the town (`deck::solid`), its canal the water it doesn't drive into.
+//! Headings are the walker's yaw (0 faces −s, round the ring; τ/4 faces +x, across it).
 
 use glam::Vec3;
 
-use crate::colony::city::{Stage, ground, solid};
 use crate::colony::deck;
-use crate::colony::frame::CityPos;
 use crate::colony::town;
 use crate::math::{cos, sin, tan, wrap_tau};
-
-/// A vehicle's `strip` on the ring's floor (the plaza's floor for it, `bc_proto::presence`).
-pub const RING_FLOOR: u8 = bc_proto::presence::RING_DECK;
 
 /// Substeps in a tick ([`Vehicle::tick`]), each `DT / SUBSTEPS`: a frame's worth at 60 Hz.
 pub const SUBSTEPS: u32 = 2;
@@ -34,14 +25,7 @@ const GLANCE: f32 = 0.5;
 /// How far a car turning out from flush against a wall is eased off it a step, m.
 const EASE: f32 = 0.06;
 
-/// What's driven.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Car,
-    Scooter,
-}
-
-/// How a kind of vehicle is built and handles: its size (m), wheelbase (m), top speed forward and
+/// How a car is built and handles: its size (m), wheelbase (m), top speed forward and
 /// back (m/s), acceleration and braking (m/s²), the most its front wheel turns (rad) and how fast
 /// (rad/s), and the driver's eye above the ground (m).
 #[derive(Clone, Copy, Debug)]
@@ -59,36 +43,19 @@ pub struct Spec {
     pub eye: f32,
 }
 
-pub fn spec(kind: Kind) -> Spec {
-    match kind {
-        Kind::Car => Spec {
-            length: 4.4,
-            width: 1.8,
-            height: 1.5,
-            wheelbase: 2.7,
-            top: 30.0,
-            reverse: 6.0,
-            accel: 4.0,
-            brake: 9.0,
-            steer: 0.6,
-            steer_rate: 1.6,
-            eye: 1.15,
-        },
-        Kind::Scooter => Spec {
-            length: 1.9,
-            width: 0.7,
-            height: 1.2,
-            wheelbase: 1.3,
-            top: 22.0,
-            reverse: 0.0,
-            accel: 5.0,
-            brake: 8.0,
-            steer: 0.7,
-            steer_rate: 2.2,
-            eye: 1.55,
-        },
-    }
-}
+pub const CAR: Spec = Spec {
+    length: 4.4,
+    width: 1.8,
+    height: 1.5,
+    wheelbase: 2.7,
+    top: 30.0,
+    reverse: 6.0,
+    accel: 4.0,
+    brake: 9.0,
+    steer: 0.6,
+    steer_rate: 1.6,
+    eye: 1.15,
+};
 
 /// The driver's hands and feet: throttle (+) or brake and reverse (−), steering (+ to the left),
 /// the handbrake.
@@ -99,11 +66,9 @@ pub struct Drive {
     pub handbrake: bool,
 }
 
-/// A vehicle on a strip: everything a step reads.
+/// A car on the ring's floor: everything a step reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vehicle {
-    pub kind: Kind,
-    pub strip: u8,
     pub x: f32,
     pub s: f32,
     pub yaw: f32,
@@ -114,15 +79,15 @@ pub struct Vehicle {
 }
 
 impl Vehicle {
-    pub fn new(kind: Kind, strip: u8, s: f32, x: f32, yaw: f32) -> Self {
-        Self { kind, strip, x, s, yaw, speed: 0.0, wheel: 0.0 }
+    pub fn new(s: f32, x: f32, yaw: f32) -> Self {
+        Self { x, s, yaw, speed: 0.0, wheel: 0.0 }
     }
 
     pub fn spec(&self) -> Spec {
-        spec(self.kind)
+        CAR
     }
 
-    /// Its heading in city terms: `(dx, ds)`.
+    /// Its heading on the deck: `(dx, ds)`.
     pub fn forward(&self) -> (f32, f32) {
         forward(self.yaw)
     }
@@ -150,23 +115,14 @@ impl Vehicle {
         })
     }
 
-    /// Whether the box `min..max` (the walker's frame where it drives) touches anything: the
-    /// strip's city, or the ring's town.
+    /// Whether the box `min..max` (the walker's frame on the deck) touches anything of the town.
     fn hits(&self, min: Vec3, max: Vec3) -> bool {
-        if self.strip == RING_FLOOR {
-            deck::solid(deck::RING, min, max)
-        } else {
-            solid(self.strip, min, max, Stage(0))
-        }
+        deck::solid(deck::RING, min, max)
     }
 
-    /// The ground's height at `(s, x)` where it drives, m: a canal's bed is well under it.
+    /// The ground's height at `(s, x)`, m: the canal's bed is well under it.
     fn ground_at(&self, s: f32, x: f32) -> f32 {
-        if self.strip == RING_FLOOR {
-            if town::ground_at(x, town::town_t(s)) == town::Ground::Water { -3.0 } else { 0.0 }
-        } else {
-            ground(self.strip, s, x, Stage(0))
-        }
+        if town::ground_at(x, town::town_t(s)) == town::Ground::Water { -3.0 } else { 0.0 }
     }
 
     /// Drives one tick on: [`SUBSTEPS`] steps of `DT / SUBSTEPS`.
@@ -269,14 +225,8 @@ impl Vehicle {
         self.ground_at(self.s, self.x).max(0.0)
     }
 
-    /// Where its driver gets out: beside it on the left, or, if something stands there (a lamp post,
-    /// a tree), on the right, or behind it.
-    pub fn door(&self) -> CityPos {
-        let (x, s) = self.door_spot();
-        CityPos::new(self.strip, x, s, 0.0)
-    }
-
-    /// [`Vehicle::door`], as `(x, s)` where it drives (the ring's floor has no strip).
+    /// Where its driver gets out, `(x, s)`: beside it on the left, or, if something stands there (a
+    /// lamp post, a tree), on the right, or behind it.
     pub fn door_spot(&self) -> (f32, f32) {
         let (fx, fs) = self.forward();
         let side = 0.5 * self.spec().width + 0.7;
@@ -286,8 +236,8 @@ impl Vehicle {
         let free = |(dx, ds): (f32, f32)| {
             let (x, s) = (self.x + dx, self.s + ds);
             let h = self.ground_at(s, x).max(0.0) + 0.05;
-            // (On the ring, never out into the canal: its bed isn't walked.)
-            (self.strip != RING_FLOOR || self.ground_at(s, x) > -0.5)
+            // (Never out into the canal: its bed isn't walked.)
+            self.ground_at(s, x) > -0.5
                 && !self.hits(Vec3::new(x - 0.3, h, -s - 0.3), Vec3::new(x + 0.3, h + 1.8, -s + 0.3))
         };
         let (dx, ds) = spots.into_iter().find(|d| free(*d)).unwrap_or(spots[0]);
@@ -295,7 +245,7 @@ impl Vehicle {
     }
 }
 
-/// A heading's direction in city terms, `(dx, ds)`: the walker frame's `(sin, 0, cos)` with
+/// A heading's direction on the deck, `(dx, ds)`: the walker frame's `(sin, 0, cos)` with
 /// `s` = −z.
 pub fn forward(yaw: f32) -> (f32, f32) {
     (sin(yaw), -cos(yaw))
@@ -304,27 +254,25 @@ pub fn forward(yaw: f32) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::colony::city::Rect;
-    use crate::colony::frame::STRIP_WIDTH;
-    use crate::colony::furniture::{AVENUE_LAMP, Furniture, Kind as FurnitureKind, each_furniture};
+    use crate::colony::deck::{DECKS, RING};
     use core::f32::consts::{FRAC_PI_2, PI};
 
     const DT: f32 = 1.0 / 60.0;
 
-    fn on_the_avenue() -> Vehicle {
-        // The in-bound road, heading +x.
-        Vehicle::new(Kind::Car, 0, STRIP_WIDTH * 0.5 - 15.0, -12_000.0, FRAC_PI_2)
+    /// On the boulevard's carriageway, heading the way `s` grows (yaw π: −z is +s).
+    fn on_the_boulevard() -> Vehicle {
+        Vehicle::new(town::deck_s(town::CELL * 30.5), 20.0, PI)
     }
 
     #[test]
     fn a_car_gets_up_to_speed_and_stops() {
-        let mut v = on_the_avenue();
+        let mut v = on_the_boulevard();
         for _ in 0..(20.0 / DT) as u32 {
             v.step(&Drive { throttle: 1.0, ..Drive::default() }, DT);
         }
         assert!(v.speed > 24.0 && v.speed <= 30.0, "{} m/s", v.speed);
-        assert!(v.x > -12_000.0 + 300.0, "it went +x: {}", v.x);
-        assert!((v.s - (STRIP_WIDTH * 0.5 - 15.0)).abs() < 0.01, "straight: {}", v.s);
+        assert!(v.s > on_the_boulevard().s + 300.0, "it went +s: {}", v.s);
+        assert!((v.x - 20.0).abs() < 0.01, "straight: {}", v.x);
         let mut stopped = 0.0;
         for k in 0..(10.0 / DT) as u32 {
             v.step(&Drive { throttle: -1.0, ..Drive::default() }, DT);
@@ -344,76 +292,24 @@ mod tests {
     }
 
     #[test]
-    fn it_turns_the_way_its_wheel_says_and_walls_stop_it() {
-        let mut v = on_the_avenue();
+    fn it_turns_the_way_its_wheel_says() {
+        let mut v = on_the_boulevard();
         v.speed = 8.0;
         for _ in 0..(2.0 / DT) as u32 {
             v.step(&Drive { throttle: 0.2, steer: 1.0, ..Drive::default() }, DT);
         }
-        // Heading +x (yaw τ/4) with the walker's up, left is −z: +s. The yaw grows turning left.
-        assert!(v.yaw > FRAC_PI_2 + 0.5, "it turned left: {}", v.yaw);
-        assert!(v.s > STRIP_WIDTH * 0.5 - 15.0 + 2.0, "towards +s: {}", v.s);
-        // Straight at a building across the avenue's rows: it stops at the wall.
-        let mut v = Vehicle::new(Kind::Car, 0, STRIP_WIDTH * 0.5 - 30.0, -12_000.0 + 64.0, PI);
-        for _ in 0..(15.0 / DT) as u32 {
-            v.step(&Drive { throttle: 1.0, ..Drive::default() }, DT);
-        }
-        let probe = Vehicle { s: v.s + 1.0, ..v };
-        assert!(v.speed.abs() < 10.0 || !probe.fits(v.s + 1.0, v.x, v.yaw), "{v:?}");
+        // The yaw grows turning left: from +s (yaw π), towards −x.
+        assert!(v.yaw > PI + 0.5, "it turned left: {}", v.yaw);
+        assert!(v.x < 20.0 - 2.0, "towards −x: {}", v.x);
         assert!(v.fits(v.s, v.x, v.yaw), "never inside a wall: {v:?}");
-    }
-
-    /// An avenue lamp near x = −12,000 on strip 0's −s pavement.
-    fn avenue_lamp() -> Furniture {
-        let s = STRIP_WIDTH * 0.5 - AVENUE_LAMP;
-        let area = Rect::new(s - 0.5, s + 0.5, -12_050.0, -11_950.0);
-        let mut found = None;
-        each_furniture(0, &area, Stage(0), |p| {
-            found = Some(*p);
-            p.kind == FurnitureKind::AvenueLamp
-        });
-        found.filter(|p| p.kind == FurnitureKind::AvenueLamp).expect("a lamp")
-    }
-
-    #[test]
-    fn a_driver_parked_against_a_lamp_post_gets_out_the_other_side() {
-        // Heading +x, its door's side 0.5 m from the post.
-        let post = avenue_lamp();
-        let reach = 0.5 * spec(Kind::Car).width + 0.5 + FurnitureKind::AvenueLamp.size().0;
-        let v = Vehicle::new(Kind::Car, 0, post.s + reach, post.x, FRAC_PI_2);
-        let d = v.door();
-        assert!(d.s > v.s + 1.5 && (d.x - v.x).abs() < 0.01, "out the other side: {d:?}");
-        let h = 0.05;
-        let clear = !solid(
-            0,
-            Vec3::new(d.x - 0.3, h, -d.s - 0.3),
-            Vec3::new(d.x + 0.3, h + 1.8, -d.s + 0.3),
-            Stage(0),
-        );
-        assert!(clear, "into the clear: {d:?}");
-    }
-
-    #[test]
-    fn a_car_driven_onto_the_pavement_stops_at_a_post() {
-        let post = avenue_lamp();
-        let mut v = Vehicle::new(Kind::Car, 0, post.s, post.x - 12.0, FRAC_PI_2);
-        let front = |v: &Vehicle| v.x + 0.5 * v.spec().length;
-        let mut most = front(&v);
-        for _ in 0..(5.0 / DT) as u32 {
-            v.step(&Drive { throttle: 1.0, ..Drive::default() }, DT);
-            most = most.max(front(&v));
-        }
-        let face = post.solid.rect.x0;
-        assert!(most <= face + 1e-3 && most > face - 1.0, "it stopped short of the post: {most} vs {face}");
     }
 
     #[test]
     fn a_car_drives_the_rings_boulevard_round_the_seam_and_stops_at_the_towns_walls() {
-        use crate::colony::deck::{DECKS, RING};
         let round = DECKS[RING as usize].round();
         // On the boulevard's carriageway a little short of where the deck's `s` wraps, heading the
         // way `s` grows (yaw π: −z is +s).
-        let mut v = Vehicle::new(Kind::Car, RING_FLOOR, round - 60.0, 20.0, PI);
+        let mut v = Vehicle::new(round - 60.0, 20.0, PI);
         for _ in 0..(12.0 / DT) as u32 {
             v.step(&Drive { throttle: 1.0, ..Drive::default() }, DT);
         }
@@ -426,7 +322,7 @@ mod tests {
             first.expect("a building")
         };
         let s = town::deck_s(0.5 * (b.t0 + b.t1));
-        let mut v = Vehicle::new(Kind::Car, RING_FLOOR, s, 20.0, FRAC_PI_2);
+        let mut v = Vehicle::new(s, 20.0, FRAC_PI_2);
         for _ in 0..(15.0 / DT) as u32 {
             v.step(&Drive { throttle: 1.0, ..Drive::default() }, DT);
         }
@@ -435,8 +331,7 @@ mod tests {
         let (dx, ds) = v.door_spot();
         assert!((libm::hypotf(dx - v.x, ds - v.s) - 1.6).abs() < 0.01);
         let mid = 0.5 * (town::CANAL.0 + town::CANAL.1);
-        let mut v =
-            Vehicle::new(Kind::Car, RING_FLOOR, town::deck_s(town::CELL * 30.5), mid - 30.0, FRAC_PI_2);
+        let mut v = Vehicle::new(town::deck_s(town::CELL * 30.5), mid - 30.0, FRAC_PI_2);
         for _ in 0..(10.0 / DT) as u32 {
             v.step(&Drive { throttle: 1.0, ..Drive::default() }, DT);
         }
@@ -453,7 +348,7 @@ mod tests {
         // Along the building's front, nose a little into it (20° off its line), throttle down.
         let s = town::deck_s(b.t0 + 20.0);
         let x = b.x0 - 4.0;
-        let mut v = Vehicle::new(Kind::Car, RING_FLOOR, s, x, core::f32::consts::PI - 0.35);
+        let mut v = Vehicle::new(s, x, core::f32::consts::PI - 0.35);
         let mut touched = None;
         for n in 0..(6.0 / DT) as u32 {
             let before = v;
@@ -481,27 +376,27 @@ mod tests {
 
     #[test]
     fn the_driver_gets_out_beside_it() {
-        let v = on_the_avenue();
-        let d = v.door();
-        assert!((libm::hypotf(d.x - v.x, d.s - v.s) - 1.6).abs() < 0.01);
+        let v = on_the_boulevard();
+        let (x, s) = v.door_spot();
+        assert!((libm::hypotf(x - v.x, s - v.s) - 1.6).abs() < 0.01);
     }
 
     #[test]
-    fn a_copy_seeded_from_its_seven_fields_drives_on_to_the_bit() {
-        let mut v = on_the_avenue();
+    fn a_copy_seeded_from_its_five_fields_drives_on_to_the_bit() {
+        let mut v = on_the_boulevard();
         for n in 0..900u32 {
             let d = Drive {
                 throttle: [1.0, 0.6, -1.0, 0.0][(n / 120 % 4) as usize],
                 steer: [0.0, 0.8, -0.5][(n / 90 % 3) as usize],
                 handbrake: n % 300 > 280,
             };
-            let Vehicle { kind, strip, x, s, yaw, speed, wheel } = v;
-            let mut copy = Vehicle { kind, strip, x, s, yaw, speed, wheel };
+            let Vehicle { x, s, yaw, speed, wheel } = v;
+            let mut copy = Vehicle { x, s, yaw, speed, wheel };
             v.tick(&d);
             copy.tick(&d);
             let bits = |v: &Vehicle| [v.x, v.s, v.yaw, v.speed, v.wheel].map(f32::to_bits);
             assert_eq!(bits(&v), bits(&copy), "tick {n}");
         }
-        assert!(v.x != -12_000.0, "it went somewhere");
+        assert!(v.s != on_the_boulevard().s, "it went somewhere");
     }
 }
