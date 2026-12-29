@@ -35,14 +35,67 @@ closed as a duplicate; build beside it, not on it.
 
 ## e2e-red · The red nightly suites *(e2e lane · house)*
 
-The nightly browser suites (`.github/workflows/e2e.yml`) haven't had a green run since 2026-10-15
-(`gh run list --workflow e2e.yml`). 0.2's exit bar wants them green seven nights running.
+The nightly browser suites (`.github/workflows/e2e.yml`) haven't had a green run since 2026-10-15. On
+2026-12-29's, `hangar`, `frames` and `report` failed; all three pass in the dev container, so it looks like
+the runner's slower renderer timing out. `base` had never run nightly, and does now. 0.2's exit bar wants them green
+seven nights running.
 
 ---
 
 # Buildable now — 0.2 · The First Hour
 
 `PHASES.md`, 0.2: a new pilot's first hour as good as anything in the genre. Only this is being built.
+
+The first five (`fh-`) came from playing the path end to end on 2026-12-29, in the order they block it.
+
+## fh-drone · A first drone a new pilot can kill *(sim + econ lane)*
+
+- **Read first:** `DESIGN.md`, "Objectives and the chart"; `crates/bc-econ/src/hangar.rs` (`worn_argo`).
+- **Left:** the starter Argo goes out with no beam rifle, armour at 55 to 70% and tired radiators, against
+  the whole patrol. Eight of our own pilots (`bc-bot`'s `drone`) flown in it against 24 drones lost all 9
+  sorties, 61 to 95 s after launch, with no kills. Give the first sortie a fight it can win: one drone,
+  alone, near the dock, and a suit fit to meet it.
+- **Machine check:** a test that the kit-aware pilot in the starter suit downs the first drone and gets home
+  most of the time, over a run of seeds.
+- **Look check:** `scripts/pt`, launch to a kill to the bay, flown by hand.
+- **Wire:** no.
+
+## fh-path · The objectives in the order of the hour *(client lane)*
+
+- **Read first:** `crates/bc-client-core/src/objectives.rs` (`SURVIVAL`).
+- **Left:** after GO UP TO YOUR SUIT the list turns to standing, Fornax, hiding, mining, selling and arming;
+  DOWN A DRONE is eleventh of fifteen. The hour is: a car, a fare, up to the suit, launch, down a drone,
+  come home and get paid. The rest after it.
+- **Machine check:** `scripts/quick.sh bc-client-core`; `scripts/e2e.sh hangar webgl2`.
+- **Look check:** the path played from waking to paid (`scripts/pt`), each objective leading to the next.
+- **Wire:** no.
+
+## fh-fare · Somebody visibly waiting for a ride *(client lane)*
+
+- **Read first:** `crates/bc-client-core/src/town.rs` (`fare_at_hand`, `radar`).
+- **Left:** a fare looks like anyone standing in a square: no mark in the view, none on the radar, and the
+  prompt comes only once the car has stopped within 9 m of them. Have them hail, and mark them.
+- **Machine check:** `scripts/quick.sh bc-client-core`; `scripts/e2e.sh town webgl2`.
+- **Look check:** CARRY A FARE done by hand from the first car, without being told where to look.
+- **Wire:** no.
+
+## fh-wake · The first view *(town lane)*
+
+- **Read first:** `RING.md`, "The look"; `crates/bc-sim/src/content/town.rs` (Hub Gate's square).
+- **Left:** a new pilot wakes looking over an empty grey square at a building site, the town's life far
+  off. The first ten seconds should sell the ring: the floor rising ahead, people, a car at hand.
+- **Machine check:** the town's goldens move only with the layout, named in the commit.
+- **Look check:** `scripts/pt showcase town` at High from where they wake, beside the references.
+- **Wire:** only if the layout moves.
+
+## fh-law · The first thing asked isn't a crime *(town lane)*
+
+- **Read first:** `OPEN_CITY.md`, "Heat and the Watch".
+- **Left:** TAKE A CAR, the first objective, is answered by SEEN TAKING A CAR · THE WATCH IS TOLD. Either the
+  first car is theirs to take (a pool car by the lift), or the game means it and says so.
+- **Machine check:** `scripts/quick.sh bc-server`; a step in `scripts/e2e.sh town webgl2`.
+- **Look check:** `scripts/pt`, the first car taken.
+- **Wire:** no.
 
 ## fr-v1 · The town far round the ring, steady *(client lane)*
 
