@@ -113,7 +113,7 @@ rides back down to the town. Esc opens
 the menu and F1 (or ?) lists the controls.
 
 `?autoplay=1` skips the title screen. Add `?autopilot=1` to watch the kit-aware drone brain fly your suit
-with the Orrery engaged (it walks to the cockpit and launches first), and, under arcade rules,
+with the Orrery engaged (from the bay it walks to the cockpit and launches first: `--start bay`), and, under arcade rules,
 `?frame=argo|altair|antares|algol|canopus|thuban` to pick it.
 `?quality=low|medium|high|ultra` picks a graphics tier for the visit (F10 or O cycles them; the settings
 keep the choice). Without a server,
