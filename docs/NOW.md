@@ -46,6 +46,24 @@ seven nights running.
 
 `PHASES.md`, 0.2: a new pilot's first hour as good as anything in the genre. Only this is being built.
 
+## ui-rework · The UI, reworked *(page and client lanes)* — next
+
+The owner, 2026-12-30: "we need some kinda of major UI rework next". Its scope isn't chosen yet: settle that
+with them first (the cockpit's HUD, the page's screens, or both), then split it into items of its own.
+
+- **Read first:** `UI.md`, all of it: the rework changes its rules or keeps to them, on purpose either way.
+  §ui-next's list goes into this one.
+- **Seen so far:**
+  - The flight panels stay up through the launch shot and cover the suit (`launch_shot.rs`;
+    `camera::Chase` knows when it's on). They should come up when the pilot gets the controls, or on
+    the first flight key.
+  - In a small window (800×450) the panels run into each other: ARMS over FLIGHT, L - GRIP over the
+    objective.
+  - The objective's panel sits in the middle of the cockpit's window, under the crosshair.
+- **Look check:** the gallery, and the HUD in the showcase's `chase` and `duel` and in a launch, before and
+  after, at 1440×810 and in a small window.
+- **Wire:** not known until it's scoped.
+
 ## fr-v1 · The town far round the ring, steady *(client lane)*
 
 - **Read first:** `FREE_ROAM.md` §6 (V).
