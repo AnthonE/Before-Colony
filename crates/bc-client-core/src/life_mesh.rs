@@ -671,10 +671,12 @@ pub enum Gait {
     Stand,
     /// At the kerb, an arm up for a ride.
     Hail,
+    /// On a bench.
+    Sit,
 }
 
 impl Gait {
-    pub const ALL: [Gait; 4] = [Gait::Walk, Gait::Run, Gait::Stand, Gait::Hail];
+    pub const ALL: [Gait; 5] = [Gait::Walk, Gait::Run, Gait::Stand, Gait::Hail, Gait::Sit];
 
     pub fn index(self) -> usize {
         Gait::ALL.iter().position(|g| *g == self).unwrap()
@@ -701,6 +703,8 @@ impl Gait {
             Gait::Run => (figure::pose(phase, 4.0, 0.0, true, true), 0.0),
             Gait::Stand => (figure::pose(0.0, 0.0, 0.0, true, false), 0.0),
             Gait::Hail => (figure::hail(phase), 0.0),
+            // (Up off a bench's slats by their own thighs, so their feet are on the ground.)
+            Gait::Sit => (figure::seated(0.1), 0.08 - figure::SEAT_DROP),
         }
     }
 }
@@ -909,9 +913,9 @@ mod tests {
             let most = if name.ends_with("mid") { 80 } else { 800 };
             assert!(m.triangles() <= most, "{name}: {} triangles", m.triangles());
         }
-        assert_eq!(bank_frames(true), 37);
-        assert_eq!(bank_frames(false), 19);
-        assert_eq!(bank(true).len() * CUTS + bank(false).len(), 93);
+        assert_eq!(bank_frames(true), 38);
+        assert_eq!(bank_frames(false), 20);
+        assert_eq!(bank(true).len() * CUTS + bank(false).len(), 96);
     }
 
     #[test]
@@ -1016,7 +1020,9 @@ mod tests {
         // The widest build: as wide as baked, 8% taller (`life::build`).
         for (name, m) in all_figures() {
             let (lo, hi) = m.bounds();
-            assert!(lo.x > -RADIUS && hi.x < RADIUS, "{name}: {lo:?} {hi:?}");
+            // (Somebody on a bench walks nowhere: their elbows are out a little.)
+            let radius = if name.starts_with("Sit") { RADIUS + 0.02 } else { RADIUS };
+            assert!(lo.x > -radius && hi.x < radius, "{name}: {lo:?} {hi:?}");
             // A runner is off the ground a moment each step.
             let lift = if name.starts_with("Run") { 0.06 } else { 0.02 };
             assert!(lo.y > -0.08 && lo.y < lift, "{name}: feet on the ground, {lo:?}");

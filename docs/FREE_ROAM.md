@@ -77,7 +77,7 @@ scale with it. Protocol 42.
 ### 2. The town's plan as a closed form (T1)
 
 *Built: `bc_sim::colony::town` (the rules) and `content::town` (the districts and the key places),
-`TOWN_GOLDEN`, `TOWN_VERSION` 1, protocol 43.*
+`TOWN_GOLDEN`, `TOWN_VERSION` 2, protocols 43 and 50.*
 
 The town is a closed form of where you ask, allocation-free and deterministic, its goldens checked native
 and wasm, on the ring's deck
@@ -123,7 +123,8 @@ so cars cross the ring at the other avenues). Hub Gate is the first.
 halves, a 6 m pavement along the boulevard and the rim roads, a 14 m quay along the canal. What stands on
 it (`town::block_use`) is one of:
 
-- **a lift's square;**
+- **a lift's square** (`colony::square`): stalls facing the lift, trees in boxes, hedges along the
+  boulevard, benches, and a basin or a lawn in its court (Hub Gate's, the First Argo);
 - **a key place's site,** left empty for its pieces: the Exchange floor and The Arrival facing each other
   across the boulevard just past Hub Gate's square, the Charter Board's hall just before it, and a station
   of the Watch on the boulevard halfway round every district (`town::watch_station`);

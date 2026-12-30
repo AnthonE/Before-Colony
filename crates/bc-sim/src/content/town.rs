@@ -6,7 +6,7 @@
 //! against, so it moves [`TOWN_VERSION`] with the protocol's version.
 
 /// The town's version: bumped, with `bc_proto::PROTOCOL_VERSION`, on any change to the layout.
-pub const TOWN_VERSION: u8 = 1;
+pub const TOWN_VERSION: u8 = 2;
 
 /// The quarters the town is in, each a run of districts round the rim (`docs/STORY.md`). Each has its
 /// tram line's colour for its wayfinding (Charter blue, Canal teal, Gardens green; the building site's

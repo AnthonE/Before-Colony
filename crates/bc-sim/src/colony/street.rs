@@ -23,6 +23,7 @@
 
 use core::f32::consts::{FRAC_PI_2, PI};
 
+use super::square;
 use super::town::{
     self, BOULEVARD_COLUMNS, BOULEVARD_HALF, BlockId, BlockUse, CELL, CELLS, CELLS_PER_DISTRICT, COLUMNS,
     LIFTS, MEDIAN_HALF, PAVEMENT, RIM_ROAD, RIM_WALK, ROUND, STREET,
@@ -225,6 +226,8 @@ pub enum Pose {
     Stand,
     /// At the kerb by a lift, an arm up for a ride ([`rider`]).
     Hail,
+    /// On a bench of a lift's square (`square::about`).
+    Sit,
 }
 
 /// One of the town's people on foot, where the tick has them.
@@ -334,7 +337,8 @@ pub fn people_on(id: BlockId) -> (u32, u32) {
     let h = town::mix(u32::from(id.cell), u32::from(id.column), 0x9E0);
     let extra = h % 3;
     match town::block_use(id) {
-        BlockUse::Square => (5 + extra, 4 + (h >> 4) % 5),
+        // (Those about it each have their place: `square::about`.)
+        BlockUse::Square => (5 + extra, MAX_STANDING),
         BlockUse::Park => (2 + extra, (h >> 4) % 3),
         BlockUse::Place(_) => (2 + extra, 0),
         BlockUse::Frames => (h % 2, 0),
@@ -425,7 +429,9 @@ pub fn each_person(x0: f32, x1: f32, t0: f32, t1: f32, tick: u32, frac: f32, f: 
             for j in 0..standing.min(MAX_STANDING) {
                 let seed = town::mix(block, j, 0x57A9D);
                 let waiting = rider_spot(id, j);
-                let (x, t, yaw) = waiting.unwrap_or_else(|| {
+                let about = j.checked_sub(RIDERS).and_then(|k| square::about(id, k));
+                let placed = waiting.or(about.map(|(x, t, yaw, _)| (x, t, yaw)));
+                let (x, t, yaw) = placed.unwrap_or_else(|| {
                     let inner = r.inset(6.0);
                     let x = inner.x0 + (inner.x1 - inner.x0) * town::unit(seed, 1);
                     let t = inner.t0 + (inner.t1 - inner.t0) * town::unit(seed, 2);
@@ -444,7 +450,11 @@ pub fn each_person(x0: f32, x1: f32, t0: f32, t1: f32, tick: u32, frac: f32, f: 
                     yaw,
                     speed: 0.0,
                     stride: if waiting.is_some() { wave - floor(wave) } else { 0.0 },
-                    pose: if waiting.is_some() { Pose::Hail } else { Pose::Stand },
+                    pose: match about {
+                        _ if waiting.is_some() => Pose::Hail,
+                        Some((.., square::About::Sitting)) => Pose::Sit,
+                        _ => Pose::Stand,
+                    },
                     seed,
                 });
             }
@@ -848,7 +858,10 @@ mod tests {
                 let q = TownBox::new(p.x - 0.3, p.x + 0.3, p.t - 0.3, p.t + 0.3, 0.1, 1.8);
                 let mut clear = true;
                 town::each_box(q.x0, q.x1, q.t0, q.t1, &mut |b| clear &= !b.overlaps(&q));
-                assert!(clear, "{p:?} is in a wall");
+                // (Those about a square are each in their place: on a bench, behind a counter.)
+                let placed = p.pose != Pose::Walk
+                    && matches!(g, Ground::Block(id) if town::block_use(id) == BlockUse::Square);
+                assert!(clear || placed, "{p:?} is in a wall");
                 assert!((0.0..1.0).contains(&p.stride) && (t0..=t0 + 500.0).contains(&p.t));
                 n += 1;
             }
@@ -868,7 +881,7 @@ mod tests {
             let Some(q) = b.iter().find(|q| q.id == p.id) else { continue };
             let d = libm::hypotf(q.x - p.x, q.t - p.t);
             match p.pose {
-                Pose::Stand | Pose::Hail => assert!(d < 1e-3),
+                Pose::Stand | Pose::Hail | Pose::Sit => assert!(d < 1e-3),
                 Pose::Walk => {
                     // (Less across a corner of their block.)
                     assert!(d <= p.speed + 0.05 && d > p.speed * 0.6, "{p:?} went {d} m in a second");

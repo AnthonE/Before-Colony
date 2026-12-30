@@ -194,6 +194,8 @@ pub struct TownExt {
 pub struct TownParams {
     /// rgb: the palette, linear (`station::PAINT`).
     pub paint: [Vec4; PAINTS],
+    /// The suits' own paints, linear, and how rough each is (`bc_model::paint`): the First Argo's.
+    pub suit: [Vec4; bc_model::paint::COUNT],
     /// x: seconds; y: daylight; z: lamps lit; w: 1 to paint it in bands.
     pub day: Vec4,
     /// rgb: the haze, as it reaches the screen; w: its density, /m.
@@ -418,6 +420,10 @@ pub fn setup_town(
         extension: TownExt {
             town: TownParams {
                 paint: PAINT.map(|[r, g, b]| Vec4::new(r, g, b, 1.0)),
+                suit: bc_model::paint::SRGB.map(|(r, g, b, rough)| {
+                    let c = Color::srgb(r, g, b).to_linear();
+                    Vec4::new(c.red, c.green, c.blue, rough)
+                }),
                 day: Vec4::new(0.0, 1.0, 0.0, painted(&gfx)),
                 haze: Vec4::new(0.4, 0.55, 0.8, 7e-4),
                 sky: Vec4::new(0.75, 0.9, 1.1, 1.0),
@@ -1060,6 +1066,7 @@ fn draw_life(
                 let g = match w.pose {
                     street::Pose::Stand => Gait::Stand,
                     street::Pose::Hail => Gait::Hail,
+                    street::Pose::Sit => Gait::Sit,
                     _ if w.speed > RUNNING => Gait::Run,
                     _ => Gait::Walk,
                 };

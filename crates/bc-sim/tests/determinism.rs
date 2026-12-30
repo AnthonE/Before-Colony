@@ -1014,7 +1014,7 @@ fn pieces_golden_wasm() {
 /// Hash of the ring's town (`colony::town`, `docs/FREE_ROAM.md`): every box it stands as round the
 /// whole ring (blocks, lifts' feet, the canal's railings), what stands on every block, and the floor
 /// across the ring every few metres round Hub Gate.
-const TOWN_GOLDEN: u64 = 0x6276_05cb_2919_9b35;
+const TOWN_GOLDEN: u64 = 0x0e50_5a9e_1fb2_bc50;
 
 fn town_hash() -> u64 {
     use bc_sim::colony::town::{self, BlockId, BlockUse, CELLS, COLUMNS, Ground, ROUND};
@@ -1073,7 +1073,7 @@ fn town_golden_wasm() {
 
 /// Hash of the town's street life (`colony::street`, `docs/FREE_ROAM.md`, P1): every lane, and every
 /// car and everyone on foot round the whole ring at a few ticks.
-const STREET_GOLDEN: u64 = 0x417f_fafe_e73d_de29;
+const STREET_GOLDEN: u64 = 0x65d6_bf90_b5ad_9981;
 
 fn street_hash() -> u64 {
     use bc_sim::colony::street::{self, Kind, LANES, Pose};
@@ -1191,7 +1191,7 @@ fn route_golden_wasm() {
 
 /// Hash of the town's census (`colony::census`, `docs/LIFE.md` 7.2): who everyone round a stretch
 /// of the ring is, and everyone on a spread of blocks and the rim walks by id.
-const CENSUS_GOLDEN: u64 = 0xe29c_5779_73b7_29de;
+const CENSUS_GOLDEN: u64 = 0x952c_9b8e_307c_017a;
 
 fn census_hash() -> u64 {
     use bc_sim::colony::census::{self, Job};

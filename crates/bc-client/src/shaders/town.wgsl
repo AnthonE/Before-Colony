@@ -25,6 +25,8 @@
 struct Town {
     // rgb: the palette, linear (`station::PAINT`).
     paint: array<vec4<f32>, 11>,
+    // rgb: the suits' own paints, linear (`bc_model::paint`); a: how rough each is.
+    suit: array<vec4<f32>, 23>,
     // x: seconds; y: daylight, 0 to 1; z: lamps lit, 0 to 1; w: 1 to paint it in bands.
     day: vec4<f32>,
     // rgb: the haze, as it reaches the screen; w: its density, /m.
@@ -56,11 +58,18 @@ const SKY: u32 = 15u;
 const FOLIAGE: u32 = 16u;
 const SITE: u32 = 17u;
 const DOOR: u32 = 18u;
+const AWNING: u32 = 19u;
+const SUIT: u32 = 20u;
 
 // A facade's flags: its style in the low bits, and a tower's; any face's past the near cells
 // (`town_mesh::DISTANT`).
 const TOWER: u32 = 8u;
 const DISTANT: u32 = 128u;
+// On the First Argo: a paint that glows, and a bevel (square_mesh).
+const BRIGHT: u32 = 1u;
+const BEVEL: u32 = 2u;
+// On trim and an awning: under a stall's light, by the lamps' hour.
+const LIT: u32 = 1u;
 // A road's class (`town_mesh::Road`) and half its width, m.
 const R_STREET: u32 = 0u;
 const R_AVENUE: u32 = 1u;
@@ -83,6 +92,12 @@ const WHITE: u32 = 0u;
 const YELLOW: u32 = 4u;
 const DARK: u32 = 5u;
 const PAINTS: u32 = 11u;
+// The suits' own (bc_model::paint).
+const SUIT_PAINTS: u32 = 23u;
+// The middle of a square's block's court in its measure, and how far its paving reaches (bc_sim::colony::square), m.
+const COURT_U: f32 = 28.0;
+const COURT_V: f32 = 42.0;
+const COURT_R: f32 = 15.0;
 
 fn hash2(p: vec2<f32>) -> f32 {
     var q = fract(vec3(p.x, p.y, p.x) * 0.1031);
@@ -433,14 +448,33 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         rough = 0.9;
     } else if (surface == SQUARE) {
         // A lift's square: big light plates, lines of the quarter's colour ruling it.
+        // `u` in from the boulevard's edge, `v` from the avenue's (`town_mesh::square_uv`).
+        let sand = vec3(0.40, 0.365, 0.31);
+        let slate = vec3(0.15, 0.16, 0.19);
+        let r = length(uv - vec2(COURT_U, COURT_V));
+        let fr = max(fw.x, fw.y);
+        let court = band(r, -1.0, COURT_R, fr) * step(0.0, v) * step(0.0, u);
+        // Dark courses through the trees' boxes, every 14 m each way.
+        let course = max(pulse((u - 24.0) / 14.0 + 0.5, 0.468, 0.532, fw.x / 14.0),
+            pulse((v - 14.0) / 14.0 + 0.5, 0.468, 0.532, fw.y / 14.0));
         if (distant) {
-            albedo = mix(vec3(0.33, 0.34, 0.365) * 0.993, quarter * 0.9, 0.033);
+            albedo = mix(sand, slate, 0.13);
         } else {
-            albedo = vec3(0.33, 0.34, 0.365) * (0.94 + 0.12 * (hash2(floor(uv / 6.0)) - 0.5));
-            albedo *= 1.0 - 0.35 * joints(uv, vec2(6.0), 0.06, fw);
-            let rule = joints(uv + vec2(0.25), vec2(24.0), 0.5, fw);
-            albedo = mix(albedo, quarter * 0.9, rule * 0.8);
+            // Sandstone flags in a running bond, each a shade its own.
+            let size = vec2(1.6, 1.0);
+            let row = floor(v / size.y);
+            let flag = vec2(u / size.x + fract(row * 0.5), v / size.y);
+            albedo = sand * (0.9 + 0.2 * hash2(floor(flag)));
+            albedo = mix(albedo, slate * (0.9 + 0.2 * hash2(floor(flag) + vec2(7.0))), course * (1.0 - court));
+            // The court: paler, ringed.
+            albedo = mix(albedo, sand * 1.18 * (0.94 + 0.12 * hash2(floor(flag))), court * 0.8);
+            let gap = max(pulse(flag.x, 0.0, 0.025 / size.x, fw.x / size.x), pulse(flag.y, 0.0, 0.025 / size.y, fw.y / size.y));
+            albedo *= 1.0 - 0.4 * gap;
         }
+        albedo = mix(albedo, slate, band(r, COURT_R - 1.0, COURT_R, fr) * step(0.0, v) * step(0.0, u));
+        albedo = mix(albedo, quarter * 0.9, band(r, COURT_R - 3.6, COURT_R - 3.1, fr) * step(0.0, v));
+        // The way from the lift's door to the cabs: a line in the quarter's colour.
+        albedo = mix(albedo, quarter, band(u, 4.3, 4.75, fw.x) * step(v, 34.0));
         rough = 0.6;
     } else if (surface == SITE) {
         if (paint_i == 0u && distant) {
@@ -459,6 +493,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         rough = 0.9;
     } else if (surface == TRIM) {
         albedo = ink;
+        if ((flags & LIT) != 0u) {
+            glow = albedo * vec3(1.0, 0.86, 0.62) * 1.1 * lamps;
+        }
         rough = 0.45;
     } else if (surface == PORTAL) {
         // A lift's foot and its shaft: panels, the band in Charter blue high on its piers, chevrons
@@ -523,7 +560,36 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let h = hash2(vec2(seed, 1.0));
         let top = clamp(pbr.N.y * 0.5 + 0.5, 0.0, 1.0);
         albedo = mix(vec3(0.03, 0.11, 0.035), vec3(0.09, 0.27, 0.06), top) * (0.8 + 0.4 * h);
+        if (paint_i > 0u) {
+            // A bed in flower: petals in the paint one under its own.
+            let petal = town.paint[min(paint_i - 1u, PAINTS - 1u)].rgb;
+            // (Near, each bloom a dot off its cell's middle; far off, their share of the bed.)
+            let cell = floor(uv * 8.0);
+            let off = vec2(hash2(cell + vec2(seed)), hash2(cell + vec2(3.0, seed))) - 0.5;
+            let bloom = step(length(fract(uv * 8.0) - 0.5 - off * 0.4), 0.36) * step(hash2(cell + vec2(9.0)), 0.75);
+            albedo = mix(albedo, petal, mix(0.32, bloom, 1.0 - smoothstep(0.06, 0.25, fm)));
+        }
         rough = 0.9;
+    } else if (surface == AWNING) {
+        albedo = mix(white * 1.1, ink, pulse(u / 0.9, 0.0, 0.5, fw.x / 0.9));
+        if ((flags & LIT) != 0u) {
+            glow = albedo * vec3(1.0, 0.86, 0.62) * 0.8 * lamps;
+        }
+        rough = 0.8;
+    } else if (surface == SUIT) {
+        // Painted armour, its baked shade in place of a seed.
+        let coat = town.suit[min(paint_i, SUIT_PAINTS - 1u)];
+        // (Weathered: a little of its colour gone, as the haze takes everything else's.)
+        albedo = mix(coat.rgb, vec3(dot(coat.rgb, vec3(0.3, 0.5, 0.2))) + 0.05, 0.3) * (0.35 + 0.65 * in.color.a);
+        if ((flags & BEVEL) != 0u) {
+            albedo = mix(albedo, vec3(0.75), 0.18);
+        }
+        // Floodlit from its plinth when the lamps are on, most at its feet (`v`: how high it is, m).
+        glow = albedo * vec3(1.0, 0.92, 0.78) * lamps * 1.3 * (1.0 - 0.75 * smoothstep(0.0, 19.0, v));
+        if ((flags & BRIGHT) != 0u) {
+            glow = vec3(0.2, 6.0, 1.2) * 0.6;
+        }
+        rough = max(coat.a, 0.35);
     }
 
     pbr.material.base_color = vec4(albedo, 1.0);

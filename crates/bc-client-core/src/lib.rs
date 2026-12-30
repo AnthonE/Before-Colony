@@ -50,6 +50,7 @@ pub mod salvage;
 pub mod session;
 pub mod settings;
 pub mod sphere;
+pub mod square_mesh;
 pub mod station;
 pub mod surface;
 pub mod tags;

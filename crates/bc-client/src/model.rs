@@ -72,6 +72,9 @@ pub fn build_suit_meshes(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>
     let mut near_eye = HashMap::new();
     let mut decals = HashMap::new();
     let mut decals_right = HashMap::new();
+    // The First Argo, posed while there's no frame to hold up.
+    let argo = LODS.map(|lod| bc_model::build(FrameId::Argo, lod));
+    bc_client_core::square_mesh::pose_first_argo(&argo[0], &argo[1]);
     for frame in FrameId::ALL {
         for lod in LODS {
             let model = bc_model::build(frame, lod);

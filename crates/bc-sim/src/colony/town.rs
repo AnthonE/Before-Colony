@@ -35,6 +35,7 @@ use glam::Vec3;
 
 use crate::colony::deck::{DECKS, RING};
 use crate::colony::hub::{SPOKES, spoke_angle};
+use crate::colony::square;
 use crate::content::town::{DISTRICTS, DistrictDef, DistrictKind, PLACES, PlaceKind};
 use crate::math::{floor, sqrt};
 use crate::world::{COLONY_HALF_WIDTH, COLONY_INNER_RADIUS, COLONY_RADIUS};
@@ -344,11 +345,11 @@ pub fn block_use(id: BlockId) -> BlockUse {
     }
 }
 
-/// Most boxes a block stands as.
+/// Most boxes a built block stands as (a square's: [`square::MAX_THINGS`]).
 pub const MAX_BLOCK_BOXES: usize = 8;
 
-/// Every box block `id` stands as (none for a square, a park or a key place's site), in the town's
-/// coordinates round its own cell.
+/// Every box block `id` stands as (none for a park or a key place's site; a square's, what's on it:
+/// [`square::each_thing`]), in the town's coordinates round its own cell.
 pub fn each_block_box(id: BlockId, f: &mut impl FnMut(TownBox)) {
     let r = block_rect(id);
     let h = hash(id);
@@ -363,7 +364,8 @@ pub fn each_block_box(id: BlockId, f: &mut impl FnMut(TownBox)) {
     };
     let span = |a: f32, b: f32, k: u32| a + (b - a) * unit(h, k);
     match block_use(id) {
-        BlockUse::Square | BlockUse::Park | BlockUse::Place(_) => {}
+        BlockUse::Square => square::each_thing(id, &mut |s| f(s.b)),
+        BlockUse::Park | BlockUse::Place(_) => {}
         BlockUse::Frames => {
             // The corner columns of a frame going up, and a crane's mast on one block in three.
             let top = tall(span(6.0, 20.0, 2), 0.0);
@@ -787,8 +789,10 @@ mod tests {
             for c in 0..COLUMNS {
                 let k = per[usize::from(cell)][usize::from(c)];
                 let id = BlockId::new(cell, c);
-                assert!(k <= MAX_BLOCK_BOXES, "{id:?}: {k} boxes");
+                let most = if is_square(id) { square::MAX_THINGS } else { MAX_BLOCK_BOXES };
+                assert!(k <= most, "{id:?}: {k} boxes");
                 match block_use(id) {
+                    BlockUse::Square => assert!(k > 30, "{id:?} is bare: {k}"),
                     BlockUse::Built | BlockUse::Frames => {
                         assert!(k > 0, "{id:?} stands empty");
                         built += 1;
@@ -806,8 +810,9 @@ mod tests {
         // The money's towers within 700 m of a lift stand taller than the rest of its blocks.
         let (mut near, mut far) = ((0.0f32, 0u32), (0.0f32, 0u32));
         all_block_boxes(|id, b| {
-            if district(id.district()).kind != DistrictKind::Business
-                && district(id.district()).kind != DistrictKind::Midtown
+            if is_square(id)
+                || (district(id.district()).kind != DistrictKind::Business
+                    && district(id.district()).kind != DistrictKind::Midtown)
             {
                 return;
             }

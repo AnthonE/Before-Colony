@@ -63,7 +63,8 @@ Breakaway, the war. Here none of it has happened. Whether it has to is up to eve
   quarter along the canal that carries its freight round the ring: depots, quays, locks, yards),
   **Gardens** (orchards, terraces, homes), and **the building site**, the arc of the rim still open
   frames and cranes, where the colony is still being built. **Hub Gate** is the square where the
-  first spoke's lift comes down. The louvres round the spine throw in the day: 32 minutes of light,
+  first spoke's lift comes down, and where **the First Argo** stands, number 01, the dock suit that set the
+  ring's first rib, with the rib in its hand. The louvres round the spine throw in the day: 32 minutes of light,
   then dusk, and the town's lamps.
 - **Names in waiting.** The cylinder's districts, kept for the ring's streets and quarters as
   they're built: in Charter, Charter Square, Exchange Row, Tower Hill, Meridian, Lantern Street,

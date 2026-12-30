@@ -29,6 +29,7 @@ use bc_sim::world::{COLONY_HALF_WIDTH as HALF, COLONY_RADIUS as R};
 use glam::{Quat, Vec3};
 
 use crate::piece_mesh::PieceMesh;
+use crate::square_mesh;
 use crate::station::Sign;
 
 /// What a face is (`r` of its vertices' colour, in 255ths): `town.wgsl`'s surfaces.
@@ -71,6 +72,10 @@ pub enum Surface {
     Site = 17,
     /// A lift's door's leaves.
     Door = 18,
+    /// A stall's awning, striped in its paint.
+    Awning = 19,
+    /// The First Argo (`square_mesh`): `g` one of the suits' paints (`bc_model::paint`), `a` its shade.
+    Suit = 20,
 }
 
 /// A road's class (`g` of a [`Surface::Road`]'s colour): how wide it is and how it's marked.
@@ -212,9 +217,9 @@ pub const DISTANT: u8 = 128;
 const SEAT: f32 = 0.8;
 
 /// Builds a run of cells' mesh in its own frame: `t0` is where the frame is upright.
-struct Builder {
-    mesh: PieceMesh,
-    t0: f32,
+pub(crate) struct Builder {
+    pub(crate) mesh: PieceMesh,
+    pub(crate) t0: f32,
     /// How long a face's strips are round the ring: [`STRIP`] near, a cell further off (a face is
     /// then one quad).
     strip: f32,
@@ -238,7 +243,7 @@ impl Builder {
 
     /// A quad, its corners in the town's `(x, t, h)`, facing `n` (the town's `(x, t, h)` too), each
     /// with its UV.
-    fn quad(&mut self, p: [[f32; 3]; 4], n: [f32; 3], uv: [[f32; 2]; 4], mut colour: [f32; 4]) {
+    pub(crate) fn quad(&mut self, p: [[f32; 3]; 4], n: [f32; 3], uv: [[f32; 2]; 4], mut colour: [f32; 4]) {
         if self.flag != 0 {
             colour[2] = f32::from((colour[2] * 255.0).round() as u8 | self.flag) / 255.0;
         }
@@ -281,7 +286,7 @@ impl Builder {
 
     /// A level face at `h`, looking up (or down), its UVs by `uv` of `(x, t)`.
     #[allow(clippy::too_many_arguments)]
-    fn flat(
+    pub(crate) fn flat(
         &mut self,
         (x0, x1): (f32, f32),
         (t0, t1): (f32, f32),
@@ -306,7 +311,7 @@ impl Builder {
 
     /// A wall along the ring at `x`, facing `face` (±1) across it, its UVs by `uv` of `(t, h)`.
     #[allow(clippy::too_many_arguments)]
-    fn wall_t(
+    pub(crate) fn wall_t(
         &mut self,
         x: f32,
         (t0, t1): (f32, f32),
@@ -330,7 +335,7 @@ impl Builder {
 
     /// A wall across the ring at `t`, facing `face` (±1) round it, its UVs by `uv` of `(x, h)`.
     #[allow(clippy::too_many_arguments)]
-    fn wall_x(
+    pub(crate) fn wall_x(
         &mut self,
         t: f32,
         (x0, x1): (f32, f32),
@@ -352,7 +357,7 @@ impl Builder {
 
     /// A box's four walls (their UVs metres along each from its corner, and up from `base`) and
     /// its top.
-    fn boxed(&mut self, b: &TownBox, walls: [f32; 4], top: Option<[f32; 4]>, base: f32) {
+    pub(crate) fn boxed(&mut self, b: &TownBox, walls: [f32; 4], top: Option<[f32; 4]>, base: f32) {
         let h = (b.h0 - if b.h0 <= 0.0 { SINK } else { 0.0 }, b.h1);
         self.wall_t(b.x0, (b.t0, b.t1), h, -1.0, walls, |t, y| [b.t1 - t, y - base]);
         self.wall_t(b.x1, (b.t0, b.t1), h, 1.0, walls, |t, y| [t - b.t0, y - base]);
@@ -365,7 +370,7 @@ impl Builder {
 
     /// A box with every face one colour and plain UVs (a post, a rail, a beam), its underside too
     /// if it's off the floor.
-    fn solid(&mut self, b: &TownBox, colour: [f32; 4]) {
+    pub(crate) fn solid(&mut self, b: &TownBox, colour: [f32; 4]) {
         self.boxed(b, colour, Some(colour), b.h0);
         if b.h0 > 0.0 {
             self.flat((b.x0, b.x1), (b.t0, b.t1), b.h0, false, colour, |x, t| [x, t]);
@@ -373,7 +378,7 @@ impl Builder {
     }
 
     /// A tree at `(x, t)`: a trunk, and two diamonds of leaves, `size` its crown's reach, m.
-    fn tree(&mut self, x: f32, t: f32, size: f32, seed: u8) {
+    pub(crate) fn tree(&mut self, x: f32, t: f32, size: f32, seed: u8) {
         let trunk = colour(Surface::Trim, 5, 0, seed);
         let leaves = colour(Surface::Foliage, 0, 0, seed);
         let w = 0.18;
@@ -573,6 +578,16 @@ fn cell_paints(cell: u16) -> (u8, u8) {
     (paint, square_paint)
 }
 
+/// Where on a square a point of its floor is, in the measure of its block nearest (`square::Plan`): `u` m
+/// in from the block's edge by the boulevard, `v` from its edge by the lift's avenue (under 0 on the
+/// pavement and on the avenue).
+fn square_uv(id: BlockId, x: f32, t: f32) -> [f32; 2] {
+    let r = town::block_rect(id);
+    let u = if id.column == BOULEVARD_COLUMNS.0 { r.x1 - x } else { x - r.x0 };
+    let v = if lift_avenue(id.cell, true) { t - r.t0 } else { r.t1 - t };
+    [u, v]
+}
+
 /// A cell's floor, a rectangle of it at a time: whatever the plan says it is.
 fn cell_floor(b: &mut Builder, cell: u16) {
     let t0 = cell_start(cell);
@@ -619,9 +634,12 @@ fn cell_floor(b: &mut Builder, cell: u16) {
                     };
                     let r = town::block_rect(id);
                     let (mx, mt) = (0.5 * (r.x0 + r.x1), 0.5 * (r.t0 + r.t1));
-                    b.flat(span.0, span.1, 0.0, true, colour(surface, p, 0, seed(id, 0)), |x, t| {
-                        [x - mx, t - mt]
-                    });
+                    let c = colour(surface, p, 0, seed(id, 0));
+                    if surface == Surface::Square {
+                        b.flat(span.0, span.1, 0.0, true, c, |x, t| square_uv(id, x, t));
+                    } else {
+                        b.flat(span.0, span.1, 0.0, true, c, |x, t| [x - mx, t - mt]);
+                    }
                 }
                 Ground::Road => {
                     let band = town::band_at(xm);
@@ -675,7 +693,10 @@ fn cell_floor(b: &mut Builder, cell: u16) {
                         colour(Surface::Road, class as u8, 0, 0)
                     };
                     if in_square {
-                        b.flat(span.0, span.1, 0.0, true, c, |x, t| [x, t - boundary]);
+                        let column = if xm < 0.0 { BOULEVARD_COLUMNS.0 } else { BOULEVARD_COLUMNS.1 };
+                        b.flat(span.0, span.1, 0.0, true, c, |x, t| {
+                            square_uv(BlockId::new(cell, column), x, t)
+                        });
                     } else {
                         b.flat(span.0, span.1, 0.0, true, c, |x, t| u_of.at(x, t));
                     }
@@ -690,9 +711,17 @@ fn cell_floor(b: &mut Builder, cell: u16) {
 fn cell_column(b: &mut Builder, cell: u16, c: u8, detail: Detail) {
     let near = detail == Detail::Near;
     let style = style_of(town::district(cell / CELLS_PER_DISTRICT).kind);
-    let (paint, _) = cell_paints(cell);
+    let (paint, square_paint) = cell_paints(cell);
     let id = BlockId::new(cell, c);
     let used = town::block_use(id);
+    if used == BlockUse::Square {
+        match detail {
+            Detail::Near => square_mesh::near(b, id, square_paint),
+            Detail::Far => square_mesh::far(b, id),
+            Detail::Haze => {}
+        }
+        return;
+    }
     let mut k = 0u32;
     let mut podium = 0.0;
     town::each_block_box(id, &mut |bx| {
@@ -767,6 +796,7 @@ fn cell_rest(b: &mut Builder, cell: u16, detail: Detail) {
         for (x, t) in lamps(cell) {
             lamp(b, x, t, -x.signum());
         }
+        square_mesh::cabs(b, cell, cell_paints(cell).1);
         for (x, t, size, seed) in rim_trees(cell) {
             b.tree(x, t, size, seed);
         }
@@ -802,6 +832,7 @@ pub fn piece_signs(first: u16, count: u16) -> Vec<Sign> {
 fn signs_of(cell: u16, frame: f32, signs: &mut Vec<Sign>) {
     let t0 = cell_start(cell);
     let shift = t0 - frame;
+    square_mesh::signs(cell, frame, signs);
     for k in 0..town::LIFTS {
         let lt = town::lift_t(k);
         for turn in [-town::ROUND, 0.0, town::ROUND] {
@@ -994,11 +1025,19 @@ fn frame_beams(b: &mut Builder, id: BlockId) {
     let (w, d) = (0.5, 0.6);
     let mut h = town::GROUND_FLOOR;
     while h < top - 0.5 {
+        // (Their ends are in the columns: not drawn.)
+        let plain = |x: f32, t: f32| [x, t];
         for (a, z) in [(x0, x0 + w), (x1 - w, x1)] {
-            b.solid(&TownBox::new(a, z, t0, t1, h - d, h), steel);
+            b.wall_t(a, (t0, t1), (h - d, h), -1.0, steel, plain);
+            b.wall_t(z, (t0, t1), (h - d, h), 1.0, steel, plain);
+            b.flat((a, z), (t0, t1), h, true, steel, plain);
+            b.flat((a, z), (t0, t1), h - d, false, steel, plain);
         }
         for (a, z) in [(t0, t0 + w), (t1 - w, t1)] {
-            b.solid(&TownBox::new(x0, x1, a, z, h - d, h), steel);
+            b.wall_x(a, (x0, x1), (h - d, h), -1.0, steel, plain);
+            b.wall_x(z, (x0, x1), (h - d, h), 1.0, steel, plain);
+            b.flat((x0, x1), (a, z), h, true, steel, plain);
+            b.flat((x0, x1), (a, z), h - d, false, steel, plain);
         }
         h += town::FLOOR * 2.0;
     }
@@ -1043,7 +1082,7 @@ const POST: (f32, f32) = (0.2, 0.28);
 /// What stands in a cell thin enough to walk round: each lamp's post and each tree's trunk, where
 /// (`x`, `t`) and half how thick, m. The mesh's own spots, so what's drawn is what's walked into.
 pub fn each_post(cell: u16, f: &mut impl FnMut(f32, f32, f32)) {
-    for (x, t) in lamps(cell) {
+    for (x, t) in lamps(cell).into_iter().chain(square_mesh::posts(cell)) {
         f(x, t, POST.0);
     }
     for (x, t, ..) in rim_trees(cell) {
@@ -1230,10 +1269,12 @@ mod tests {
                 all.push((c, s));
             }
         }
-        // Each lift: its name either side of its shaft, and its door's two lines; Hub Gate its
-        // district under its name too.
+        // Each lift: its name either side of its shaft and in the floor of its square's four blocks,
+        // and its door's two lines; Hub Gate its district under its name too.
         let named = |text: &str| all.iter().filter(|(_, s)| s.text == text).count();
-        assert_eq!((named("HUB GATE"), named("CHARTER SQUARE"), named("TOWER HILL")), (2, 2, 2));
+        assert_eq!((named("HUB GATE"), named("CHARTER SQUARE"), named("TOWER HILL")), (6, 2, 6));
+        // By each side of it, the post by its cabs, read either way; and one First Argo.
+        assert_eq!((named("CABS"), named("THE FIRST ARGO")), (24, 1));
         assert_eq!((named("LIFT"), named("TO THE BAYS")), (6, 6));
         // Hub Gate's door's sign is in cell 0, over the door, on the pier's outer face.
         let (dx, dt) = town::lift_door(0);
@@ -1284,6 +1325,8 @@ mod tests {
             ("FOLIAGE", Surface::Foliage),
             ("SITE", Surface::Site),
             ("DOOR", Surface::Door),
+            ("AWNING", Surface::Awning),
+            ("SUIT", Surface::Suit),
         ] {
             assert_eq!(c(name), f32::from(s as u8), "{name}");
         }
@@ -1308,6 +1351,15 @@ mod tests {
         ] {
             assert_eq!(c(name), r.half(), "{name}");
         }
+        assert_eq!(c("BRIGHT"), f32::from(square_mesh::BRIGHT));
+        assert_eq!(c("BEVEL"), f32::from(square_mesh::BEVEL));
+        assert_eq!(c("LIT"), f32::from(square_mesh::LIT));
+        assert_eq!(c("SUIT_PAINTS"), bc_model::paint::COUNT as f32);
+        use bc_sim::colony::square;
+        assert_eq!(
+            (c("COURT_U"), c("COURT_V"), c("COURT_R")),
+            (square::COURT.0, square::COURT.1, square::COURT_R)
+        );
         assert_eq!(c("GROUND_FLOOR"), town::GROUND_FLOOR);
         assert_eq!(c("STOREY"), town::FLOOR);
     }

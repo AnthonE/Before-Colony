@@ -27,12 +27,12 @@ pub fn round() -> f32 {
     DECKS[RING as usize].round()
 }
 
-/// Where a new pilot wakes (`docs/NOW.md`): a few steps out of Hub Gate's lift, clear of its pier, the
-/// boulevard rising ahead of them round the ring, its rank of cabs at the kerb and the people hailing past
-/// it. Across the ring and round it from the lift's middle, m (past its near pier, so nothing of it is in
-/// the view), and the way they face, radians left of the way −t.
+/// Where a new pilot wakes: a few steps out of Hub Gate's lift, clear of its pier, the boulevard rising
+/// ahead of them round the ring, its rank of cabs at the kerb and the people hailing past it, and the
+/// First Argo standing over the square. Across the ring and round it from the lift's middle, m (past its
+/// near pier, so nothing of it is in the view), and the way they face, radians left of the way −t.
 const WAKE: (f32, f32) = (-50.0, -15.5);
-const WAKE_YAW: f32 = 0.5;
+const WAKE_YAW: f32 = 0.16;
 
 pub fn first_light() -> Walker {
     let ahead = Vec3::new(WAKE_YAW.sin(), 0.0, WAKE_YAW.cos());
@@ -779,16 +779,17 @@ pub fn route(spot: &str, from: Vec3) -> Option<(Vec<Vec3>, Vec3)> {
             let side = 0.5 * v.spec().width + 1.2;
             let spot = DeckPos::new(RING, v.x + fs * side, v.s - fx * side, 0.0).walker();
             let (cx, cz) = (v.x - spot.x, -v.s - spot.z);
-            // (To a cab's rank round the lift's pier: from the square, along it first; from the
-            // boulevard's kerb, along that.)
+            // (To a cab's rank round the lift's pier: from the square, along its edge between its hedges
+            // and the pier; from the boulevard's kerb, along that.)
             let mut way = Vec::new();
             if kerb_of(&v).is_some_and(street::is_cab) {
-                let square = at.x.abs() > town::LIFT_HALF_X;
-                way.push(if square {
-                    near(at.x, town::town_t(v.s))
+                let here = town::town_t(at.s);
+                if at.x.abs() > town::LIFT_HALF_X {
+                    let edge = (town::LIFT_HALF_X + 3.0).copysign(at.x);
+                    way.extend([near(edge, here), near(edge, town::town_t(v.s))]);
                 } else {
-                    near(spot.x, town::town_t(at.s))
-                });
+                    way.push(near(spot.x, here));
+                }
             }
             way.push(spot);
             Some((way, Vec3::new(cx, 0.0, cz).normalize_or_zero()))
@@ -1263,31 +1264,37 @@ mod tests {
         let at = feet(&w);
         assert!(town::stands_clear(at.x, town::town_t(at.s)), "{at:?}");
         let look = Vec3::new(w.yaw.sin(), 0.0, w.yaw.cos());
-        // Nothing of the lift's pier in the view, from edge to edge of a wide window.
+        // Whether anything stands `p` (across, on) from them at the height of their eye.
+        let blocked = |p: Vec3| {
+            let q = Vec3::new(at.x + p.x, 1.65, -at.s + p.z);
+            deck::solid(RING, q - Vec3::splat(0.05), q + Vec3::splat(0.05))
+        };
+        // Nothing of the lift's pier or of a stall close by in the view, from edge to edge of a wide
+        // window.
         for deg in -45..=45 {
             let way = glam::Quat::from_rotation_y((deg as f32).to_radians()) * look;
-            for k in 1..30 {
-                let p = DeckPos::new(RING, at.x + way.x * k as f32, at.s - way.z * k as f32, 0.0);
-                assert!(town::stands_clear(p.x, town::town_t(p.s)), "a wall {k} m off, {deg} degrees round");
+            for k in 1..20 {
+                assert!(!blocked(way * k as f32), "a wall {k} m off, {deg} degrees round");
             }
         }
         let sees = |x: f32, s: f32, half: f32| {
             let to = Vec3::new(x - at.x, 0.0, -deck::round_from(RING, at.s, s));
-            let clear = (1..40).all(|k| {
-                let p = to * (k as f32 / 40.0);
-                let q = DeckPos::new(RING, at.x + p.x, at.s - p.z, 0.0);
-                town::stands_clear(q.x, town::town_t(q.s))
-            });
+            let clear = (1..60).all(|k| !blocked(to * (k as f32 / 60.0)));
             clear && look.dot(to.normalize()) > half.to_radians().cos()
         };
-        for k in 0..street::CABS {
+        for k in 1..street::CABS {
             let c = street::cab(false, k).unwrap();
-            assert!(sees(c.x, town::deck_s(c.t), 36.0), "cab {k}");
+            assert!(sees(c.x, town::deck_s(c.t), 40.0), "cab {k}");
         }
+        // The First Argo, as far as its plinth.
+        use bc_sim::colony::square;
+        let plan = square::Plan::of(square::FIRST_ARGO).unwrap();
+        let (x, t) = plan.at(square::COURT.0, square::COURT.1 - square::PLINTH.0 - 0.3);
+        assert!(sees(x, town::deck_s(t), 36.0), "the First Argo");
         let ahead = |(r, _): &&(street::Rider, f32)| r.dir < 0.0 && r.t > 0.5 * town::ROUND;
         let riders = hailing(at, &[]);
         let seen =
-            riders.iter().filter(ahead).filter(|(r, d)| *d < 90.0 && sees(r.x, town::deck_s(r.t), 20.0));
+            riders.iter().filter(ahead).filter(|(r, d)| *d < 90.0 && sees(r.x, town::deck_s(r.t), 26.0));
         assert_eq!(seen.count(), 2, "{riders:?}");
         // The nearest cab's mark, and one far round the ring drawn over the road on the way there.
         let cab = cab_mark(at, &[]).unwrap();

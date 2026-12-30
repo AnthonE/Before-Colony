@@ -46,18 +46,6 @@ seven nights running.
 
 `PHASES.md`, 0.2: a new pilot's first hour as good as anything in the genre. Only this is being built.
 
-`fh-wake` came from playing the path end to end on 2026-12-29.
-
-## fh-wake · The first view *(town lane)*
-
-- **Read first:** `RING.md`, "The look"; `crates/bc-sim/src/content/town.rs` (Hub Gate's square).
-- **Left:** a new pilot wakes facing the boulevard rising ahead, the cabs and the people hailing past them
-  (`bc_client_core::town::first_light`), but the square is still bare grey floor and the skyline a building
-  site's frames. The first ten seconds should sell the ring.
-- **Machine check:** the town's goldens move only with the layout, named in the commit.
-- **Look check:** `scripts/pt showcase town` at High from where they wake, beside the references.
-- **Wire:** only if the layout moves.
-
 ## fr-v1 · The town far round the ring, steady *(client lane)*
 
 - **Read first:** `FREE_ROAM.md` §6 (V).
@@ -225,3 +213,4 @@ closed them:
 | ring-r15 (the cylinder's inside cleared, its homes refunded) | 7f61dce and 6a35e9b, 2026-12-29 |
 | fh-drone (a first drone a new pilot can kill), fh-path (the objectives in the hour's order) | "A first drone a new pilot can win", 2026-12-29 |
 | fh-fare (people hailing at the kerb, marked), fh-law (the first car is a cab, and nobody's crime) | "Cabs to take and fares to find", 2026-12-29 |
+| fh-wake (the first view: the lifts' squares dressed, the First Argo on Hub Gate's) | "The First Argo", 2026-12-30 |

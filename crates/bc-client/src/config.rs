@@ -111,7 +111,7 @@ impl LaunchConfig {
             showcase: Some(string("showcase")).filter(|s| !s.is_empty()),
             showcase_t: number("t").unwrap_or(0.0),
             showcase_pill: string("pill") == "1",
-            showcase_cam: number("cam").map_or(1, |c| c.clamp(1.0, 9.0) as u32),
+            showcase_cam: number("cam").map_or(1, |c| c.clamp(1.0, 99.0) as u32),
             showcase_realtime: flag("realtime"),
             showcase_hold: number("hold").map_or(0, |n| n.max(0.0) as u64),
             perf: flag("perf"),

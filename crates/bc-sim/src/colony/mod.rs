@@ -20,6 +20,7 @@ pub mod hub;
 pub mod louvres;
 pub mod reach;
 pub mod roads;
+pub mod square;
 pub mod street;
 pub mod time;
 pub mod town;

@@ -102,7 +102,8 @@ pub enum Scene {
     /// floor rising ahead (2), along a street by its parked cars (3), a pavement among its people
     /// (4), the canal from its quay (5), the lift's door (6), from a tower's height across the town
     /// (7), the boulevard's traffic from its median (8), and a crowded street to time (9: the
-    /// boulevard's pavement by the square, looking on round the ring; `?t=480` is noon). Held
+    /// boulevard's pavement by the square, looking on round the ring; `?t=480` is noon), and what a new
+    /// pilot wakes to (10). Held
     /// (`?hold=`), every cell in sight is built before the first frame; live, they stream in as
     /// the game streams them.
     Town,
@@ -1369,6 +1370,19 @@ fn base_cams() -> Vec<Orbit> {
     ]
 }
 
+/// The view out of a new pilot's eyes as they wake (`bc_client_core::town::first_light`), by where the
+/// town's drawn (`at`: `x`, `t` and `h`).
+fn first_light(at: impl Fn(f32, f32, f32) -> Vec3) -> Orbit {
+    use bc_client_core::town as town_foot;
+    use bc_sim::colony::deck::{RING, round_from};
+    let w = town_foot::first_light();
+    let feet = town_foot::feet(&w);
+    // (Either side of the gate: `t` from it.)
+    let t = round_from(RING, bc_sim::colony::town::HUB_GATE_S, feet.s);
+    let (eye, on) = (at(feet.x, t, bc_sim::foot::EYE), 60.0);
+    look(eye, at(feet.x + on * w.yaw.sin(), t - on * w.yaw.cos(), bc_sim::foot::EYE) - eye)
+}
+
 /// The town's cameras, round Hub Gate's lift, in the frame the town is drawn in from its square
 /// (`town::TownAt`'s default: upright at the step out of the lift's door): `x` across the ring, `dt`
 /// m round it from there, `h` up.
@@ -1401,6 +1415,8 @@ fn town_cams() -> Vec<Orbit> {
         // pavement by the square, its people about and the traffic beside, looking on round the
         // ring as far as the town is built.
         toward(at(-36.5, 24.0, 1.7), at(-14.0, 420.0, 5.0)),
+        // What a new pilot wakes to: the cabs, the boulevard rising, the First Argo.
+        first_light(at),
     ]
 }
 
