@@ -1,12 +1,12 @@
 //! The ring's decks (`docs/RING.md`): the floors people walk inside the First Colony, each a band
 //! round its axis turning with it: the ring's floor, where the town is, and the base's deck in the
-//! hub's drum, where the Muster is. Like the cylinder's strips before them (`frame::CityPos`), a deck
+//! hub's drum, where the Muster is. A deck
 //! is unrolled into coordinates where plumb (towards the axis) is straight up, so a building whose
 //! walls are plumb is a box in them; it is bent round the deck only where it's drawn.
 //!
 //! A place on a deck is a [`DeckPos`]: `x` along the axis (the colony's own frame), `s` round the
 //! deck from its seam in metres at its floor, `h` up from the floor. On foot the walker uses the same
-//! right-handed frame with Y up as on the strips: `(x, h, −s)`.
+//! right-handed frame with Y up: `(x, h, −s)`.
 
 use core::f32::consts::{PI, TAU};
 
@@ -177,7 +177,7 @@ pub fn local_frame(deck: u8, s: f32) -> Quat {
 /// solid there: the deck's floor, its ends, its ceiling, or a building standing on it
 /// (`content::base::SITES`; on the ring's, the town: `colony::town`). The base's deck has a bulkhead
 /// at its seam; the ring's floor goes all the way round (any `s`: the town wraps). What a walker meets
-/// on the deck, and what the server's pose check asks, as `city::solid` is on the cylinder's strips.
+/// on the deck, and what the server's pose check asks.
 pub fn solid(deck: u8, min: Vec3, max: Vec3) -> bool {
     let d = &DECKS[deck as usize % DECKS.len()];
     // The floor, the deck's ends, its ceiling.

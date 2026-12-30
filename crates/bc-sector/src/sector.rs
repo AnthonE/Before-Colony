@@ -2,16 +2,11 @@
 
 use std::sync::Arc;
 
-use bc_proto::snapshot::header_flags;
 use bc_proto::{Event, InputCmd, MAX_DATAGRAM, PilotKind, SnapshotHeader};
-use bc_sim::bodies::Body;
-use bc_sim::colony::course::{self, Event as CourseEvent};
-use bc_sim::colony::hall::DrillEvent;
 use bc_sim::config::rewind_floor_q4;
-use bc_sim::ground::Footing;
 use bc_sim::handle::Handle;
 use bc_sim::orrery::TacticalPicture;
-use bc_sim::sim::{Ejected, LaunchAt};
+use bc_sim::sim::Ejected;
 use bc_sim::{Sim, SimConfig, SuitId};
 
 use crate::clients::ClientState;
@@ -19,7 +14,7 @@ use crate::metrics::Metrics;
 use crate::queues::{
     Control, Loss, Outcome, Reparked, Report, Restored, SectorEnds, SectorShared, SlotState,
 };
-use crate::replicate::{Work, build_more, build_snapshot, build_watch, pace_after};
+use crate::replicate::{Work, build_more, build_snapshot, pace_after};
 
 /// Ticks between tactical pictures per the Orrery pilot when an external oracle is attached (≈3.75 Hz).
 const PICTURE_INTERVAL: u32 = 8;
@@ -37,11 +32,6 @@ struct Claim {
     torso: bool,
     due: u32,
     ace: Option<u8>,
-}
-
-/// A time on the Proving Ground's clock, s, in whole milliseconds.
-fn ms(secs: f64) -> u32 {
-    (secs * 1_000.0).round().clamp(0.0, f64::from(u32::MAX)) as u32
 }
 
 /// A pilot's default budget, bytes a tick: 64 KB/s at 30 Hz, about two datagrams a tick.
@@ -103,8 +93,6 @@ pub struct Sector {
     scratch: Box<[u8]>,
     work: Work,
     picture: TacticalPicture,
-    /// The sim's events up to here have been looked at for the Proving Ground's drills.
-    training_seen: u32,
     /// Where `watch_aces` got to in the sim's events.
     aces_seen: u32,
     /// Per slot: the wreck its pilot ejected from, which the tugs are going out for (survival).
@@ -138,7 +126,6 @@ impl Sector {
             scratch: vec![0u8; MAX_DATAGRAM + 64].into_boxed_slice(),
             work: Work::new(max_suits, rocks),
             picture: TacticalPicture::default(),
-            training_seen: sim.events.next_seq(),
             aces_seen: sim.events.next_seq(),
             claims: (0..cfg.max_clients).map(|_| None).collect(),
             timing: Timing::default(),
@@ -171,9 +158,6 @@ impl Sector {
         self.drain_advice();
         self.apply_inputs();
         self.sim.step();
-        if self.sim.interior() {
-            self.watch_training();
-        }
         self.pass_on_fates();
         self.watch_aces();
         if self.cfg.sim.survival {
@@ -219,19 +203,18 @@ impl Sector {
                         .filter(|&id| self.sim.wake(id));
                     // A launch waits while its bay's cradle holds a suit (refused before any sleeper
                     // makes room).
-                    let busy = woke.is_none()
-                        && launch.is_some_and(|l| !self.sim.interior() && self.sim.bay_busy(l.bay));
+                    let busy = woke.is_none() && launch.is_some_and(|l| self.sim.bay_busy(l.bay));
                     let seated = match (woke, launch) {
                         (Some(id), _) => Some((id, Outcome::Woke)),
                         (None, Some(_)) if busy => None,
-                        // Survival: the suit its pilot built, in their bay's catapult cradle (inside
-                        // the colony, by the inner gate).
+                        // Survival: the suit its pilot built, in their bay's catapult cradle.
                         (None, Some(launch)) => {
                             self.sim.ensure_free_suits(1);
-                            let bay = LaunchAt::Bay(launch.bay);
-                            self.sim
-                                .launch_at(frame, faction, pilot, &launch.loadout, bay)
-                                .map(|id| (id, Outcome::Fresh))
+                            let id = self.sim.launch_from(frame, faction, pilot, &launch.loadout, launch.bay);
+                            if let Some(id) = id.filter(|_| launch.first) {
+                                let _ = self.sim.field_scout(id);
+                            }
+                            id.map(|id| (id, Outcome::Fresh))
                         }
                         // Survival: nothing to wake and nothing launched, no suit.
                         (None, None) if self.cfg.sim.survival => None,
@@ -253,33 +236,6 @@ impl Sector {
                         }
                     }
                 }
-                Control::Board { slot, pilot, frame, faction, max_datagram, loadout } => {
-                    let s = slot as usize;
-                    if s >= self.clients.len() {
-                        continue;
-                    }
-                    if self.clients[s].active {
-                        self.sim.leave(self.clients[s].suit);
-                    }
-                    // One of the Charter Board's trainers, as the pilot asked for it, on the Blast
-                    // Hall's gantry (none outside the colony).
-                    self.sim.ensure_free_suits(1);
-                    match self.sim.launch_at(frame, faction, pilot, &loadout, LaunchAt::Gantry) {
-                        Some(id) => self.seat(s, id, pilot, max_datagram, Outcome::Fresh),
-                        None => self.shared.slots[s].publish(SlotState::Refused, None, Outcome::Fresh),
-                    }
-                }
-                Control::Watch { slot, at, max_datagram } => {
-                    let s = slot as usize;
-                    // A pilot flying here doesn't watch it as well.
-                    let Some(c) = self.clients.get_mut(s).filter(|c| !c.active) else { continue };
-                    if c.watch.is_some() {
-                        c.watch = Some(at);
-                    } else {
-                        c.spectate(self.cfg.id, at, max_datagram as usize, self.sim.events.next_seq());
-                        self.shared.slots[s].publish(SlotState::Active, None, Outcome::Fresh);
-                    }
-                }
                 Control::Leave { slot } | Control::Sleep { slot } => {
                     let s = slot as usize;
                     if s >= self.clients.len() {
@@ -288,7 +244,6 @@ impl Sector {
                     // A wreck the tugs were going out for is brought in now, for the session to
                     // settle before it goes.
                     self.tow(s);
-                    self.clients[s].watch = None;
                     let mut asleep = None;
                     let mut home = None;
                     if self.clients[s].active {
@@ -415,48 +370,6 @@ impl Sector {
         self.clients[s].max_parts = self.cfg.max_parts.max(1);
         Metrics::set(&self.shared.metrics.pilots[s].suit, id.idx() as u64 + 1);
         self.shared.slots[s].publish(SlotState::Active, Some(id), outcome);
-    }
-
-    /// Inside the colony, the Proving Ground (`docs/TRAINING.md`): each pilot's run of the course,
-    /// stepped with where their suit stands at the end of the tick (as their prediction has it),
-    /// and their drill in the Blast Hall, fed their rounds' strikes on its targets this tick and
-    /// the clock. A course flown and a drill cleared go to the slot's session for the board, on its
-    /// report ring. Allocation-free: a few closed forms a pilot, and a look at the tick's events.
-    fn watch_training(&mut self) {
-        let t = self.sim.tick();
-        let (from, to) = (self.training_seen, self.sim.events.next_seq());
-        self.training_seen = to;
-        for seq in from..to {
-            let Some(&Event::TargetHit { tick, target, shooter, .. }) = self.sim.events.get(seq) else {
-                continue;
-            };
-            let Some(s) = self.clients.iter().position(|c| c.active && c.suit.idx() == usize::from(shooter))
-            else {
-                continue;
-            };
-            if let Some(DrillEvent::Cleared(secs)) = self.clients[s].drill.strike(target, tick) {
-                self.report(s, Report::Drill { ms: ms(secs) });
-            }
-        }
-        for s in 0..self.clients.len() {
-            let c = &mut self.clients[s];
-            if !c.active {
-                continue;
-            }
-            let _ = c.drill.tick(f64::from(t));
-            let i = c.suit.idx();
-            if !self.sim.suits.valid(c.suit) || !self.sim.suits.alive.get(i) {
-                c.course.clear();
-                continue;
-            }
-            let pos = self.sim.suits.flight[i].pos;
-            let standing = self.sim.suits.footing[i] == Footing::Grounded
-                && self.sim.suits.anchor[i].body == Body::City
-                && course::on_pad(pos);
-            if let Some(CourseEvent::Finished(secs)) = c.course.step(pos, f64::from(t), standing) {
-                self.report(s, Report::Course { ms: ms(secs) });
-            }
-        }
     }
 
     /// Tells slot `s`'s session `report`, on its ring (a full ring is counted, and the report lost).
@@ -641,25 +554,6 @@ impl Sector {
         let m = &self.shared.metrics;
         self.work.prepare(&self.sim);
         for (s, client) in self.clients.iter_mut().enumerate() {
-            // A spectator: the suits near where they watch from, and nothing of their own.
-            if let Some(at) = client.watch {
-                let header = SnapshotHeader {
-                    tick: t,
-                    ack_input_tick: u32::MAX,
-                    input_health: 0,
-                    time_echo_ms: 0,
-                    echo_hold_ms: 0,
-                    tidi_pct: 100,
-                    flags: header_flags::SPECTATOR,
-                    ..SnapshotHeader::default()
-                };
-                if let Some(n) =
-                    build_watch(&self.sim, client, at, &header, &mut self.scratch, &mut self.work)
-                {
-                    queue(&mut self.ends.outputs[s], m, &self.scratch[..n]);
-                }
-                continue;
-            }
             if !client.active {
                 continue;
             }
@@ -734,7 +628,6 @@ impl Sector {
         Metrics::add(&m.entity_deltas, self.work.deltas);
         Metrics::set(&m.pace_pct, (self.work.pace * 100.0) as u64);
         Metrics::set(&m.clients, self.clients.iter().filter(|c| c.active).count() as u64);
-        Metrics::set(&m.watchers, self.clients.iter().filter(|c| c.watch.is_some()).count() as u64);
         Metrics::set(&m.suits_alive, self.sim.alive_count() as u64);
         Metrics::set(&m.sleepers, self.sim.sleepers() as u64);
         Metrics::set(&m.parked, self.sim.parked() as u64);

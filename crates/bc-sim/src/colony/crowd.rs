@@ -53,7 +53,7 @@ impl Way {
         let block = p.id >> 4;
         let id = BlockId::new((block / u32::from(COLUMNS)) as u16, (block % u32::from(COLUMNS)) as u8);
         let r = town::block_rect(id).inset(WALK_IN);
-        if p.pose == Pose::Stand {
+        if p.pose != Pose::Walk {
             return Some(Way::Square { area: r.inset(SQUARE_IN) });
         }
         let back = p.seed & 1 == 1;
@@ -280,8 +280,17 @@ impl Loose {
                     let (ax, at) = (self.x - from.0, round_dt(from.1, self.t));
                     let n = hypot(ax, at).max(1e-3);
                     let (vx, vt) = (ax / n * go, at / n * go);
-                    let (x, t) =
-                        ((self.x + vx).clamp(area.x0, area.x1), (self.t + vt).clamp(area.t0, area.t1));
+                    let on = |vx: f32, vt: f32| {
+                        ((self.x + vx).clamp(area.x0, area.x1), (self.t + vt).clamp(area.t0, area.t1))
+                    };
+                    // Round what stands on the square: along it, whichever way is clear (out of it,
+                    // for whoever was sitting on it or behind its counter).
+                    let clear =
+                        |(x, t): (f32, f32)| town::stands_clear(x, t) || !town::stands_clear(self.x, self.t);
+                    let side = go * if self.seed & 2 == 0 { 1.0 } else { -1.0 };
+                    let ways = [(vx, vt), (vx, 0.0), (0.0, vt), (side, 0.0), (0.0, side)];
+                    let to = ways.map(|(vx, vt)| on(vx, vt)).into_iter().find(|p| clear(*p));
+                    let (x, t) = to.unwrap_or((self.x, self.t));
                     if go > 1e-4 {
                         self.yaw = atan2(x - self.x, -(t - self.t));
                     }

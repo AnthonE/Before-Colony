@@ -46,6 +46,7 @@ fn launch(sector: &mut Sector, shared: &SectorShared, slot: u16) -> usize {
             launch: Some(bc_sector::Launch {
                 loadout: Loadout::full(FrameId::Argo),
                 bay: bc_sim::colony::hub::bay_of_slot(slot),
+                first: false,
             }),
         })
         .unwrap();

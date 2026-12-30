@@ -2,9 +2,8 @@
 //!
 //!   cargo run -p bc-bot --release --bin bc-swarm -- --bots 64 --secs 60
 //!
-//! With `--walkers N` (survival, the colony open), N more agents go down into the colony and
-//! stroll the avenues by Hub Gate, spread over its three strips, sending their poses as a browser
-//! does: the plaza's load.
+//! With `--walkers N` (survival), N more agents go down to the ring's town and stroll Hub Gate's
+//! square, sending their poses as a browser does: the plaza's load.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -23,7 +22,7 @@ struct Args {
     bots: usize,
     #[arg(long, default_value_t = 30)]
     secs: u64,
-    /// Agents on foot in the colony's city as well.
+    /// Agents on foot in the ring's town as well.
     #[arg(long, default_value_t = 0)]
     walkers: usize,
 }
@@ -125,7 +124,7 @@ async fn main() -> anyhow::Result<()> {
     println!("hits / kills       {} / {}", t.hits.load(Ordering::Relaxed), t.kills.load(Ordering::Relaxed));
     println!("worst pred. error  {} mm", t.pred_err_mm_max.load(Ordering::Relaxed));
     if a.walkers > 0 {
-        println!("walkers in the city {}/{}", t.walking.load(Ordering::Relaxed), a.walkers);
+        println!("walkers in the town {}/{}", t.walking.load(Ordering::Relaxed), a.walkers);
         println!("most people seen    {}", t.seen_max.load(Ordering::Relaxed));
     }
     println!("errors             {}", t.errors.load(Ordering::Relaxed));
@@ -143,13 +142,13 @@ async fn main() -> anyhow::Result<()> {
             g["hot_path_allocations"]
         );
         if a.walkers > 0 {
-            println!("city               {}", g["city"]);
+            println!("town               {}", g["town"]);
         }
     }
     Ok(())
 }
 
-/// One agent on foot: down the cap lift to a strip's Hub Gate, strolling the avenue for `secs`.
+/// One agent on foot: down to the town, strolling Hub Gate's square for `secs`.
 async fn walk(k: usize, server: &str, secs: u64, totals: &Totals) -> anyhow::Result<()> {
     let cfg = BotConfig {
         server: server.to_string(),
@@ -159,16 +158,10 @@ async fn walk(k: usize, server: &str, secs: u64, totals: &Totals) -> anyhow::Res
     };
     let mut bot = BotClient::connect(&cfg).await?;
     anyhow::ensure!(bot.survival(), "walkers need survival rules");
-    bot.wait_until(10.0, "the hangar", |c| c.hangar.in_hangar()).await?;
-    anyhow::ensure!(
-        bot.core.welcome.as_ref().is_some_and(|w| w.colony),
-        "the colony is closed (the server needs --colony)"
-    );
-    let strip = (k % 3) as u8;
-    bot.enter_city(strip).await?;
+    bot.go_down_to_the_town().await?;
     totals.walking.fetch_add(1, Ordering::Relaxed);
-    // Spread across the avenue, each strolling its own distance.
-    let mut stroll = Stroll::new(strip, 40.0 + (k % 7) as f32 * 15.0, -12.0 + (k / 3 % 9) as f32 * 3.0);
+    // Spread along the square, each strolling its own distance.
+    let mut stroll = Stroll::new(0, 12.0 + (k % 7) as f32 * 2.0, -8.0 + (k % 9) as f32 * 2.0);
     let end = Instant::now() + Duration::from_secs(secs);
     let mut last = Instant::now();
     while Instant::now() < end {
@@ -179,7 +172,6 @@ async fn walk(k: usize, server: &str, secs: u64, totals: &Totals) -> anyhow::Res
         bot.step(&mut |_| InputCmd::default()).await?;
         totals.seen_max.fetch_max(bot.people().len() as u64, Ordering::Relaxed);
     }
-    bot.leave_city().await?;
     bot.close().await;
     Ok(())
 }

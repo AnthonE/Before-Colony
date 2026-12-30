@@ -154,28 +154,9 @@ so on a body they become a hop (held: lift off on the thrusters) and a crouch at
   long as it takes, and holding C for minutes would be a chore. The simulation keeps the stance
   until told otherwise, so a stalled tab stays crouched and hidden. In flight C is still held down.
 
-**The Markab** (`DESIGN.md`, "The Markab"), the rocket car, drives up walls and flies, and the
-game players will hold it against is Rocket League, whose cars drive its walls and ceiling, boost,
-leap and roll in the air (`PEERS.md`, "Cars that drive on walls"). Its keys are Rocket League's
-where ours already agree, and our own flight's where they don't:
-- **W/S and A/D drive, and in the air pitch and yaw.** Rocket League's air steering, key for key
-  [D1]: the nose goes down on W, as a stick pushed forward.
-- **Space the lift jets, Shift the tail's, Q/E the roll.** Rocket League jumps on the right mouse
-  button and boosts on the left, and rolls on Shift held with A/D (*unverified*) [D1]. Ours keep
-  the flight's: Space rises and Shift boosts in a suit, and Q/E roll it, so a pilot's hands know
-  them already; Q/E are Rocket League's own "air roll left/right" too. The car's handbrake moved
-  to X, the flight's brake.
-- **F the fan.** A mnemonic, free while driving, pressed once (a toggle, as the grip is), never in
-  a hurry. On from the pool: a player's first wall should climb.
-- **R at a pool.** Q and E were taken (the scooter, the car); R is beside them.
-- **The camera turns with the face.** Up a wall the chase camera's up is the wall's, as Rocket
-  League's car camera turns with its walls; in the air it stays upright to the colony, and the
-  view never rolls with a barrel roll (rolling views are what make people sick: the shooter
-  controls' reason, above).
-
 **On foot, a fight: F strikes, E held helps someone up** (`OPEN_CITY.md`, "Heat and the Watch";
 `bc_client_core::brawl`). F is melee in a suit already (and V is Overwatch's, which ours is flight
-assist), and on foot it was read only at a wheel (the fares, the Markab's fan), so a pilot's hand
+assist), and on foot it was read only at a wheel (the fares), so a pilot's hand
 knows it as the blow and nothing on foot loses it. The prompt names who it would land on (`F
 STRIKE <NAME>`), from the same function the server judges it with. Lifting a pilot who's down is
 E held beside them (Gates' assist, six seconds), and it wins over a car at the kerb or a lift's
@@ -206,8 +187,7 @@ tap ejects at once and a hold blows the suit up instead.
    - **Done:** the colony's radio opens on `/`, and on Enter wherever Enter has nothing to dock:
      on foot, and in a suit away from where it docks (always, under arcade rules). Enter asks the
      dock only where the HUD's marker says ENTER: within twice the ring's radius of the dock (the
-     hub's mouth and its deck hatch with it), of the inner gate, or of a trainer's gantry pad
-     (`bc_client_core::dock`), so the dock's refusals come only where they teach something. One
+     hub's mouth and its deck hatch with it: `bc_client_core::dock`), so the dock's refusals come only where they teach something. One
      press goes one place, decided once a frame. On the chart Enter still sets a course.
    - **Still open:** T, the other usual chat key, stays throw.
    - **Proximity voice talks on ` (Backquote) and the mouse's back button**, held (or a press on, a

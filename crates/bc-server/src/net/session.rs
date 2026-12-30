@@ -8,21 +8,12 @@
 //!   answers its requests (fabricating, fitting, repairing, trading on the exchange), launches
 //!   the suit they built into the sector, and takes it home again when it docks, or learns it
 //!   was lost. A pilot who left their suit asleep out there wakes in it.
-//! - **The Proving Ground** (the colony open): on foot at the Blast Hall's gantry, the pilot boards
-//!   one of the Charter Board's trainers (nothing of their hangar's goes with it) and climbs out
-//!   there again when it docks. The times the inside's sector checks, round the course and through
-//!   the drill, go on the Proving Ground's board, and a signed-in pilot's bests on their record. Any
-//!   time there is a flight certificate, and the Charter Board issues a beam rifle for it, once.
-//! - **The city's desks** (the colony open): what only a desk does (`Request::desk`: a resting
-//!   order, posting, patrols, the charter, an ace's terms and a meal, the test range) is done in its
-//!   room (`desk::place_at`), and what the Charter Board pays out (the certificate's rifle, patrols'
-//!   rewards, aces' bounties) is collected in its hall. With the colony shut, the bay does it all.
 //! - **On foot, open season** (survival; `crate::brawl`): a blow thrown at another pilot, a car
 //!   that runs one down and a hand to help one up are judged here from the plaza's poses; a pilot
 //!   knocked out is carried up to their bay, and one who leaves while down wakes there. Their
 //!   health is kept with their body.
 //! - **The pilot's body** (survival): kept on their record (a guest's lasts the visit), it runs on
-//!   the wall clock while they're in the world, and The Arrival's counter feeds them
+//!   the wall clock while they're in the world, and the bay's kitchen feeds them
 //!   (`bc_econ::body`). How fed they are goes to the sector their suit is in (`Control::Fed`), right
 //!   after it seats them and whenever it changes: it moves the G they bear.
 //!
@@ -35,7 +26,6 @@ use std::time::{Duration, Instant};
 
 use bc_econ::body::{self, Body, BodyView};
 use bc_econ::item::thousands;
-use bc_econ::proving::{self as board, Bests, Feat};
 use bc_econ::wire::{self, HangarView, MarketView, Outcome as SortieOutcome, Place, Request, Update};
 use bc_econ::{Bay, Hangar, Item};
 use bc_proto::auth::PlayerId;
@@ -50,20 +40,17 @@ use bc_sector::{
     Comeback, Control, InputMsg, Launch, Loss, Metrics, Outcome, Report, SectorShared, SlotLease, SlotState,
 };
 use bc_sim::content::body::Fed;
-use bc_sim::content::city::PlaceKind;
 use tokio::sync::{broadcast, oneshot};
 use wtransport::{Connection, RecvStream, SendStream};
 
 use super::NetStats;
 use super::admit::{Asked, Requests};
-use super::desk;
 use super::game::{
     EgressCmd, GameShared, HangarEntry, RateLimit, RosterEntry, RosterUpdate, forget, process_notes, reject,
     send_control, set_roster_flags, vacate, wait_slot,
 };
 use crate::pilots::{self, Fate, ParkedSuit, PilotRecord, Sleeper};
 use crate::radio::Mouth;
-use bc_econ::proving::Trainer;
 
 /// Who the Hello said the pilot is.
 pub(super) struct Who {
@@ -83,18 +70,9 @@ pub(super) struct Who {
 const TICK: Duration = Duration::from_millis(100);
 /// The market is resent at most this often while it moves.
 const MARKET_EVERY: Duration = Duration::from_secs(2);
-/// How often the homes near a pilot are looked at, and how far round them (m): doors open and
-/// shut, so it's soon.
-const HOMES_EVERY: Duration = Duration::from_millis(250);
-const HOMES_NEAR: f32 = 30.0;
-/// How near a home's door a pilot stands to use it, m.
-const AT_DOOR: f32 = 3.5;
 /// In the bay, every this many session ticks a plaza datagram with no one in it: the sector's
-/// tick, for the colony's clock (2 Hz). In the city it goes every tick (10 Hz).
+/// tick, for the colony's clock (2 Hz). On foot it goes every tick (10 Hz).
 const HEARTBEAT_TICKS: u32 = 5;
-/// On foot in the city, where the pilot watches the colony's inside from moves this often (session
-/// ticks: 2 Hz).
-const WATCH_TICKS: u32 = 5;
 /// On foot, the body is resent this often even while its condition holds, so the menu's food left
 /// stays true.
 const BODY_EVERY: Duration = Duration::from_secs(60);
@@ -152,7 +130,6 @@ pub(super) async fn run(
         body_sent: (None, Instant::now()),
         trader,
         place: Place::Hangar,
-        strip: 0,
         named: Default::default(),
         ticks: 0,
         watching: None,
@@ -161,10 +138,6 @@ pub(super) async fn run(
         board: false,
         board_seen: 0,
         board_sent: Instant::now() - MARKET_EVERY,
-        proving_seen: 0,
-        proving_sent: Instant::now() - MARKET_EVERY,
-        homes_seen: 0,
-        homes_sent: Instant::now() - MARKET_EVERY,
         street_sent: Default::default(),
         car: None,
         fare: None,
@@ -174,20 +147,13 @@ pub(super) async fn run(
         units_sent: (Instant::now(), false),
         hurt_sent: None,
         crowd_sent: (Instant::now(), false),
-        homes_near: Vec::new(),
-        knocks_heard: game.homes.with(|h| h.knocks_for("", u64::MAX).1),
         waking: None,
-        bests: Bests::default(),
-        trainer: false,
-        trainer_build: Trainer::Board,
         news_seen: game.charter.with(|b| b.news_seq()),
         radio_heard: 0,
         mouth: Mouth::default(),
         voice: game.voice.join(id, conn.clone(), who.pilot, Instant::now()),
         lost: false,
         towing: false,
-        inside: None,
-        spectating: None,
         entered: false,
     };
     let result = match s.enter().await {
@@ -240,11 +206,8 @@ struct Session<'a> {
     body_sent: (Option<Fed>, Instant),
     trader: String,
     place: Place,
-    /// In the city: the land strip the pilot came down to, and the people whose names they've
-    /// been told.
-    strip: u8,
     /// The name each slot was last given to this client: a slot named again only when it changes
-    /// hands (a new session in it, another trader on the Exchange floor).
+    /// hands (a new session in it).
     named: std::collections::HashMap<u16, String>,
     /// Session ticks, for the bay's heartbeat.
     ticks: u32,
@@ -256,14 +219,6 @@ struct Session<'a> {
     board: bool,
     board_seen: u64,
     board_sent: Instant,
-    /// The version of the Proving Ground's board the pilot saw, and when it was sent; their best
-    /// times there (a signed-in pilot's, from their record).
-    proving_seen: u64,
-    proving_sent: Instant,
-    /// The register of homes as last sent: its version, when, which buildings near the pilot it
-    /// covered; and the last knock heard at one of their doors.
-    homes_seen: u64,
-    homes_sent: Instant,
     /// The town's street as last sent (`crate::street::Street::update_for`: nothing yet, this time
     /// down there), and the car they hold in it (at its wheel, or just out of it).
     street_sent: crate::street::Sent,
@@ -284,15 +239,8 @@ struct Session<'a> {
     /// When the town's people out of its crowd round them were last sent, and whether there were
     /// any (`Update::Crowd`).
     crowd_sent: (Instant, bool),
-    homes_near: Vec<(i32, i32, u8)>,
-    knocks_heard: u64,
-    /// Back from asleep in a bed at home: where they get up, for the next `Update::Place`.
+    /// Back in the ring's town where they logged out: where they get up, for the next `Update::Place`.
     waking: Option<wire::Wake>,
-    bests: Bests,
-    /// Flying one of the Charter Board's trainers, boarded at the Blast Hall's gantry.
-    trainer: bool,
-    /// What the Blast Hall's gantry readies for the pilot (the test range, `proving::Trainer`).
-    trainer_build: Trainer,
     /// The newest of the board's notices the pilot has heard.
     news_seen: u64,
     /// The last line of the colony's radio passed on, and how fast the pilot may talk on it.
@@ -305,40 +253,15 @@ struct Session<'a> {
     /// The pilot ejected, and the colony's tugs have yet to say what they brought home of the wreck
     /// (`Report::Towed`).
     towing: bool,
-    /// Flying inside the colony: the lease on the inside sector's slot the suit is flown through
-    /// (`self.suit` names it there).
-    inside: Option<SlotLease>,
-    /// On foot in the city: the lease on the inside sector's slot the pilot watches its suits
-    /// through (a spectator's, `Control::Watch`).
-    spectating: Option<SlotLease>,
     /// Welcomed (so leaving has a roster entry, a record and a lease to settle).
     entered: bool,
 }
 
-/// How near the gantry's hatch a pilot on foot boards a trainer, m (the plaza's last pose of them).
-const HATCH_REACH: f32 = 12.0;
 /// How near the spot before their bay's airlock door a pilot on Bay Row goes back in from, m (a
 /// pose a moment behind still counts).
 const AIRLOCK_REACH: f32 = 6.0;
 /// How near a lift's door in the town a pilot rides it back up from, m.
 const LIFT_REACH: f32 = 8.0;
-
-/// Whether `at` (the colony's own frame) is at the Blast Hall's gantry: by its hatch, or round its
-/// pad (where the trainer stands).
-fn at_the_hatch(at: glam::Vec3) -> bool {
-    use bc_sim::colony::frame::{Under, from_colony};
-    use bc_sim::colony::hall::{GANTRY, GANTRY_RADIUS, hall, hatch};
-    let ((s, x), _) = hatch();
-    let (ps, px) = hall().front.point(GANTRY.0, GANTRY.1);
-    match from_colony(at) {
-        Under::Land(c) => {
-            c.strip == hall().strip
-                && ((c.s - s).hypot(c.x - x) < HATCH_REACH
-                    || (c.s - ps).hypot(c.x - px) < GANTRY_RADIUS + 8.0)
-        }
-        Under::Window { .. } => false,
-    }
-}
 
 /// Survival: tells `sector` how `fed` the pilot in `slot` is (their body's condition; none: nothing
 /// to tell), waiting for room in its queue as the other words do. Sent right after the word that
@@ -353,14 +276,10 @@ async fn push_fed(sector: &SectorShared, slot: u16, fed: Option<Fed>) {
 }
 
 /// What a pilot is told the first time they wake in their bay.
-pub const ARRIVAL: &str =
-    "ARRIVAL REGISTERED · THE CHARTER BOARD ADVANCES YOU 2,000 CR AND AN ARGO · WELCOME TO THE FIRST COLONY";
+pub const ARRIVAL: &str = "ARRIVAL REGISTERED · THE CHARTER BOARD ADVANCES YOU 2,000 CR, AN ARGO AND A BEAM RIFLE FOR IT · WELCOME TO THE FIRST COLONY";
 
 /// And the first time they wake in the ring's town (`config::Start::Town`).
-pub const ARRIVAL_IN_TOWN: &str = "ARRIVAL REGISTERED · THE CHARTER BOARD ADVANCES YOU 2,000 CR AND AN ARGO · IT STANDS IN YOUR BAY, UP THE SPOKE'S LIFT";
-
-/// What a pilot who left while flying inside the colony is told when they're back.
-pub const TOWED_FROM_THE_GATE: &str = "THE COLONY'S TUGS BROUGHT YOUR SUIT IN FROM THE INNER GATE";
+pub const ARRIVAL_IN_TOWN: &str = "ARRIVAL REGISTERED · THE CHARTER BOARD ADVANCES YOU 2,000 CR, AN ARGO AND A BEAM RIFLE FOR IT · THEY'RE IN YOUR BAY, UP THE SPOKE'S LIFT";
 
 impl Session<'_> {
     /// The roster's mark for the Pill.
@@ -427,7 +346,7 @@ impl Session<'_> {
     /// Under survival, a flight over (nothing of the pilot's out in space, and no wreck on its
     /// way home): the slot goes back, for another pilot to fly.
     async fn land(&mut self) -> anyhow::Result<()> {
-        let out_in_space = self.suit.is_some() && self.inside.is_none();
+        let out_in_space = self.suit.is_some();
         if !self.survival() || self.lease.is_none() || out_in_space || self.lost || self.towing {
             return Ok(());
         }
@@ -535,9 +454,6 @@ impl Session<'_> {
         }
         // Lost everything: the Charter Board's advance (`Hangar::reissue`).
         let advanced = if self.survival() { self.hangar.reissue(pilots::unix_now()) } else { None };
-        // Word kept for them while they were away (`PilotRecord::word`), told once.
-        let word = self.record.as_mut().map(|r| std::mem::take(&mut r.word)).unwrap_or_default();
-        self.bests = self.record.as_ref().map_or_else(Bests::default, |r| r.proving);
         // Where in the ring's town they logged out, if they did: they wake there (and the record
         // has them there no more till they leave it so again).
         let left_in_town = self.record.as_mut().and_then(|r| r.town.take());
@@ -612,26 +528,16 @@ impl Session<'_> {
                 self.arrived();
                 self.named.clear();
             }
-            // Asleep in a bed at home when they left: they wake there.
-            self.waking = self.wake_at_home().await;
             // Logged out down in the ring's town: they wake where they were (O1).
-            if self.waking.is_none()
-                && self.place == Place::Hangar
+            if self.place == Place::Hangar
                 && let Some(spot) = left_in_town
             {
                 self.waking = Some(self.wake_in_town(spot));
             }
             self.settle(true);
             self.send_place().await?;
-            if self.place == Place::City {
-                self.send_proving().await?;
-                self.certify().await?;
-            }
             if let Some((outcome, text, debrief)) = sortie {
                 self.send(&Update::Sortie { outcome, text, debrief }).await?;
-            }
-            for text in word {
-                self.send(&Update::News { text }).await?;
             }
             if let Some(text) = advanced {
                 self.send(&Update::News { text }).await?;
@@ -643,18 +549,13 @@ impl Session<'_> {
             self.send_hangar().await?;
             self.send_body().await?;
             self.send_market().await?;
-            // What the Board still holds for them at its desk, from a visit before.
-            if self.game.colony && self.game.charter.with(|b| b.waiting(&self.trader)) {
-                self.send_board().await?;
-            }
             self.publish_hangar();
         }
         self.show_status();
         Ok(true)
     }
 
-    /// The Welcome: at the handshake (`woke`: in the suit they left), and again whenever the pilot
-    /// moves between sectors (into the colony's inside, and back out).
+    /// The Welcome: at the handshake (`woke`: in the suit they left).
     async fn welcome(&mut self, woke: bool) -> anyhow::Result<()> {
         let mut flags = 0;
         if self.address.is_some() {
@@ -669,32 +570,19 @@ impl Session<'_> {
         if self.game.anime {
             flags |= welcome_flags::ANIME;
         }
-        if self.game.colony {
-            flags |= welcome_flags::COLONY;
+        if self.game.pvp {
+            flags |= welcome_flags::OPEN_SPACE;
         }
-        let (sector, number) = match (&self.inside, &self.game.inside) {
-            (Some(_), Some(inside)) => {
-                flags |= welcome_flags::INTERIOR;
-                (&inside.sector, 2)
-            }
-            _ => {
-                // Space keeps the law the server was started with (the colony's inside harms
-                // nobody).
-                if self.game.pvp {
-                    flags |= welcome_flags::OPEN_SPACE;
-                }
-                (&self.game.sector, 1)
-            }
-        };
+        let sector = &self.game.sector;
         send_control(
             self.tx,
             ControlMsg::Welcome {
                 version: PROTOCOL_VERSION,
-                // The session's id, the same in either sector.
+                // The session's id.
                 client_slot: self.id,
                 tick: sector.tick.load(std::sync::atomic::Ordering::Acquire),
                 tick_hz: bc_sim::TICK_HZ as u8,
-                sector: number,
+                sector: 1,
                 orrery_allowed: true,
                 max_datagram: self.max_datagram,
                 field_seed: sector.field_seed,
@@ -781,26 +669,15 @@ impl Session<'_> {
         self.survival().then(|| self.body.condition())
     }
 
-    /// The pilot's condition, to the sector their suit flies in (the colony's inside, or space).
+    /// The pilot's condition, to the sector their suit flies in.
     async fn push_fed_flying(&mut self) {
-        let fed = self.fed();
-        let inside_slot = self.inside.as_ref().map(|l| l.slot);
-        let game = self.game;
-        match (inside_slot, &game.inside, self.slot()) {
-            (Some(slot), Some(inside), _) => push_fed(&inside.sector, slot, fed).await,
-            (_, _, Some(slot)) => push_fed(&game.sector, slot, fed).await,
-            // Nothing flying: nobody to feed.
-            _ => {}
+        if let Some(slot) = self.slot() {
+            push_fed(&self.game.sector, slot, self.fed()).await;
         }
     }
 
     /// The suit is out of the sector (docked, or its wreck cleared): off the roster.
     fn unseat(&mut self) {
-        // Inside the colony the suit was its sector's, and on nobody's roster.
-        if self.inside.is_some() {
-            self.suit = None;
-            return;
-        }
         if let Some((suit, generation)) = self.suit.take() {
             let _ = self.game.pilots.suit_gone((suit, generation));
             forget(self.game, suit, self.pilot);
@@ -832,12 +709,12 @@ impl Session<'_> {
                     NetStats::add(&self.stats.bytes_in, d.len() as u64);
                     match packet_kind(&d) {
                         Some(PacketKind::Input) => {}
-                        // On foot in the city: where the pilot is.
+                        // On foot: where the pilot is.
                         Some(PacketKind::Pose) => {
                             match PosePacket::decode(&d) {
                                 Ok(p)
                                     if rate.allow()
-                                        && matches!(self.place, Place::City | Place::Base | Place::Town) =>
+                                        && matches!(self.place, Place::Base | Place::Town) =>
                                 {
                                     let tick = self.game.sector.tick.load(std::sync::atomic::Ordering::Acquire);
                                     let taken = self.game.plaza.accept(self.id, p.seq, p.pose, Instant::now(), tick);
@@ -866,9 +743,8 @@ impl Session<'_> {
                         Ok(packet) if rate.allow() => {
                             heard = tokio::time::Instant::now();
                             let recv_us = self.game.sector.now_us();
-                            // Inside the colony, to its sector; out in space, to its flight slot;
-                            // with neither, there's nothing to fly.
-                            if let Some(lease) = self.inside.as_mut().or(self.lease.as_mut()) {
+                            // To its flight slot; without one, there's nothing to fly.
+                            if let Some(lease) = self.lease.as_mut() {
                                 // The link as QUIC measures it, not as the client says: how far back
                                 // its views may be (the sector's rewind floor).
                                 lease.set_link_rtt(self.conn.rtt());
@@ -965,17 +841,16 @@ impl Session<'_> {
 
     /// Where the pilot's voice carries from (`crate::voice`): on foot, where they stand; at the
     /// controls of a suit out in space (under arcade rules, always), its radio, while it's alive
-    /// (the sector's word: not from a wreck, nor once ejected; [`crate::voice::live_suit`]); flying
-    /// inside the colony, and in the bay, nowhere.
+    /// (the sector's word: not from a wreck, nor once ejected; [`crate::voice::live_suit`]); in
+    /// the bay, nowhere.
     fn speaker(&self) -> crate::voice::Speaker {
         use crate::voice::Speaker;
         let flying = self.place == Place::Space || !self.survival();
         match (self.place, self.suit, self.slot()) {
-            (Place::City | Place::Base | Place::Town, _, _) if self.survival() => Speaker::Foot(self.id),
+            (Place::Base | Place::Town, _, _) if self.survival() => Speaker::Foot(self.id),
             (_, Some((suit, _)), Some(flight))
                 if flying
                     && !self.lost
-                    && self.inside.is_none()
                     && crate::voice::live_suit(&self.game.sector.metrics, flight) == Some(suit) =>
             {
                 Speaker::Radio { flight }
@@ -993,12 +868,11 @@ impl Session<'_> {
         let speaker = self.speaker();
         let game = self.game;
         if self.voice.stale(speaker, now) {
-            let tick = game.sector.tick.load(std::sync::atomic::Ordering::Acquire);
             let v = &mut self.voice;
             v.candidates.clear();
             match speaker {
                 Speaker::Foot(id) => {
-                    game.plaza.near(id, FOOT_M, now, tick, &mut v.ids);
+                    game.plaza.near(id, FOOT_M, now, &mut v.ids);
                     v.candidates.extend(v.ids.iter().map(|&id| (id, None)));
                 }
                 Speaker::Radio { flight } => {
@@ -1045,9 +919,8 @@ impl Session<'_> {
     async fn send_place(&mut self) -> anyhow::Result<()> {
         self.show_status();
         let bay = self.bay;
-        let strip = (self.place == Place::City).then_some(self.strip);
         let wake = self.waking.take();
-        self.send(&Update::Place { place: self.place, bay, strip, trainer: self.trainer, wake }).await
+        self.send(&Update::Place { place: self.place, bay, wake }).await
     }
 
     /// What the store's roster says they're doing: flying, at the Exchange's books (its terminal
@@ -1056,7 +929,7 @@ impl Session<'_> {
         use crate::online::Status;
         let Some(presence) = &self.presence else { return };
         // (Under arcade rules a pilot is always in their suit.)
-        let flying = self.place == Place::Space || self.inside.is_some() || !self.survival();
+        let flying = self.place == Place::Space || !self.survival();
         let status = if flying {
             Status::Flying
         } else if self.watching.is_some() {
@@ -1077,127 +950,22 @@ impl Session<'_> {
         }
     }
 
-    /// In the colony (on foot in its city, or flying inside it): the Proving Ground's board, as
-    /// this pilot sees it.
-    fn in_the_colony(&self) -> bool {
-        self.place == Place::City || self.inside.is_some()
-    }
-
-    /// On foot in the city, in the room of a `kind` place (where the plaza last had them: the whole
-    /// room counts, so a pose a moment behind at its counter still does).
-    fn at_desk(&self, kind: PlaceKind) -> bool {
-        let tick = self.game.sector.tick.load(std::sync::atomic::Ordering::Acquire);
-        self.place == Place::City
-            && self.game.plaza.where_is(self.id, tick).is_some_and(|at| desk::place_at(at) == Some(kind))
-    }
-
-    async fn send_proving(&mut self) -> anyhow::Result<()> {
-        self.proving_seen = self.game.proving.version();
-        self.proving_sent = Instant::now();
-        let mut view = self.game.proving.with(|b| b.view(&self.trader, pilots::unix_now()));
-        view.mine = self.bests;
-        view.trainer = self.trainer_build;
-        self.send(&Update::Proving(view)).await
-    }
-
-    /// A time the inside's sector checked: on the board, on the pilot's record if it's their best,
-    /// and told to them (with where it went).
-    async fn feat(&mut self, feat: Feat, ms: u32) -> anyhow::Result<()> {
-        let now = pilots::unix_now();
-        let placed = self.game.proving.with(|b| b.record(feat, &self.trader, &self.callsign, ms, now));
-        self.game.proving.changed();
-        let best = self.bests.better(feat, ms);
-        tracing::info!(session = self.id, slot = ?self.slot(), name = %self.callsign, ?feat, ms, rank = ?placed.rank, best, "the proving ground");
-        if best && let Some(r) = self.record.as_mut() {
-            r.proving = self.bests;
-            self.save().await;
-        }
-        let mut text =
-            format!("THE BOARD · {} {} · {}", feat.name(), board::clock(ms), feat.class(ms).name());
-        if placed.record {
-            text.push_str(" · THE BEST EVER");
-        } else if let Some(rank) = placed.rank.filter(|_| placed.improved) {
-            text.push_str(&format!(" · {} TODAY", board::ordinal(rank)));
-        } else if best {
-            text.push_str(" · YOUR BEST");
-        }
-        self.note(text, true).await?;
-        self.certify().await?;
-        self.send_proving().await
-    }
-
-    /// A time at the Proving Ground is a flight certificate: the Charter Board trusts the pilot with
-    /// a beam rifle for it, once (`Board::certify`), waiting at its desk. Told as news.
-    ///
-    /// The once-only flag is the record's, the rifle the Board's (and the colony's stock it came
-    /// from, the exchange's): both files are written before the record, so a restart between them
-    /// can't leave a pilot certified with nothing waiting for them.
-    async fn certify(&mut self) -> anyhow::Result<()> {
-        if !self.survival() || !self.bests.any() || self.hangar.certified {
-            return Ok(());
-        }
-        let (hangar, trader) = (&mut self.hangar, self.trader.as_str());
-        let (market, charter) = (&self.game.market, &self.game.charter);
-        let Some(text) = charter.with(|b| market.with(|ex| b.certify(hangar, trader, ex))) else {
-            return Ok(());
-        };
-        charter.changed();
-        market.changed();
-        tracing::info!(session = self.id, slot = ?self.slot(), name = %self.callsign, "certified by the charter board");
-        charter.save().await;
-        market.save().await;
-        self.save().await;
-        self.send(&Update::News { text }).await?;
-        // What waits at its desk, whether or not they watch the board (the objectives read it).
-        self.send_board().await
-    }
-
-    /// Where the pilot's suit is inside the colony (the colony's own frame), while they fly it there.
-    fn suit_inside(&self) -> Option<glam::Vec3> {
-        match (&self.inside, &self.game.inside) {
-            (Some(lease), Some(inside)) if self.suit.is_some() && !self.lost => {
-                Some(inside.sector.metrics.pilots[lease.slot as usize].pos())
-            }
-            _ => None,
-        }
-    }
-
-    /// In the city, the people near the pilot (and the names of any they haven't seen before);
-    /// flying inside the colony, the people round the suit; in the bay, now and then, just the
-    /// sector's tick.
+    /// On foot out of the bay, the people near the pilot (and the names of any they haven't seen
+    /// before); in the bay, now and then, just the sector's tick.
     async fn send_plaza(&mut self) -> anyhow::Result<()> {
         self.ticks = self.ticks.wrapping_add(1);
-        let city = self.place == Place::City;
-        let base = self.place == Place::Base;
-        let town = self.place == Place::Town;
-        let suit = self.suit_inside();
-        if !city
-            && !base
-            && !town
-            && suit.is_none()
-            && !(self.place == Place::Hangar && self.ticks.is_multiple_of(HEARTBEAT_TICKS))
-        {
-            return Ok(());
-        }
+        let floor = match self.place {
+            Place::Base => Some(BASE_DECK),
+            Place::Town => Some(RING_DECK),
+            Place::Hangar if self.ticks.is_multiple_of(HEARTBEAT_TICKS) => None,
+            Place::Hangar | Place::Space => return Ok(()),
+        };
         let tick = self.game.sector.tick.load(std::sync::atomic::Ordering::Acquire);
         let mut buf = [0u8; MAX_DATAGRAM];
         let mut shown = Vec::new();
-        let strip = match suit {
-            _ if city => Some(self.strip),
-            _ if base => Some(BASE_DECK),
-            _ if town => Some(RING_DECK),
-            at => at.map(|at| crate::plaza::strip_under(at).0),
-        };
-        let mut w = PlazaWriter::new(&mut buf, tick, strip);
-        match suit {
-            _ if city || base || town => {
-                self.game.plaza.fill(self.id, Instant::now(), tick, &mut w, &mut shown)
-            }
-            Some(at) => self.game.plaza.fill_around(at, Instant::now(), tick, &mut w, &mut shown),
-            None => {}
-        }
-        if city && self.ticks.is_multiple_of(WATCH_TICKS) {
-            self.watch();
+        let mut w = PlazaWriter::new(&mut buf, tick, floor);
+        if floor.is_some() {
+            self.game.plaza.fill(self.id, Instant::now(), tick, &mut w, &mut shown);
         }
         let n = w.finish();
         if self.conn.send_datagram(&buf[..n]).is_ok() {
@@ -1265,15 +1033,13 @@ impl Session<'_> {
         Ok(())
     }
 
-    /// A sortie earned `bounty`: it counts toward the patrol the pilot holds, whose reward (the
-    /// colony open) waits at the Charter Board's desk. Called before the sortie's sheet is made,
+    /// A sortie earned `bounty`: it counts toward the patrol the pilot holds. Called before the sortie's sheet is made,
     /// which carries it; its notes are told only once the hangar is settled and kept (a write that
     /// fails in between would lose the sortie).
     fn patrol_bounties(&mut self, bounty: u32) -> Vec<String> {
         let now = pilots::unix_now();
-        let at_desk = self.game.colony;
         let (hangar, trader) = (&mut self.hangar, self.trader.as_str());
-        let notes = self.game.charter.with(|b| b.bounties(hangar, trader, u64::from(bounty), now, at_desk));
+        let notes = self.game.charter.with(|b| b.bounties(hangar, trader, u64::from(bounty), now));
         if !notes.is_empty() {
             self.game.charter.changed();
         }
@@ -1282,7 +1048,7 @@ impl Session<'_> {
 
     /// A patrol flown (`notes` from [`Self::patrol_bounties`]): the Board's file is written before
     /// the record whose sortie sheet carries its reward, as for an ace's bounty, so a restart in
-    /// between can't leave the line on the sheet and the reward gone from the desk.
+    /// between can't leave the line on the sheet and the reward gone.
     async fn keep_patrol(&mut self, notes: &[String]) {
         if !notes.is_empty() {
             self.game.charter.save().await;
@@ -1290,7 +1056,7 @@ impl Session<'_> {
     }
 
     /// [`Self::patrol_bounties`]' notes, told once the sortie's settled; and the board, whose
-    /// patrol moved on (and what waits at its desk), whether or not they watch it.
+    /// patrol moved on, whether or not they watch it.
     async fn tell_patrol(&mut self, notes: Vec<String>) -> anyhow::Result<()> {
         if notes.is_empty() {
             return Ok(());
@@ -1301,10 +1067,9 @@ impl Session<'_> {
         self.send_board().await
     }
 
-    /// Runs the stations' clocks and collects what the exchange and the Charter Board owe: what the
-    /// Board pays out at its desk only there while the colony is open (anywhere, with it shut).
-    /// What happened, to tell, and whether the Board's desk handed something over (its view, with
-    /// what waits there, is then out of date).
+    /// Runs the stations' clocks and collects what the exchange and the Charter Board owe. What
+    /// happened, to tell, and whether the Board handed something over (its file is then written
+    /// right after the record).
     fn settle(&mut self, collect: bool) -> (Vec<String>, bool) {
         // Their trades that filled on the Exchange, at once or resting while they were away.
         let trader = self.trader.as_str();
@@ -1317,18 +1082,12 @@ impl Session<'_> {
             .collect();
         if collect {
             let trader = self.trader.clone();
-            let at_desk = self.game.charter.with(|b| b.waiting(&trader))
-                && (!self.game.colony || self.at_desk(PlaceKind::Charter));
             let hangar = &mut self.hangar;
             if self.game.market.with(|ex| ex.owed(&trader)) {
                 notes.extend(self.game.market.with(|ex| hangar.collect(ex, &trader)));
             }
             if self.game.charter.with(|b| b.owed(&trader)) {
                 notes.extend(self.game.charter.with(|b| b.collect(hangar, &trader)));
-                self.game.charter.changed();
-            }
-            if at_desk {
-                notes.extend(self.game.charter.with(|b| b.collect_at_desk(hangar, &trader)));
                 self.game.charter.changed();
                 return (notes, true);
             }
@@ -1353,7 +1112,6 @@ impl Session<'_> {
             place: match self.place {
                 Place::Hangar => "hangar",
                 Place::Space => "space",
-                Place::City => "city",
                 Place::Base => "base",
                 Place::Town => "town",
             },
@@ -1395,13 +1153,11 @@ impl Session<'_> {
             return self.say(text).await;
         }
         if let Some(Request::Eject { destruct }) = req {
-            // In the sector (under arcade rules a pilot is always there). Inside the colony nothing
-            // strikes a suit, and nobody ejects.
+            // In the sector (under arcade rules a pilot is always there).
             let flying = self.place == Place::Space || !self.survival();
             if flying
                 && self.suit.is_some()
                 && !self.lost
-                && self.inside.is_none()
                 && let Some(slot) = self.slot()
             {
                 let _ = self.game.sector.control.push(Control::Eject { slot, destruct });
@@ -1411,65 +1167,29 @@ impl Session<'_> {
         if !self.survival() {
             return Ok(());
         }
-        let Some(mut req) = req else {
+        let Some(req) = req else {
             return self.note("the hangar didn't understand that", false).await;
         };
-        // The colony open, what only a desk in its city does is done there (`Request::desk`): an
-        // order at the pilot's own price made anywhere else trades at once, and the rest is
-        // refused, saying where to go.
-        let mut floor_only = false;
-        if self.game.colony
-            && let Some(kind) = req.desk()
-            && !self.at_desk(kind)
-        {
-            match &mut req {
-                Request::Order { rest, .. } => {
-                    *rest = false;
-                    floor_only = true;
-                }
-                _ => return self.note(wire::desk_refusal(kind), false).await,
-            }
-        }
         // Down on foot (`crate::brawl`): they go nowhere and take nothing till they're up (a lift, a
-        // car, a fare, a trainer, a home's door, keypad or panel), whatever their client says.
+        // car, a fare), whatever their client says.
         let tick = self.game.sector.tick.load(std::sync::atomic::Ordering::Acquire);
         if self.game.brawl.is_down(self.id, tick)
-            && (matches!(
+            && matches!(
                 req,
                 Request::LeaveTown
                     | Request::RideAcross { .. }
-                    | Request::LeaveCity
                     | Request::LeaveBase
                     | Request::TakeParked { .. }
                     | Request::Jack { .. }
                     | Request::TakeLeft { .. }
                     | Request::TakeFare { .. }
-                    | Request::BoardTrainer
-            ) || req.home().is_some())
+            )
         {
             return self.note("you're down", false).await;
         }
-        if req.home().is_some() {
-            return self.home_request(req).await;
-        }
         match req {
             Request::Launch => self.launch().await,
-            Request::LaunchInside => self.launch_inside().await,
-            Request::BoardTrainer => self.board_trainer().await,
-            Request::Trainer { build } => {
-                // Ready only what can be: the bay's build while it stands there, a line the
-                // colony builds.
-                if let Err(why) = build.loadout(&self.hangar) {
-                    return self.note(why, false).await;
-                }
-                self.trainer_build = build;
-                let text = format!("THE GANTRY READIES {}", build.name(&self.hangar));
-                self.note(text, true).await?;
-                if self.in_the_colony() { self.send_proving().await } else { Ok(()) }
-            }
             Request::Dock => self.dock().await,
-            Request::EnterCity { strip } => self.enter_city(strip).await,
-            Request::LeaveCity => self.leave_city().await,
             Request::EnterBase => self.enter_base().await,
             Request::LeaveBase => self.leave_base().await,
             Request::EnterTown => self.enter_town().await,
@@ -1496,20 +1216,17 @@ impl Session<'_> {
             Request::RunDown { pilot } => self.run_down(pilot).await,
             Request::Help { pilot, on } => self.help(pilot, on).await,
             Request::TakeFare { person } => {
-                // Stopped by someone standing in a lift's square: a fare, to another gate's.
+                // Stopped by someone hailing at a lift's kerb: a fare, to another gate's square.
                 if self.place != Place::Town || self.fare.is_some() {
                     return Ok(());
                 }
                 let tick = self.game.sector.tick.load(std::sync::atomic::Ordering::Acquire);
-                let from = self
-                    .game
-                    .plaza
-                    .pose_of(self.id)
-                    .and_then(|pose| self.game.street.pick_up(person, &pose, tick));
-                let Some(from) = from else {
+                let pose = self.game.plaza.pose_of(self.id);
+                let fare = bc_econ::wire::fare_for(person)
+                    .filter(|_| pose.is_some_and(|p| self.game.street.pick_up(person, &p, tick)));
+                let Some((to, pay)) = fare else {
                     return self.note("nobody there wants a ride", false).await;
                 };
-                let (to, pay) = crate::street::fare_for(person, from);
                 self.fare = Some((person, to, pay));
                 self.send(&Update::Fare { to: Some(to), pay }).await?;
                 self.note(format!("A FARE FOR {} · {pay} CR", crate::street::gate_name(to)), true).await
@@ -1590,17 +1307,12 @@ impl Session<'_> {
                 self.send_market().await
             }
             Request::UseKit { kit } => {
-                if self.place == Place::Space && self.suit.is_some() && !self.lost {
-                    match (&self.inside, &self.game.inside) {
-                        (Some(lease), Some(inside)) => {
-                            let _ = inside.sector.control.push(Control::UseKit { slot: lease.slot, kit });
-                        }
-                        _ => {
-                            if let Some(slot) = self.slot() {
-                                let _ = self.game.sector.control.push(Control::UseKit { slot, kit });
-                            }
-                        }
-                    }
+                if self.place == Place::Space
+                    && self.suit.is_some()
+                    && !self.lost
+                    && let Some(slot) = self.slot()
+                {
+                    let _ = self.game.sector.control.push(Control::UseKit { slot, kit });
                 }
                 Ok(())
             }
@@ -1673,7 +1385,7 @@ impl Session<'_> {
                 Ok(())
             }
             Request::Eat { dish } => {
-                // (With the colony shut, the bay's terminal serves meals: never the cockpit.)
+                // (The bay's terminal serves meals: never the cockpit.)
                 if self.place == Place::Space {
                     return self.note("you can't eat in the cockpit", false).await;
                 }
@@ -1697,9 +1409,6 @@ impl Session<'_> {
                     self.game.market.changed();
                 }
                 match done {
-                    Some(Ok(text)) if floor_only => {
-                        self.note(format!("{text} · {}", wire::FLOOR_ONLY), true).await?
-                    }
                     Some(Ok(text)) => self.note(text, true).await?,
                     Some(Err(why)) => self.note(why, false).await?,
                     None => {}
@@ -1735,127 +1444,6 @@ impl Session<'_> {
         Ok(())
     }
 
-    /// Down a cap lift into the colony's city, from the bay.
-    async fn enter_city(&mut self, strip: u8) -> anyhow::Result<()> {
-        if !self.game.colony {
-            return self.note("the cap lifts are closed", false).await;
-        }
-        if self.place != Place::Hangar || self.suit.is_some() {
-            return self.note("the cap lifts run from the bays", false).await;
-        }
-        self.place = Place::City;
-        self.strip = strip % bc_sim::colony::frame::STRIPS as u8;
-        self.game.plaza.enter(self.id, &self.callsign, self.strip);
-        self.arrived();
-        self.game.plaza.key(self.id, &self.trader);
-        self.homes_near.clear();
-        self.named.clear();
-        tracing::info!(session = self.id, slot = ?self.slot(), name = %self.callsign, strip = self.strip, "went down into the colony");
-        self.watch();
-        self.send_place().await?;
-        self.send_proving().await?;
-        // A veteran's record has its times already: the Board has seen their certificate.
-        self.certify().await?;
-        self.publish_hangar();
-        Ok(())
-    }
-
-    /// On foot in the city: watches the suits flying inside the colony from where the pilot is (a
-    /// spectator's slot in the inside's sector, its snapshots on the pilot's connection), or, as
-    /// they walk, moves where from. Without a slot to spare, they just don't see suits.
-    fn watch(&mut self) {
-        let Some(inside) = self.game.inside.clone() else { return };
-        let tick = self.game.sector.tick.load(std::sync::atomic::Ordering::Acquire);
-        let Some(at) = self.game.plaza.where_is(self.id, tick) else { return };
-        if self.spectating.is_none() {
-            let Some(lease) = inside.sector.leases.pop() else { return };
-            let _ = inside.egress.push(EgressCmd::Attach(lease.slot, self.conn.clone()));
-            inside.egress_thread.unpark();
-            self.spectating = Some(lease);
-        }
-        let Some(slot) = self.spectating.as_ref().map(|l| l.slot) else { return };
-        // Full, the next move will do.
-        let _ = inside.sector.control.push(Control::Watch { slot, at, max_datagram: self.max_datagram });
-    }
-
-    /// Stops watching the colony's inside (up the lift, or gone): its slot goes back, once the sector
-    /// has had the last of what this session sent it (a `Watch` still queued would seat it again
-    /// under whoever has the slot next).
-    async fn unwatch(&mut self) {
-        let (Some(mut lease), Some(inside)) = (self.spectating.take(), self.game.inside.clone()) else {
-            return;
-        };
-        let _ = inside.egress.push(EgressCmd::Detach(lease.slot));
-        inside.egress_thread.unpark();
-        vacate(&inside.sector, lease.slot).await;
-        while lease.reports.pop().is_ok() {}
-        let _ = inside.sector.leases.push(lease);
-    }
-
-    /// Logging out in a home of theirs (on its crew) with a bed in it: they lie down in the bed
-    /// nearest, asleep there until they're back (`Homes::sleep`, H3).
-    async fn lie_down(&mut self) {
-        if !self.survival() || self.place != Place::City || !self.entered {
-            return;
-        }
-        let tick = self.game.sector.tick.load(std::sync::atomic::Ordering::Acquire);
-        let pose = self.game.plaza.where_is(self.id, tick).map(bc_sim::colony::frame::from_colony);
-        let Some(bc_sim::colony::frame::Under::Land(c)) = pose else { return };
-        let Some(id) = bc_sim::colony::homes::home_at(c.strip, c.s, c.x, c.h + 1.0) else { return };
-        let Some(home) = bc_sim::colony::homes::home(id) else { return };
-        let storey = match bc_sim::colony::homes::plan_at(c.strip, c.s, c.x) {
-            Some(p) if home.kind == bc_sim::colony::homes::Kind::Houses => p.storey_at(c.h + 0.5) as u8,
-            _ => 0,
-        };
-        let near = (c.s - home.rect.s0, c.x - home.rect.x0);
-        let (trader, name) = (self.trader.as_str(), self.callsign.as_str());
-        if self.game.homes.with(|h| h.sleep(id, trader, name, near, storey)).is_some() {
-            self.game.homes.changed();
-            self.game.homes.save().await;
-            tracing::info!(session = self.id, slot = ?self.slot(), name = %self.callsign, "asleep at home");
-        }
-    }
-
-    /// Back from asleep in a bed at home (`lie_down`): they wake in the city beside it, instead of
-    /// in the bay, if the bed's still there, they're still on its crew and their suit's in the bay.
-    /// Where they get up, if they do (asleep or not, they're no longer).
-    async fn wake_at_home(&mut self) -> Option<wire::Wake> {
-        use bc_sim::content::homes::{piece_box, wake_spot};
-        let (id, bed) = self.game.homes.with(|h| h.wake(&self.trader))?;
-        self.game.homes.changed();
-        self.game.homes.save().await;
-        if !self.game.colony || self.place != Place::Hangar {
-            return None;
-        }
-        let home = bc_sim::colony::homes::home(id)?;
-        let (ms, mx) = home.rect.middle();
-        let plan = bc_sim::colony::homes::plan_at(home.strip, ms, mx)?;
-        let others: Vec<_> = self.game.homes.with(|h| {
-            h.get(id).map_or_else(Vec::new, |held| {
-                held.pieces
-                    .iter()
-                    .map(|p| piece_box(&home, p.kind, p.at(), p.turn, u32::from(p.storey)))
-                    .collect()
-            })
-        });
-        let bed_box = piece_box(&home, bed.kind, bed.at(), bed.turn, u32::from(bed.storey));
-        let (s, x) = wake_spot(&home, &plan, &bed_box, &others);
-        let dm = |v: f32| (v * 10.0).round().clamp(0.0, f32::from(u16::MAX)) as u16;
-        let wake =
-            wire::Wake { home: id.0, s: dm(s - home.rect.s0), x: dm(x - home.rect.x0), storey: bed.storey };
-        let up = (home.rect.s0 + f32::from(wake.s) / 10.0, home.rect.x0 + f32::from(wake.x) / 10.0);
-        self.place = Place::City;
-        self.strip = home.strip;
-        self.game.plaza.enter_at(self.id, &self.callsign, self.strip, up);
-        self.arrived();
-        self.game.plaza.key(self.id, &self.trader);
-        self.homes_near.clear();
-        self.named.clear();
-        self.watch();
-        tracing::info!(session = self.id, slot = ?self.slot(), name = %self.callsign, strip = self.strip, "woke at home");
-        Some(wake)
-    }
-
     /// Back from logging out down in the ring's town at `spot`: they wake there, on foot, out of any
     /// wall (`pilots::town_wake`). Where they get up.
     fn wake_in_town(&mut self, spot: pilots::TownSpot) -> wire::Wake {
@@ -1874,26 +1462,11 @@ impl Session<'_> {
         if self.place != Place::Town {
             return None;
         }
-        if let Some(p) = self.game.plaza.pose_of(self.id).filter(|p| p.strip == RING_DECK) {
+        if let Some(p) = self.game.plaza.pose_of(self.id).filter(|p| p.floor == RING_DECK) {
             return Some(pilots::TownSpot { x: p.x, s: p.s });
         }
-        let tick = self.game.sector.tick.load(std::sync::atomic::Ordering::Acquire);
-        let at = bc_sim::colony::deck::deck_at(self.game.plaza.where_is(self.id, tick)?)?;
+        let at = bc_sim::colony::deck::deck_at(self.game.plaza.where_is(self.id)?)?;
         (at.deck == bc_sim::colony::deck::RING).then_some(pilots::TownSpot { x: at.x, s: at.s })
-    }
-
-    /// Back up the cap lift to the bay.
-    async fn leave_city(&mut self) -> anyhow::Result<()> {
-        if self.place != Place::City {
-            return self.note("you're not in the colony", false).await;
-        }
-        self.game.plaza.leave(self.id);
-        self.unwatch().await;
-        self.place = Place::Hangar;
-        self.send_place().await?;
-        self.send_hangar().await?;
-        self.publish_hangar();
-        Ok(())
     }
 
     /// Out through the bay's airlock onto Bay Row, the base's deck (`docs/RING.md`, "The base").
@@ -1921,9 +1494,8 @@ impl Session<'_> {
         if self.place != Place::Base {
             return self.note("you're not out on Bay Row", false).await;
         }
-        let tick = self.game.sector.tick.load(std::sync::atomic::Ordering::Acquire);
         let door = bc_sim::colony::deck::out_of_the_airlock(self.bay);
-        let at = self.game.plaza.where_is(self.id, tick);
+        let at = self.game.plaza.where_is(self.id);
         if at.is_some_and(|at| at.distance(door.to_colony()) > AIRLOCK_REACH) {
             return self.note("your bay's airlock is along Bay Row: go back in by its door", false).await;
         }
@@ -2005,21 +1577,18 @@ impl Session<'_> {
         self.note(format!("ACROSS THE HUB · DOWN TO {}", town::lift_name(to).to_uppercase()), true).await
     }
 
-    /// Onto a floor on foot (down a lift, out of an airlock, woken, out of a trainer): nobody can hurt
+    /// Onto a floor on foot (down a lift, out of an airlock, woken): nobody can hurt
     /// them for a moment, unless they strike first (`bc_sim::colony::brawl::SHIELD_TICKS`).
     fn arrived(&self) {
         let tick = self.game.sector.tick.load(std::sync::atomic::Ordering::Acquire);
         self.game.brawl.arrive(self.id, tick);
     }
 
-    /// Whether `pilot` is somebody a blow, a car or a hand can reach: another session's pilot, never
-    /// one of the store's traders standing on the Exchange floor; and this pilot is on foot
+    /// Whether `pilot` is somebody a blow, a car or a hand can reach: another session's pilot,
+    /// and this pilot is on foot
     /// somewhere (a sleeper or a suit is in no plaza).
     fn fair_game(&self, pilot: u16) -> bool {
-        matches!(self.place, Place::City | Place::Base | Place::Town)
-            && pilot != self.id
-            && pilot < crate::plaza::VISITOR_BASE
-            && !self.game.plaza.is_visitor(pilot)
+        matches!(self.place, Place::Base | Place::Town) && pilot != self.id
     }
 
     /// `pilot`'s poses to judge a blow or a car against: those taken in the last moment, newest
@@ -2215,7 +1784,7 @@ impl Session<'_> {
     /// Knocked out on foot (`crate::brawl`): carried up to their bay, losing any fare and the car
     /// they held (`pay_the_watch`'s way up); they wake there patched up.
     async fn carried_up(&mut self) -> anyhow::Result<()> {
-        if !matches!(self.place, Place::City | Place::Base | Place::Town) {
+        if !matches!(self.place, Place::Base | Place::Town) {
             return Ok(());
         }
         if let Some(held) = self.car.take() {
@@ -2223,7 +1792,6 @@ impl Session<'_> {
         }
         self.lose_fare().await?;
         self.game.plaza.leave(self.id);
-        self.unwatch().await;
         self.place = Place::Hangar;
         tracing::info!(session = self.id, slot = ?self.slot(), name = %self.callsign, "knocked out: carried up to the bay");
         self.send_place().await?;
@@ -2253,7 +1821,9 @@ impl Session<'_> {
         let street = &self.game.street;
         let taken = match *req {
             Request::TakeParked { kerb } => {
-                street.take_parked(kerb, &pose, tick).map(|h| (h, Some(Offence::TookACar)))
+                // (A cab from a rank is the colony's, and anyone's to drive.)
+                let theirs = !bc_sim::colony::street::is_cab(kerb);
+                street.take_parked(kerb, &pose, tick).map(|h| (h, theirs.then_some(Offence::TookACar)))
             }
             Request::Jack { car } => street.jack(car, &pose, tick).map(|(h, kind)| {
                 let o = if kind == bc_sim::colony::street::Kind::Watch {
@@ -2264,7 +1834,7 @@ impl Session<'_> {
                 (h, Some(o))
             }),
             Request::TakeLeft { id } => street.take_left(id, &pose).map(|h| {
-                let theirs = h.left_by != Some(self.id);
+                let theirs = h.left_by != Some(self.id) && !h.from.is_cab();
                 (h, theirs.then_some(Offence::TookACar))
             }),
             _ => return Ok(()),
@@ -2322,11 +1892,6 @@ impl Session<'_> {
                 .note("you're down in the town: ride a spoke's lift back up to your bay to board", false)
                 .await;
         }
-        if self.place == Place::City {
-            return self
-                .note("you're down in the colony: ride the lift back up to your bay to board", false)
-                .await;
-        }
         let line = self.hangar_line();
         let loadout = match self.hangar.launch() {
             Ok(l) => l,
@@ -2339,7 +1904,8 @@ impl Session<'_> {
             self.save().await;
             return Ok(());
         };
-        let launch = Launch { loadout, bay: self.bay };
+        let first = self.pilot == PilotKind::Human && !self.hangar.blooded;
+        let launch = Launch { loadout, bay: self.bay, first };
         match self.seat(line, Some(launch), Comeback::default()).await {
             Some(_) => {
                 self.place = Place::Space;
@@ -2364,215 +1930,18 @@ impl Session<'_> {
         Ok(())
     }
 
-    /// Boards the suit in the bay and launches it into the colony through the inner gate: a seat in
-    /// the inside sector (its own slot, rings and egress), and a Welcome to it.
-    async fn launch_inside(&mut self) -> anyhow::Result<()> {
-        let Some(inside) = self.game.inside.clone() else {
-            return self.note("the inner gate is closed", false).await;
-        };
-        if self.suit.is_some() || self.place != Place::Hangar {
-            return self.note("the inner gate launches from your bay", false).await;
-        }
-        let Some(lease) = inside.sector.leases.pop() else {
-            return self.note("the inner gate is busy: the colony's inside is full", false).await;
-        };
-        let line = self.hangar_line();
-        let loadout = match self.hangar.launch() {
-            Ok(l) => l,
-            Err(why) => {
-                let _ = inside.sector.leases.push(lease);
-                return self.note(why, false).await;
-            }
-        };
-        let slot = lease.slot;
-        let status = &inside.sector.slots[slot as usize];
-        let epoch = status.epoch();
-        let mut join = Control::Join {
-            slot,
-            pilot: self.pilot,
-            frame: line,
-            faction: self.faction,
-            max_datagram: self.max_datagram,
-            comeback: Comeback::default(),
-            // (Inside the colony, the inner gate: the bay goes unused.)
-            launch: Some(Launch { loadout, bay: self.bay }),
-        };
-        while let Err(back) = inside.sector.control.push(join) {
-            join = back;
-            tokio::time::sleep(Duration::from_millis(2)).await;
-        }
-        push_fed(&inside.sector, slot, self.fed()).await;
-        let state = wait_slot(&inside.sector, slot, |s, e| e != epoch && s != SlotState::Free).await;
-        let (Some(SlotState::Active), Some(suit)) = (state, status.suit_id()) else {
-            let _ = inside.sector.leases.push(lease);
-            self.hangar.recover();
-            self.note("the inner gate is busy: try again in a moment", false).await?;
-            return self.send_hangar().await;
-        };
-        self.suit = Some(suit);
-        self.lost = false;
-        self.inside = Some(lease);
-        self.place = Place::Space;
-        // Its snapshots come from the inside's egress now.
-        if let Some(outer) = self.slot() {
-            let _ = self.game.egress.push(EgressCmd::Detach(outer));
-            self.game.egress_thread.unpark();
-        }
-        let _ = inside.egress.push(EgressCmd::Attach(slot, self.conn.clone()));
-        inside.egress_thread.unpark();
-        tracing::info!(session = self.id, slot = ?self.slot(), inside = slot, name = %self.callsign, line = line.slug(), "launched into the colony");
-        self.welcome(false).await?;
-        self.send_place().await?;
-        self.send_hangar().await?;
-        self.send_proving().await?;
-        self.save().await;
-        Ok(())
-    }
-
-    /// On foot at the Blast Hall's gantry (where the plaza last had them): aboard one of the
-    /// Charter Board's trainers, standing on the gantry's pad, in the inside's sector (its own
-    /// slot, rings and egress, as a launch through the inner gate is) and welcomed to it. Nothing
-    /// of the pilot's hangar goes with it, and their own suit stays in their bay.
-    async fn board_trainer(&mut self) -> anyhow::Result<()> {
-        let Some(inside) = self.game.inside.clone() else {
-            return self.note("the proving ground is closed", false).await;
-        };
-        let tick = self.game.sector.tick.load(std::sync::atomic::Ordering::Acquire);
-        let at_hatch = self.game.plaza.where_is(self.id, tick).is_some_and(at_the_hatch);
-        if self.place != Place::City || self.suit.is_some() || !at_hatch {
-            return self.note("the trainers are boarded at the blast hall's gantry, on foot", false).await;
-        }
-        // What the pilot asked the gantry for (the test range); the bay's build as it stands now.
-        let (frame, loadout) = match self.trainer_build.loadout(&self.hangar) {
-            Ok(it) => it,
-            Err(why) => return self.note(why, false).await,
-        };
-        let Some(lease) = inside.sector.leases.pop() else {
-            return self.note("the gantry is busy: the colony's inside is full", false).await;
-        };
-        let slot = lease.slot;
-        let status = &inside.sector.slots[slot as usize];
-        let epoch = status.epoch();
-        let mut board = Control::Board {
-            slot,
-            pilot: self.pilot,
-            frame,
-            faction: self.faction,
-            max_datagram: self.max_datagram,
-            loadout,
-        };
-        while let Err(back) = inside.sector.control.push(board) {
-            board = back;
-            tokio::time::sleep(Duration::from_millis(2)).await;
-        }
-        // The trainer's pilot is still themselves: it flies with their condition.
-        push_fed(&inside.sector, slot, self.fed()).await;
-        let state = wait_slot(&inside.sector, slot, |s, e| e != epoch && s != SlotState::Free).await;
-        let (Some(SlotState::Active), Some(suit)) = (state, status.suit_id()) else {
-            let _ = inside.sector.leases.push(lease);
-            return self.note("the gantry is busy: try again in a moment", false).await;
-        };
-        // Off the street, and no longer watching the inside from it: flying in it.
-        self.game.plaza.leave(self.id);
-        self.unwatch().await;
-        self.suit = Some(suit);
-        self.lost = false;
-        self.inside = Some(lease);
-        self.trainer = true;
-        self.place = Place::Space;
-        if let Some(outer) = self.slot() {
-            let _ = self.game.egress.push(EgressCmd::Detach(outer));
-            self.game.egress_thread.unpark();
-        }
-        let _ = inside.egress.push(EgressCmd::Attach(slot, self.conn.clone()));
-        inside.egress_thread.unpark();
-        tracing::info!(session = self.id, slot = ?self.slot(), inside = slot, name = %self.callsign, "boarded a trainer at the blast hall's gantry");
-        self.welcome(false).await?;
-        self.send_place().await?;
-        self.send_proving().await?;
-        self.publish_hangar();
-        Ok(())
-    }
-
-    /// The trainer docked on its gantry: the pilot climbs out onto the hall's floor at its hatch,
-    /// back on foot in the city (and the Board keeps its suit).
-    async fn out_of_the_trainer(&mut self) -> anyhow::Result<()> {
-        self.unseat();
-        self.out_of_the_colony().await?;
-        self.trainer = false;
-        self.place = Place::City;
-        let hall = bc_sim::colony::hall::hall();
-        self.strip = hall.strip;
-        let (hatch, _) = bc_sim::colony::hall::hatch();
-        self.game.plaza.enter_at(self.id, &self.callsign, self.strip, hatch);
-        self.arrived();
-        self.game.plaza.key(self.id, &self.trader);
-        self.homes_near.clear();
-        self.named.clear();
-        self.watch();
-        tracing::info!(session = self.id, slot = ?self.slot(), name = %self.callsign, "out of a trainer at the blast hall's gantry");
-        self.note("THE TRAINER'S BACK ON ITS GANTRY", true).await?;
-        self.send_place().await?;
-        self.send_proving().await?;
-        self.publish_hangar();
-        Ok(())
-    }
-
-    /// Docked back from the colony's inside: its slot goes back, and the pilot is welcomed back to
-    /// the sector their bay is in.
-    async fn out_of_the_colony(&mut self) -> anyhow::Result<()> {
-        let (Some(lease), Some(inside)) = (self.inside.take(), self.game.inside.clone()) else {
-            return Ok(());
-        };
-        let _ = inside.egress.push(EgressCmd::Detach(lease.slot));
-        inside.egress_thread.unpark();
-        let _ = inside.sector.leases.push(lease);
-        if let Some(outer) = self.slot() {
-            let _ = self.game.egress.push(EgressCmd::Attach(outer, self.conn.clone()));
-            self.game.egress_thread.unpark();
-        }
-        self.welcome(false).await
-    }
-
-    /// The pilot left while flying inside the colony: the suit goes from its sector, and the slot
-    /// back.
-    async fn leave_the_colony(&mut self) {
-        let (Some(mut lease), Some(inside)) = (self.inside.take(), self.game.inside.clone()) else {
-            return;
-        };
-        let _ = inside.egress.push(EgressCmd::Detach(lease.slot));
-        inside.egress_thread.unpark();
-        let mut bye = Control::Leave { slot: lease.slot };
-        while let Err(back) = inside.sector.control.push(bye) {
-            bye = back;
-            tokio::time::sleep(Duration::from_millis(2)).await;
-        }
-        let _ = wait_slot(&inside.sector, lease.slot, |s, _| s == SlotState::Free).await;
-        while lease.reports.pop().is_ok() {}
-        let _ = inside.sector.leases.push(lease);
-        self.suit = None;
-    }
-
     /// Takes the suit into the bay, if it's at rest in the dock.
     async fn dock(&mut self) -> anyhow::Result<()> {
         if self.suit.is_none() || self.lost {
             return self.note("there's nothing to dock", false).await;
         }
-        match (&self.inside, &self.game.inside) {
-            (Some(lease), Some(inside)) => {
-                let _ = inside.sector.control.push(Control::Dock { slot: lease.slot });
-            }
-            _ => match self.slot() {
-                Some(slot) => {
-                    let _ = self.game.sector.control.push(Control::Dock { slot });
-                }
-                None => return self.note("there's nothing to dock", false).await,
-            },
-        }
+        let Some(slot) = self.slot() else {
+            return self.note("there's nothing to dock", false).await;
+        };
+        let _ = self.game.sector.control.push(Control::Dock { slot });
         // The sector answers within a tick or two.
         for _ in 0..200 {
-            let Some(Ok(report)) = self.inside.as_mut().or(self.lease.as_mut()).map(|l| l.reports.pop())
-            else {
+            let Some(Ok(report)) = self.lease.as_mut().map(|l| l.reports.pop()) else {
                 tokio::time::sleep(Duration::from_millis(5)).await;
                 continue;
             };
@@ -2587,11 +1956,8 @@ impl Session<'_> {
 
     async fn on_report(&mut self, report: Report) -> anyhow::Result<()> {
         match report {
-            // The Board's suit stays the Board's: nothing of it comes home.
-            Report::Home(_) if self.trainer => self.out_of_the_trainer().await?,
             Report::Home(home) => {
                 self.unseat();
-                self.out_of_the_colony().await?;
                 // A patrol's reward goes on the sheet; nothing is told until the hangar is kept.
                 let patrol = self.patrol_bounties(home.bounty);
                 self.tally.home(&home);
@@ -2608,14 +1974,7 @@ impl Session<'_> {
                 self.send_market().await?;
             }
             Report::DockRefused => {
-                let text = if self.trainer {
-                    "come to rest on the blast hall's gantry to dock the trainer"
-                } else if self.inside.is_some() {
-                    "come to rest inside the inner gate's ring of lights to dock"
-                } else {
-                    "come to rest inside the dock's ring of lights to dock"
-                };
-                self.note(text, false).await?;
+                self.note("come to rest inside the dock's ring of lights to dock", false).await?;
             }
             Report::Towed { wreck, torso, ace } => {
                 self.towing = false;
@@ -2637,10 +1996,6 @@ impl Session<'_> {
                 }
             }
             Report::AceDown { ace, hulk, generation } => self.ace_down(ace, hulk, generation).await?,
-            Report::Course { ms } => self.feat(Feat::Course, ms).await?,
-            Report::Drill { ms } => self.feat(Feat::Drill, ms).await?,
-            // Nothing is lost inside the colony; the Board's trainers least of all.
-            Report::Lost { .. } if self.trainer => {}
             // Only ever sent as the pilot leaves (`leave` reads it).
             Report::Parked { .. } => {}
             Report::Lost { bounty, how } => {
@@ -2700,20 +2055,14 @@ impl Session<'_> {
             self.towing = true;
             format!("{} DOWNED · YOUR TERMS: ITS WRECK · THE TUGS ARE GOING OUT FOR IT", a.name)
         } else {
-            // The colony open, its bounty waits at the Charter Board's desk.
-            let at_desk = self.game.colony;
             let (hangar, trader) = (&mut self.hangar, self.trader.as_str());
-            let text = self.game.charter.with(|b| b.pay_ace(hangar, ace, trader, at_desk));
-            if at_desk {
-                // Kept as the record is (its sheet's line), not a minute later.
-                self.game.charter.save().await;
-            }
+            let text = self.game.charter.with(|b| b.pay_ace(hangar, ace, trader));
             self.save().await;
             self.send_hangar().await?;
             text
         };
         self.game.charter.changed();
-        // The aces they've downed, and what waits for them, whether or not they watch the board.
+        // The aces they've downed, whether or not they watch the board.
         self.send_board().await?;
         self.send(&Update::News { text }).await
     }
@@ -2732,9 +2081,6 @@ impl Session<'_> {
     /// a second), the Charter Board's advance, and the market.
     async fn on_tick(&mut self, settle: bool) -> anyhow::Result<()> {
         while let Some(report) = self.lease.as_mut().and_then(|l| l.reports.pop().ok()) {
-            self.on_report(report).await?;
-        }
-        while let Some(report) = self.inside.as_mut().and_then(|l| l.reports.pop().ok()) {
             self.on_report(report).await?;
         }
         let cleared = |slot: u16| self.game.sector.slots[slot as usize].state() == SlotState::Free;
@@ -2779,12 +2125,10 @@ impl Session<'_> {
                 self.send_hangar().await?;
                 self.save().await;
             }
-            // Nothing waits at the Board's desk now, whether or not they watch the board (the
-            // objectives read it). Its file is written now, after the record that holds what it
-            // handed over, not on the clock's minute: a restart in between would hand it over again.
+            // The Board's file is written now, after the record that holds what it handed over, not on
+            // the clock's minute: a restart in between would hand it over again.
             if handed {
                 self.game.charter.save().await;
-                self.send_board().await?;
             }
             // The body's clock: the page hears when the condition changes, and on foot each minute;
             // the suit flown, as it changes.
@@ -2793,19 +2137,19 @@ impl Session<'_> {
             if changed && self.suit.is_some() && !self.lost {
                 self.push_fed_flying().await;
             }
-            let on_foot = matches!(self.place, Place::Hangar | Place::City | Place::Base | Place::Town);
+            let on_foot = matches!(self.place, Place::Hangar | Place::Base | Place::Town);
             if changed || (on_foot && self.body_sent.1.elapsed() >= BODY_EVERY) {
                 self.send_body().await?;
             }
         }
-        if matches!(self.place, Place::Hangar | Place::City | Place::Base | Place::Town)
+        if matches!(self.place, Place::Hangar | Place::Base | Place::Town)
             && self.game.market.version() != self.market_seen
             && self.market_sent.elapsed() >= MARKET_EVERY
         {
             self.send_market().await?;
         }
         if self.board
-            && matches!(self.place, Place::Hangar | Place::City | Place::Base | Place::Town)
+            && matches!(self.place, Place::Hangar | Place::Base | Place::Town)
             && self.game.charter.version() != self.board_seen
             && self.board_sent.elapsed() >= MARKET_EVERY
         {
@@ -2813,12 +2157,6 @@ impl Session<'_> {
         }
         if settle && self.game.charter.with(|b| b.news_seq()) != self.news_seen {
             self.send_notices().await?;
-        }
-        if self.in_the_colony()
-            && self.game.proving.version() != self.proving_seen
-            && self.proving_sent.elapsed() >= MARKET_EVERY
-        {
-            self.send_proving().await?;
         }
         // Down in the town: what's been taken out of its crowd in the districts round them, whenever
         // it changes (and first on the way in, and as they come near another district). Whatever's
@@ -2857,7 +2195,7 @@ impl Session<'_> {
         }
         self.watch_tick(settle).await?;
         self.brawl_tick(settle).await?;
-        self.homes_tick(settle).await
+        if settle { self.homes_paid_back().await } else { Ok(()) }
     }
 
     /// The Watch, on the session's tick: their heat cooled (not under the eye of one of its cars on
@@ -2916,20 +2254,23 @@ impl Session<'_> {
 
     /// What a stop owes the Watch (`crate::watch::Watch::take_fine`: the level they were stopped
     /// at, by its units, `crate::dispatch`, or on the client's word): its fine, as much of it as
-    /// the bay has (their car goes with it, and whoever was riding in it). With nothing left to
-    /// fine, the Watch walks them to a lift and sends them home.
+    /// the bay has. A ticket (`watch::TICKET`) is only that; over it their car goes with the Watch, and
+    /// whoever was riding in it. With nothing left to fine, the Watch walks them to a lift and sends them
+    /// home.
     async fn pay_the_watch(&mut self) -> anyhow::Result<()> {
         let Some(heat) = self.game.watch.take_fine(self.id) else { return Ok(()) };
-        // Their car goes with the Watch, whichever way they were stopped.
-        if let Some(held) = self.car.take() {
+        let owed = wire::watch_fine(heat);
+        let fine = owed.min(self.hangar.credits);
+        let ticket = heat <= bc_sim::colony::watch::TICKET && fine == owed;
+        if !ticket && let Some(held) = self.car.take() {
             self.game.street.drop_held(held);
         }
         // Their heat is nothing now: they hear so first.
         self.send_heat().await?;
-        let owed = wire::watch_fine(heat);
-        let fine = owed.min(self.hangar.credits);
         self.hangar.credits -= fine;
-        self.lose_fare().await?;
+        if !ticket {
+            self.lose_fare().await?;
+        }
         tracing::info!(session = self.id, slot = ?self.slot(), name = %self.callsign, heat, fine, "fined by the Watch");
         if fine < owed && self.place == Place::Town {
             // Nothing left to fine: the Watch walks them to a lift and sends them home.
@@ -2945,135 +2286,30 @@ impl Session<'_> {
             self.send_hangar().await?;
             self.publish_hangar();
         } else {
-            self.note(format!("THE WATCH HAS YOU · FINED {} CR", thousands(fine)), true).await?;
+            let on = if ticket { " · DRIVE ON" } else { "" };
+            self.note(format!("THE WATCH HAS YOU · FINED {} CR{on}", thousands(fine)), true).await?;
             self.send_hangar().await?;
         }
         self.save().await;
         Ok(())
     }
 
-    /// The register of homes, on the session's tick: in the city, the held homes of the buildings
-    /// near the pilot whenever they or the buildings change (doors open and shut, so it's soon);
-    /// anywhere, knocks at their doors; and what a lapsed or sold home handed back, into their bay.
-    async fn homes_tick(&mut self, settle: bool) -> anyhow::Result<()> {
-        let game = self.game;
-        let homes = &game.homes;
-        if self.place == Place::City && self.homes_sent.elapsed() >= HOMES_EVERY {
-            let tick = self.game.sector.tick.load(std::sync::atomic::Ordering::Acquire);
-            if let Some(at) = self.game.plaza.where_is(self.id, tick)
-                && let bc_sim::colony::frame::Under::Land(c) = bc_sim::colony::frame::from_colony(at)
-            {
-                let mut near = Vec::new();
-                bc_sim::colony::homes::each_plan_near(c.strip, c.s, c.x, HOMES_NEAR, |p| {
-                    near.push((p.bx, p.row, p.lot));
-                });
-                if near != self.homes_near || homes.version() != self.homes_seen {
-                    self.homes_near = near;
-                    self.send_homes().await?;
-                }
-                // A bought home's owner is in it: it isn't abandoned.
-                if let Some(id) = bc_sim::colony::homes::home_at(c.strip, c.s, c.x, c.h + 1.0) {
-                    let trader = self.trader.clone();
-                    homes.with(|h| h.visited(id, &trader, pilots::unix_now()));
-                }
-            }
+    /// What the colony owes them for a home in the retired cylinder (`bc_econ::homes`), into their
+    /// hangar, once.
+    async fn homes_paid_back(&mut self) -> anyhow::Result<()> {
+        let homes = &self.game.homes;
+        if !homes.with(|h| h.owed(&self.trader)) {
+            return Ok(());
         }
-        let (knocks, seq) = homes.with(|h| h.knocks_for(&self.trader, self.knocks_heard));
-        self.knocks_heard = seq;
-        for k in knocks {
-            self.send(&Update::News { text: k }).await?;
-        }
-        if settle && homes.with(|h| h.owed(&self.trader)) {
-            let trader = self.trader.clone();
-            let notes = homes.with(|h| h.collect(&mut self.hangar, &trader));
-            homes.changed();
-            for n in notes {
-                self.note(n, true).await?;
-            }
-            self.send_hangar().await?;
-            // The record holds what was handed back before the register forgets it owed it.
-            self.save().await;
-            self.game.homes.save().await;
-        }
-        Ok(())
-    }
-
-    /// The held homes of the buildings near the pilot, as they see them.
-    async fn send_homes(&mut self) -> anyhow::Result<()> {
-        self.homes_seen = self.game.homes.version();
-        self.homes_sent = Instant::now();
-        let near = &self.homes_near;
-        let in_near = |id: u32| {
-            let id = bc_sim::colony::homes::HomeId(id);
-            near.contains(&(id.bx(), id.row(), id.lot())) && id.strip() == self.strip
-        };
-        let view = self.game.homes.with(|h| {
-            let ids: Vec<u32> = h.all().map(|(id, _)| id.0).filter(|id| in_near(*id)).collect();
-            wire::HomesView::of(h, ids.into_iter(), &self.trader)
-        });
-        self.send(&Update::Homes(view)).await
-    }
-
-    /// Something asked of a home: done at its door or in it (where the plaza last had the pilot),
-    /// on the register; its credits written where they went in the right order.
-    async fn home_request(&mut self, req: Request) -> anyhow::Result<()> {
-        let Some((id, at)) = req.home() else { return Ok(()) };
-        if !self.game.colony || self.place != Place::City {
-            return self.note("that's done at the home's door, in the city", false).await;
-        }
-        let Some(home) = bc_sim::colony::homes::home(id) else {
-            return self.note("there's no home there", false).await;
-        };
-        let tick = self.game.sector.tick.load(std::sync::atomic::Ordering::Acquire);
-        let pose = self.game.plaza.where_is(self.id, tick).map(bc_sim::colony::frame::from_colony);
-        let Some(bc_sim::colony::frame::Under::Land(c)) = pose else {
-            return self.note("that's done at the home's door", false).await;
-        };
-        let inside = bc_sim::colony::homes::home_at(c.strip, c.s, c.x, c.h + 1.0) == Some(id);
-        let near = |(s, x): (f32, f32)| (c.s - s).hypot(c.x - x) <= AT_DOOR && (c.h - home.floor).abs() < 1.5;
-        let at_door = c.strip == home.strip && (near(home.outside) || near(home.inside));
-        let here = match at {
-            wire::AtHome::Door => at_door || inside,
-            wire::AtHome::Inside => inside || at_door,
-        };
-        if !here {
-            let why = match at {
-                wire::AtHome::Door => "that's done at the home's door",
-                wire::AtHome::Inside => "that's done at the home's panel, inside it",
-            };
-            return self.note(why, false).await;
-        }
-        let now = pilots::unix_now();
-        let (hangar, trader, name) = (&mut self.hangar, self.trader.as_str(), self.callsign.as_str());
-        let done = self.game.homes.with(|h| wire::apply_homes(&req, hangar, h, trader, name, now));
-        self.game.homes.changed();
-        match done {
-            Some(Ok(text)) => self.note(text, true).await?,
-            Some(Err(why)) => self.note(why, false).await?,
-            None => {}
-        }
-        // Credits or goods that went into the register: it's written first (it promises the home,
-        // the piece, what's put away); out of it, the record first.
-        match req {
-            Request::Rent { .. }
-            | Request::Buy { .. }
-            | Request::Feed { .. }
-            | Request::Furnish { .. }
-            | Request::Stash { .. } => {
-                self.game.homes.save().await;
-                self.save().await;
-            }
-            Request::GiveUp { .. }
-            | Request::TakeRent { .. }
-            | Request::SellPiece { .. }
-            | Request::Unstash { .. } => {
-                self.save().await;
-                self.game.homes.save().await;
-            }
-            _ => {}
+        let trader = self.trader.clone();
+        for n in homes.with(|h| h.collect(&mut self.hangar, &trader)) {
+            self.note(n, true).await?;
         }
         self.send_hangar().await?;
-        self.send_homes().await
+        // The record holds what was handed back before the register forgets it owed it.
+        self.save().await;
+        self.game.homes.save().await;
+        Ok(())
     }
 
     /// The pilot is gone: their suit sleeps (signed in) or goes, their record is kept, and the
@@ -3081,11 +2317,8 @@ impl Session<'_> {
     async fn leave(&mut self) {
         let tick = self.game.sector.tick.load(std::sync::atomic::Ordering::Acquire);
         // Down on foot when they left (or knocked out, and not carried up yet): as good as knocked
-        // out, they wake in their bay (and in no bed).
+        // out, they wake in their bay.
         let down = self.game.brawl.take_out(self.id) || self.game.brawl.is_down(self.id, tick);
-        if !down {
-            self.lie_down().await;
-        }
         // Down in the ring's town: where, to wake there.
         let town = if self.survival() && !down { self.town_spot() } else { None };
         // How hurt they are (kept with their body: a reload doesn't heal it).
@@ -3100,21 +2333,6 @@ impl Session<'_> {
         self.let_go_of_the_car();
         self.game.plaza.leave(self.id);
         self.game.watch.leave(self.id);
-        self.unwatch().await;
-        // Inside the colony, the suit doesn't sleep there: the colony's tugs bring it back to the
-        // bay, and the pilot hears so when they're back (a trainer goes back to its gantry: the
-        // pilot's own suit never left the bay).
-        if self.inside.is_some() {
-            self.leave_the_colony().await;
-            if self.survival()
-                && !self.trainer
-                && self.hangar.recover()
-                && let Some(r) = self.record.as_mut()
-            {
-                r.word.push(TOWED_FROM_THE_GATE.to_string());
-            }
-            self.trainer = false;
-        }
         if let Some(slot) = self.slot() {
             let _ = self.game.egress.push(EgressCmd::Detach(slot));
             self.game.egress_thread.unpark();
@@ -3127,8 +2345,6 @@ impl Session<'_> {
         let credits = self.slot().map_or(0, |slot| {
             u32::try_from(Metrics::load(&game.sector.metrics.pilots[slot as usize].credits)).unwrap_or(0)
         });
-        // An ace's bounty paid at the Board's desk on the way out: the Board is kept with the record.
-        let mut paid_at_desk = false;
         // (A suit out in space has a flight slot.)
         if let (Some((suit, generation)), Some(slot)) = (self.suit, self.slot()) {
             let status = &game.sector.slots[slot as usize];
@@ -3171,8 +2387,7 @@ impl Session<'_> {
                         let _ = self.towed(wreck.as_ref(), torso, ace);
                     }
                     // An ace downed on the way out: on the Most Wanted, and paid (whatever the
-                    // terms: there's no one here to send the tugs for), at the Charter Board's
-                    // desk while the colony is open.
+                    // terms: there's no one here to send the tugs for).
                     Report::AceDown { ace, .. } if self.survival() => {
                         let now = pilots::unix_now();
                         self.tally.aces_downed += 1;
@@ -3180,15 +2395,11 @@ impl Session<'_> {
                             (&mut self.hangar, self.trader.as_str(), self.callsign.as_str());
                         game.charter.with(|b| {
                             b.ace_downed(ace, trader, name, now);
-                            b.pay_ace(hangar, ace, trader, game.colony)
+                            b.pay_ace(hangar, ace, trader)
                         });
                         game.charter.changed();
-                        paid_at_desk |= game.colony;
                     }
-                    Report::DockRefused
-                    | Report::Course { .. }
-                    | Report::Drill { .. }
-                    | Report::AceDown { .. } => {}
+                    Report::DockRefused | Report::AceDown { .. } => {}
                 }
             }
             let asleep = match (status.outcome(), status.suit_id()) {
@@ -3251,25 +2462,19 @@ impl Session<'_> {
         if self.survival() {
             let _ = self.settle(true);
             if self.address.is_none() {
-                // A guest's orders go with them, and what the Charter Board held for them at its
-                // desk (a signed-in pilot's waits there).
+                // A guest's orders go with them.
                 let trader = self.trader.clone();
                 game.market.with(|ex| {
                     ex.cancel_all(&trader);
                     let _ = ex.collect(&trader);
                 });
                 game.market.changed();
-                if game.charter.with(|b| b.waiting(&trader)) {
-                    let hangar = &mut self.hangar;
-                    let _ = game.charter.with(|b| b.collect_at_desk(hangar, &trader));
-                    game.charter.changed();
-                }
             }
             if let Ok(mut all) = game.hangars.write() {
                 all.remove(&self.id);
             }
         }
-        // Asleep in their bunk from now (or in their bed, or the cockpit).
+        // Asleep in their bunk from now (or the cockpit).
         if self.survival() {
             self.body.sleep(pilots::unix_now());
         }
@@ -3285,9 +2490,6 @@ impl Session<'_> {
             }
             r.seen_unix = pilots::unix_now();
             let r = r.clone();
-            if paid_at_desk {
-                game.charter.save().await;
-            }
             game.pilots.save(r).await;
         }
         // Nothing the sector says of it now is for whoever has the slot next.

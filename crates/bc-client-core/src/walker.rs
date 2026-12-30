@@ -1,7 +1,7 @@
 //! On foot: a first-person body (a box 0.6 m across and 1.8 m tall) under the gravity of where it
 //! is. It slides along what it runs into, steps up stairs and kerbs, jumps, and falls. The body is
-//! `bc_sim::foot`'s, shared with the tick; what it walks among is a [`Solid`]: the bay's layout
-//! (here), the colony's city (`crate::city`), the inside of a car it rides. And a guide that walks
+//! `bc_sim::foot`'s, shared with the server; what it walks among is a [`Solid`]: the bay's layout
+//! (here), or a deck of the ring (`bc_sim::foot::DeckGround`). And a guide that walks
 //! it along a route, for tests, agents and the browser's autopilot.
 
 use glam::Vec3;
@@ -76,7 +76,7 @@ impl Guide {
                 self.aside = (self.aside - dt).max(0.0);
             }
             // Nudged and jumped for long enough without getting anywhere: it gives up (the way is
-            // shut: a tram's doors closed on it, say), and whoever asked can ask again.
+            // shut), and whoever asked can ask again.
             if self.stuck > GIVE_UP {
                 self.route.clear();
                 return Stride::default();
@@ -177,12 +177,6 @@ mod tests {
                 assert!(t < 60.0, "{spot:?} → fabricator: lost at {:?}", w.feet);
             }
         }
-    }
-
-    #[test]
-    fn benches_are_a_step_up() {
-        // The city's benches are stepped up onto, not walked into.
-        const { assert!(bc_sim::colony::furniture::BENCH_HEIGHT < STEP) };
     }
 
     #[test]

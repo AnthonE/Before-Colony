@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::catalogue::{munitions_per_load, recipe, rounds_per_load, tank_kg};
 use crate::faults::Faults;
-use crate::item::{Item, line_serde, part_serde};
+use crate::item::{Item, line_serde, part_name, part_serde};
 use crate::livery::Paint;
 use crate::stores::PartUnit;
 use crate::wear::Wear;
@@ -329,6 +329,23 @@ impl Suit {
     /// Parts fitted, and how many of them are worn.
     pub fn fitted(&self) -> impl Iterator<Item = (Part, u8)> + '_ {
         Part::ALL.into_iter().zip(self.parts).filter_map(|(p, c)| c.map(|c| (p, c)))
+    }
+
+    /// What it would launch without that a pilot would miss: the parts not on it, and its main weapon
+    /// (not when that's for want of its arm), by name.
+    pub fn lacks(&self) -> Vec<String> {
+        let mut out: Vec<String> = Part::ALL
+            .into_iter()
+            .filter(|p| self.parts[*p as usize].is_none())
+            .map(|p| part_name(p).to_uppercase())
+            .collect();
+        if !self.mounts[0]
+            && self.mount_has_its_part(0)
+            && let Some(w) = self.weapon_on(0)
+        {
+            out.push(Item::Weapon(w).name().to_uppercase());
+        }
+        out
     }
 
     /// The suit's value as parts and weapons, at new prices, scaled by condition.

@@ -7,7 +7,7 @@
 //!
 //! - **When the pilot is on the air:** ` or the mouse's back button, held or toggled
 //!   (`bc_client_core::voice::Keyed`), never while a panel or the radio's line has the keys, nor
-//!   where a voice doesn't carry (the bay; flying inside the colony). The page hands each encoded
+//!   where a voice doesn't carry (the bay). The page hands each encoded
 //!   frame to `window.bcVoiceUp`, installed here, which refuses it while the key is up (but the last,
 //!   its END) and sends it as a datagram.
 //! - **Who's heard:** relayed frames (split off at arrival, `transport.rs`) go to the page with who's
@@ -62,16 +62,12 @@ enum Carry {
 
 fn carry(core: &ClientCore) -> Carry {
     let h = &core.hangar;
-    if h.in_city() || h.in_base() || h.in_town() {
+    if h.in_base() || h.in_town() {
         return Carry::Air;
     }
     let survival = core.welcome.is_some_and(|w| w.survival);
     let in_space = !survival || h.place == Some(bc_econ::wire::Place::Space);
-    if in_space && !core.inside() && core.world.own.is_some_and(|o| o.alive) {
-        Carry::Radio
-    } else {
-        Carry::Nowhere
-    }
+    if in_space && core.world.own.is_some_and(|o| o.alive) { Carry::Radio } else { Carry::Nowhere }
 }
 
 struct Talker {

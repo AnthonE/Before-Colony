@@ -91,6 +91,7 @@ fn run_with(
             launch: survival.then(|| bc_sector::Launch {
                 loadout: bc_sim::sim::Loadout::full(FrameId::Argo),
                 bay: bc_sim::colony::hub::bay_of_slot(lease.slot),
+                first: false,
             }),
         })
         .unwrap();

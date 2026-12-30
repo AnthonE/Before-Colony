@@ -95,19 +95,10 @@
         table.append(tr);
       }
       section.append(h, table);
-      if (g.inside) section.dataset.inside = "1";
       box.append(section);
     }
     // The front screen's CONTROLS: the same sheet.
     $("front-controls").replaceChildren(...[...box.children].map((n) => n.cloneNode(true)));
-    showInsideControls();
-  }
-
-  // The city's controls (its streets, driving) only while the colony's inside is open.
-  function showInsideControls() {
-    for (const s of document.querySelectorAll("#controls-list [data-inside], #front-controls [data-inside]")) {
-      show(s, statusColony);
-    }
   }
 
   // --- The wallet: the same calls as Gates' page and the platform's own (has, accounts, connect,
@@ -622,8 +613,8 @@
     drawLaunch();
   });
 
-  // What the sector's server says of itself (`/status`): its rules (survival has no suit to pick),
-  // who's up, and the Proving Ground's board. Asked as the page opens, again when a pane wants it,
+  // What the sector's server says of itself (`/status`): its rules (survival has no suit to pick)
+  // and who's up. Asked as the page opens, again when a pane wants it,
   // at most every 15 s.
   let statusAt = 0;
   function askStatus() {
@@ -646,11 +637,8 @@
     const game = st && st.game;
     if (st) {
       survival = (game?.rules ?? st.rules) === "survival";
-      statusColony = !survival || game?.colony !== false;
-      showInsideControls();
       show($("frames-field"), !survival);
       show($("survival-field"), survival);
-      showTabs();
     }
     // (A new pilot wakes on the street, in the ring's town, unless the server starts them in the bay.)
     const town = survival && game?.start === "town";
@@ -681,8 +669,7 @@
     $("server-line").textContent = st ? [host, ...rules].join(" · ") : `${host} · no answer`;
     $("server-count").textContent = st ? plural(pilots, "PILOT") + (agents ? `\n${plural(agents, "AGENT")}` : "") : "";
 
-    // THE COLONY: the sector now, and the day's best on the Proving Ground's board (callsigns and
-    // times, as on the hall's wall).
+    // THE COLONY: the sector now.
     const now = $("colony-now");
     now.textContent = "";
     if (!st) {
@@ -694,7 +681,6 @@
         ["PILOTS UP", fmt(pilots)],
         ["AGENTS UP", fmt(agents)],
       ];
-      if (survival) rows.push(["THE COLONY'S INSIDE", statusColony ? "OPEN" : "CLOSED"]);
       for (const [k, val] of rows) {
         const row = document.createElement("div");
         const a = document.createElement("span");
@@ -704,38 +690,6 @@
         row.append(a, b);
         now.append(row);
       }
-    }
-    const board = $("colony-board");
-    board.textContent = "";
-    // The Proving Ground is the city's: with the inside closed there's no board to show.
-    show($("colony-board-head"), statusColony);
-    show(board, statusColony);
-    const proving = game?.proving;
-    for (const [title, list] of [["THE RING COURSE", proving?.course], ["THE DRILL", proving?.drill]]) {
-      const col = document.createElement("div");
-      const h = document.createElement("div");
-      h.className = "head";
-      h.textContent = title;
-      col.append(h);
-      const top = (list || []).slice(0, 3);
-      if (!top.length) {
-        const none = document.createElement("div");
-        none.className = "none";
-        none.textContent = st ? "Nobody's flown it today." : "—";
-        col.append(none);
-      }
-      top.forEach((r, i) => {
-        const row = document.createElement("div");
-        const n = document.createElement("span");
-        const who = document.createElement("span");
-        const t = document.createElement("span");
-        n.textContent = String(i + 1);
-        who.textContent = r.name;
-        t.textContent = clock(r.ms);
-        row.append(n, who, t);
-        col.append(row);
-      });
-      board.append(col);
     }
   }
 
@@ -837,9 +791,9 @@
   // its resume token. ---
   const REPORT_FIELDS = {
     place: ["screen", "panel", "place", "mode", "frame", "camera", "alive", "pos", "speed", "footing",
-      "surface_body", "feet", "deck_feet", "city_feet", "city_room", "interior", "district", "strip",
-      "town_feet", "town_district", "town_driving", "town_speed", "driving", "terminal"],
-    vitals: ["fps", "frames", "gfx", "gfx_tier", "backend", "city_ms", "town_ms", "life_ms", "town_draws",
+      "surface_body", "feet", "deck_feet", "town_feet", "town_district", "town_driving", "town_speed",
+      "terminal"],
+    vitals: ["fps", "frames", "gfx", "gfx_tier", "backend", "town_ms", "town_life_ms", "town_draws",
       "town_tris", "audio_state"],
     net: ["link", "welcomed", "rtt_ms", "snapshots", "max_snapshot", "reconnects", "prediction_error_m",
       "entities", "unresolved_bodies", "last_error"],
@@ -1050,17 +1004,13 @@
     // Signed in, leaving puts the pilot to sleep in the cockpit: in a hide spot the suit is left
     // hidden (and under survival rules it outlasts a restart), at rest on a body it's parked, in
     // the air in a body's grip it comes down and parks; a guest's suit goes with them. On foot (in
-    // the bay, out on Bay Row, down in the city or in the ring's town) nothing is out, and they wake in their bay. Flying inside the
-    // colony, nothing sleeps there: its tugs bring the suit home to the bay (a trainer goes back to
-    // its gantry, and the pilot's own suit never left the bay).
-    const afoot = v.place === "hangar" || v.place === "city" || v.place === "base" || v.place === "town";
+    // the bay, out on Bay Row or in the ring's town) nothing is out.
+    const afoot = v.place === "hangar" || v.place === "base" || v.place === "town";
     const hidden = v.signedIn && v.hideSpot && v.survival;
     $("disconnect-button").textContent = v.place === "hangar" ? "LEAVE THE BAY"
-      : v.place === "city" ? "LEAVE THE CITY"
       : v.place === "base" ? "LEAVE BAY ROW"
       : v.place === "town" ? "QUIT TO THE TITLE"
       : !v.signedIn ? "DISCONNECT"
-      : v.inside ? "DOCK & DISCONNECT"
       : hidden ? "LEAVE SUIT HIDDEN"
       : v.parkable ? "PARK & DISCONNECT"
       : "SLEEP & DISCONNECT";
@@ -1068,18 +1018,11 @@
     if (afoot) {
       $("pause-who").textContent = v.signedIn
         ? who + "Your hangar is kept while you're away: its stores, its suit, its jobs, your orders on the exchange." +
-          (v.place === "city" ? " You wake in your bay next time, not down here."
-            : v.place === "base" ? " You wake in your bay next time, not out on the row."
+          (v.place === "base" ? " You wake in your bay next time, not out on the row."
             : v.place === "town" ? " You wake here in the town next time, where you left it, and so does what the Watch wants of you." : "")
         : "Playing as a guest: your hangar, and everything in it, is gone when you leave. Connect a wallet to keep it.";
       // (This button isn't the way home from the town: the lift is.)
       if (v.place === "town") $("pause-who").textContent += " The way back up to your bay is a spoke's lift: E at its door.";
-    } else if (v.inside) {
-      $("pause-who").textContent = !v.signedIn
-        ? "Flying as a guest: your hangar, and everything in it, is gone when you leave."
-        : who + (v.trainer
-          ? "The trainer goes back to its gantry in the Blast Hall. Your own suit never left your bay: you wake there next time."
-          : "Nothing sleeps inside the colony: its tugs bring your suit home to your bay, and you wake there next time.");
     } else {
       $("pause-who").textContent = !v.signedIn
         ? "Flying as a guest: your suit is lost when you leave."
@@ -1101,24 +1044,19 @@
     // hangar's came first and FLIGHT and COMBAT were below the fold).
     if (v.help && !helpWas && s === "playing") {
       const title = v.place === "town" ? "IN THE TOWN"
-        : v.driving === "car" || v.driving === "markab" ? "DRIVING"
         : v.place === "hangar" || v.place === "base" ? "IN THE HANGAR"
-        : v.place === "city" ? "IN THE COLONY"
         : "FLIGHT";
       const h = [...document.querySelectorAll("#controls-list h3")].find((e) => e.textContent === title);
       h?.closest("section")?.scrollIntoView({ block: "start" });
     }
     helpWas = v.help;
-    show($("map"), s === "playing" && !!v.map && v.panel === "none");
-    if (s === "playing" && v.map && v.panel === "none") drawMap(v.map, v.mapGoal, v.mapFound || 0);
     show($("prompt"), s === "playing" && v.clickToFly && !v.help && !v.sequence);
-    // On foot in the bay or the city a click walks (at the wheel, drives); else it flies.
-    const verb = v.driving === "car" || v.driving === "markab" ? "DRIVE" : v.driving ? "RIDE" : afoot ? "WALK" : "FLY";
+    // On foot a click walks (at the wheel, drives); else it flies.
+    const verb = v.driving ? "DRIVE" : afoot ? "WALK" : "FLY";
     $("prompt-main").textContent = v.refused ? `CLICK AGAIN TO ${verb}` : `CLICK TO ${verb}`;
 
-    // Survival rules, indoors (the bay, the city): the bay's line. On foot, a dot to aim by (E uses
-    // what it's on, the pointer locked or not), but not at the wheel or under the map; and what can
-    // be used.
+    // Survival rules, on foot (the bay, Bay Row, the town): the bay's line. A dot to aim by (E uses
+    // what it's on, the pointer locked or not), but not at the wheel; and what can be used.
     const playing = s === "playing";
     const bayLine = $("bay-line");
     bayLine.textContent = v.bayLine || "";
@@ -1128,26 +1066,24 @@
     const radar = playing && !!v.radar && v.panel === "none" && !v.help;
     show($("radar"), radar);
     if (radar) drawRadar(v.radar);
-    show($("dot"), playing && v.onFoot && !v.driving && !v.map && !v.help && v.panel === "none");
+    show($("dot"), playing && v.onFoot && !v.driving && !v.help && v.panel === "none");
     const use = $("use");
     keyed(use, v.prompt || "");
     // (At the wheel it sits low, clear of the car.)
     use.classList.toggle("low", !!v.driving);
     show(use, playing && !!v.prompt && v.panel === "none" && !v.help);
-    // A terminal: opened on the tab of the one used; the book stops coming when it closes. Down in
-    // the city it's a desk's, and shows only what that desk does.
+    // A terminal: opened on the tab of the one used; the book stops coming when it closes.
     const termOpen = playing && v.panel === "terminal";
+    // Stepped away from: the suit's console opens on what needs doing first again.
+    if (!termOpen && !$("terminal").classList.contains("hidden")) suitSlot = "";
     show($("terminal"), termOpen);
     if (termOpen && !terminalShown) {
       terminalShown = true;
-      desk = v.place === "city" ? v.terminal || "" : "";
-      showTabs();
       openTab(v.terminal || tab);
     } else if (!termOpen && terminalShown) {
       terminalShown = false;
       paintDraft = null;
       paintPreview(null);
-      desk = "";
       suitView(false);
       watch("");
       watchBoard(false);
@@ -1217,20 +1153,6 @@
     }
   }
 
-  // --- The colony's map (M): the strip the pilot is on, drawn from the city's tables (`init`). ---
-  let city = null;
-  // A canvas the page's width, `data-h` CSS pixels tall, at the screen's resolution.
-  function sizeCanvas(c) {
-    const dpr = window.devicePixelRatio || 1;
-    const cssH = Number(c.dataset.h);
-    c.style.height = `${cssH}px`;
-    const w = Math.round(c.clientWidth * dpr), h = Math.round(cssH * dpr);
-    if (w > 0 && (c.width !== w || c.height !== h)) {
-      c.width = w;
-      c.height = h;
-    }
-    return c.getContext("2d");
-  }
   // The town's radar: the blocks round the pilot (the way they face up), the lifts' doors, the
   // Watch's cars after them, and where they're bound, held at the rim when it's further off.
   const RADAR_M = 190;
@@ -1260,6 +1182,17 @@
     }
     g.fillStyle = "#9fe8ff";
     for (const [x, s] of r.lifts) g.fillRect(x * k - 3 * dpr, -s * k - 3 * dpr, 6 * dpr, 6 * dpr);
+    // Those hailing a ride: amber, a ring round each.
+    g.fillStyle = g.strokeStyle = "#ffb547";
+    g.lineWidth = dpr;
+    for (const [x, s] of r.hailing) {
+      g.beginPath();
+      g.arc(x * k, -s * k, 2 * dpr, 0, Math.PI * 2);
+      g.fill();
+      g.beginPath();
+      g.arc(x * k, -s * k, 4 * dpr, 0, Math.PI * 2);
+      g.stroke();
+    }
     // The Watch's: red, blinking.
     if (Math.floor(performance.now() / 300) % 2 === 0 || r.watch.length === 0) g.fillStyle = "#ff5b4f";
     else g.fillStyle = "#ffd0cc";
@@ -1294,138 +1227,8 @@
     g.stroke();
   }
 
-  function drawMap(at, goal, found) {
-    if (!city) return;
-    const strip = city.strips[at.strip] || city.strips[0];
-    const district = strip.districts.find((d) => at.x >= d.x && at.x < d.x1);
-    $("map-title").textContent = `THE FIRST COLONY · ${strip.name}` + (district ? ` · ${district.name}` : "");
-    const css = getComputedStyle(document.documentElement);
-    const cyan = css.getPropertyValue("--cyan").trim();
-    const amber = css.getPropertyValue("--amber").trim();
-    const label = css.getPropertyValue("--label").trim();
-    const font = (px) => `${px}px ${css.getPropertyValue("--label-font")}`;
-    const dpr = window.devicePixelRatio || 1;
-
-    // The whole strip, end to end: its districts, and where the pilot is.
-    const top = sizeCanvas($("map-strip"));
-    const tw = top.canvas.width, th = top.canvas.height;
-    const tx = (x) => ((x - city.x0) / (city.x1 - city.x0)) * tw;
-    top.clearRect(0, 0, tw, th);
-    strip.districts.forEach((d, i) => {
-      top.fillStyle = d.x === strip.districts[strip.districts.length - 1].x ? "rgba(255,181,71,0.18)"
-        : i % 2 ? "rgba(159,198,230,0.16)" : "rgba(159,198,230,0.28)";
-      top.fillRect(tx(d.x), 0, tx(d.x1) - tx(d.x), th);
-    });
-    top.fillStyle = cyan;
-    top.fillRect(tx(at.x) - 1.5 * dpr, 0, 3 * dpr, th);
-
-    // Round the pilot: the strip's whole width across (+s up, as seen from the axis), kilometres along.
-    const g = sizeCanvas($("map-near"));
-    const W = g.canvas.width, H = g.canvas.height;
-    const k = H / city.width;
-    const span = W / k;
-    const x0 = Math.min(Math.max(at.x - span / 2, city.x0), city.x1 - span);
-    const X = (x) => (x - x0) * k;
-    const Y = (s) => H - s * k;
-    g.clearRect(0, 0, W, H);
-    // The blocks between the streets, the window banks green.
-    g.fillStyle = "rgba(159,198,230,0.07)";
-    g.fillRect(0, 0, W, H);
-    g.fillStyle = "rgba(141,255,168,0.12)";
-    const bank = (city.width - city.avenue) / 2 - city.rows * city.block;
-    g.fillRect(0, Y(bank), W, bank * k);
-    g.fillRect(0, 0, W, bank * k);
-    g.strokeStyle = "rgba(4,10,18,0.9)";
-    g.lineWidth = Math.max(1, 0.8 * dpr);
-    for (let bx = Math.floor((x0 - city.gridX0) / city.block); ; bx++) {
-      const x = city.gridX0 + bx * city.block;
-      if (X(x) > W) break;
-      if (x < city.x0 || x > city.x1) continue;
-      g.beginPath(); g.moveTo(X(x), Y(bank)); g.lineTo(X(x), Y(city.width - bank)); g.stroke();
-    }
-    for (let r = 0; r <= city.rows; r++) {
-      for (const sign of [-1, 1]) {
-        const s = city.width / 2 + sign * (city.avenue / 2 + r * city.block);
-        g.beginPath(); g.moveTo(0, Y(s)); g.lineTo(W, Y(s)); g.stroke();
-      }
-    }
-    // Hub Gate's square, the avenue and the canal.
-    const [q0, q1, qx0, qx1] = city.square;
-    g.fillStyle = "rgba(238,244,251,0.18)";
-    g.fillRect(X(qx0), Y(q1), (qx1 - qx0) * k, (q1 - q0) * k);
-    g.fillStyle = "rgba(238,244,251,0.35)";
-    g.fillRect(0, Y(city.width / 2 + city.avenue / 2), W, Math.max(2 * dpr, city.avenue * k));
-    g.fillStyle = "rgba(90,170,230,0.55)";
-    g.fillRect(0, Y(city.canal[1]), W, Math.max(2 * dpr, (city.canal[1] - city.canal[0]) * k));
-    // District lines and names.
-    g.font = font(11 * dpr);
-    g.textBaseline = "top";
-    for (const d of strip.districts) {
-      if (X(d.x1) < 0 || X(d.x) > W) continue;
-      g.strokeStyle = "rgba(159,198,230,0.5)";
-      g.beginPath(); g.moveTo(X(d.x), 0); g.lineTo(X(d.x), H); g.stroke();
-      g.fillStyle = label;
-      g.fillText(d.name, Math.max(X(d.x), 0) + 6 * dpr, 6 * dpr);
-    }
-    // Sights and places: a sight found is ticked off, one still to find is a ring.
-    const mark = (p, colour, size, name = p.name, ring = false) => {
-      if (X(p.x) < -40 || X(p.x) > W + 40) return;
-      g.fillStyle = colour;
-      g.strokeStyle = colour;
-      g.lineWidth = 1.5 * dpr;
-      g.beginPath(); g.arc(X(p.x), Y(p.s), size * dpr, 0, Math.PI * 2);
-      if (ring) g.stroke(); else g.fill();
-      g.fillText(name, X(p.x) + (size + 4) * dpr, Y(p.s) - 6 * dpr);
-    };
-    const got = (p) => ((found >>> p.i) & 1) === 1;
-    for (const p of strip.sights) {
-      if (got(p)) mark(p, cyan, 3.5, `\u2713 ${p.name}`);
-      else mark(p, label, 3.5, p.name, true);
-    }
-    for (const p of strip.places) mark(p, amber, 4.5);
-    // The objective's door: a ◆ over it (and pointing the way when it's off the map's edge).
-    const target = strip.places.find((p) => p.slug === goal);
-    if (target) {
-      const pink = css.getPropertyValue("--pink").trim();
-      const gx = Math.min(Math.max(X(target.x), 14 * dpr), W - 14 * dpr), gy = Y(target.s);
-      const d = 8 * dpr;
-      g.strokeStyle = pink;
-      g.lineWidth = 2 * dpr;
-      g.beginPath();
-      g.moveTo(gx, gy - d); g.lineTo(gx + d, gy); g.lineTo(gx, gy + d); g.lineTo(gx - d, gy);
-      g.closePath();
-      g.stroke();
-    } else if (goal) {
-      // On another strip (the key places are on Charter's): which, in words.
-      const there = city.strips.find((k) => k.places.some((p) => p.slug === goal));
-      const place = there?.places.find((p) => p.slug === goal);
-      if (place) {
-        g.fillStyle = css.getPropertyValue("--pink").trim();
-        g.textBaseline = "bottom";
-        g.fillText(`\u25c6 ${place.name} · ON THE ${there.name} STRIP`, 6 * dpr, H - 6 * dpr);
-        g.textBaseline = "top";
-      }
-    }
-    // The found-list: every strip's sights, those found by name.
-    const all = city.strips.flatMap((k) => k.sights);
-    const have = all.filter(got);
-    $("map-sights").textContent = `SIGHTS FOUND ${have.length}/${all.length}` +
-      (have.length ? ` · ${have.map((p) => p.name).join(" · ")}` : " · WALK THE CITY TO FIND THEM");
-    // The pilot, and the way they face.
-    const px = X(at.x), py = Y(at.s), r = 9 * dpr;
-    const c = Math.cos(at.heading), sn = Math.sin(at.heading);
-    g.fillStyle = cyan;
-    g.beginPath();
-    g.moveTo(px + c * r, py + sn * r);
-    g.lineTo(px - c * r * 0.6 - sn * r * 0.55, py - sn * r * 0.6 + c * r * 0.55);
-    g.lineTo(px - c * r * 0.6 + sn * r * 0.55, py - sn * r * 0.6 - c * r * 0.55);
-    g.closePath();
-    g.fill();
-  }
-
   function init(data) {
     ready = true;
-    city = data.city || null;
     frames = data.frames || [];
     autoplay = !!data.autoplay;
     if (data.frame && frames.some((f) => f.slug === data.frame)) chosen = data.frame;
@@ -1528,26 +1331,6 @@
   let hangar = null;
   let tab = "fabricator";
   let terminalShown = false;
-  // The desk in the city whose terminal is open ("exchange", "charter", "proving", "wanted", "menu"),
-  // or "" in the bay. Each desk does its own things, and only their tabs show.
-  let desk = "";
-  // The colony's open (`--no-colony` closes it): the hangar's word once it comes, the /status
-  // page's until then.
-  let statusColony = true;
-  const colonyOpen = () => hangar?.colony ?? statusColony;
-  // In the bay with the colony open, what only a desk does is pointed at, not offered.
-  const pointers = () => !desk && colonyOpen();
-  // What each desk shows: The Arrival's counter, the Most Wanted and its menu.
-  // A home's door and panel (`home`) is the city's too: docs/OPEN_CITY.md.
-  const DESK_TABS = { exchange: ["exchange"], charter: ["charter"], proving: ["proving"], wanted: ["wanted", "menu"], menu: ["wanted", "menu"], home: ["home"] };
-  function showTabs() {
-    const only = desk ? DESK_TABS[desk] || [desk] : null;
-    for (const b of document.querySelectorAll("[data-tab]")) {
-      const t = b.dataset.tab;
-      // In the bay, the menu only with the colony shut (its counter is The Arrival's otherwise).
-      show(b, only ? only.includes(t) : t !== "wanted" && t !== "home" && (t !== "proving" || colonyOpen()) && (t !== "menu" || !colonyOpen()));
-    }
-  }
   let fabFilter = "materials";
   let exFilter = "goods";
   let watching = "";
@@ -1598,10 +1381,7 @@
 
   function hangarIn(json) {
     hangar = JSON.parse(json);
-    if (terminalShown) {
-      showTabs();
-      renderTerminal();
-    }
+    if (terminalShown) renderTerminal();
   }
 
   // The fabricator: what can be made (materials, each line's parts, weapons), and the queues.
@@ -1953,7 +1733,7 @@
           rows: [],
           about: `Nothing on the ${esc(partName(p))}: what it carries (${inside.map((x) => esc(x.name)).join(", ") || "nothing inside"}) is missing, and so is whatever hangs on it.`,
           act: fits.has(item) ? ["FIT", { act: "fit", item }] : null,
-          notes: fits.has(item) ? [] : [`No ${esc(lineName)} ${esc(partName(p))} in the stores: make one at the fabricator, or buy one at the Exchange.`],
+          notes: fits.has(item) ? [] : [`${con.mend ? "The crew put it back with the rest (M). Or yourself: no" : "No"} ${esc(lineName)} ${esc(partName(p))} in the stores, so make one at the fabricator, or buy one at the Exchange.`],
         });
       }
       if (spare) {
@@ -2134,7 +1914,11 @@
       if (c == null || faults.some((o) => o.level === "failed")) return "bad";
       return faults.length || c < 50 ? "warn" : "";
     }
-    if (slot.id === "weapons") return (line?.mounts || []).some((m, k) => m && !suit.mounts[k]) ? "warn" : "";
+    if (slot.id === "weapons") {
+      // (One missing with its weapon in the stores is the first thing to do: the console opens on it.)
+      const off = (line?.mounts || []).filter((m, k) => m && !suit.mounts[k]);
+      return off.some((m) => (con.fits || []).includes(m.weapon)) ? "bad" : off.length ? "warn" : "";
+    }
     if (slot.id === "service") {
       const tank = con.stats?.tank_kg || line?.tank || 1;
       return suit.propellant < tank / 4 ? "bad" : suit.propellant < tank / 2 ? "warn" : "";
@@ -2185,12 +1969,21 @@
     suitPick[pickKey] = chosen?.key;
     const st = con.stats || {};
 
-    // The top: the suit, whether it would launch, and its totals.
+    // The top: the suit, whether it would launch (and without what), what mending it takes, and its
+    // totals.
+    const lacks = con.lacks || [];
+    const mend = con.mend || 0;
     let out = `<div class="refit"><header class="refit-top">` +
       `<div class="refit-name"><span class="lbl">SUIT MAINTENANCE</span><b>${esc((line?.name || suit.line).toUpperCase())}</b><span class="des">${esc(line?.designation || "")}${line?.lodestar ? " · LODESTAR" : ""}</span></div>` +
       (con.launch
         ? `<div class="refit-launch bad"><span class="lbl">NOT READY TO LAUNCH</span>${esc(con.launch)}</div>`
-        : `<div class="refit-launch"><span class="lbl">READY TO LAUNCH</span>board at the cockpit hatch (E), up the stairs</div>`) +
+        : lacks.length
+          ? `<div class="refit-launch bad"><span class="lbl">NO ${esc(lacks.join(", "))} ON IT</span>it would launch without</div>`
+          : mend
+            ? `<div class="refit-launch warn"><span class="lbl">DAMAGED</span>it would launch as it stands</div>`
+            : `<div class="refit-launch"><span class="lbl">READY TO LAUNCH</span>board at the cockpit hatch (E), up the stairs</div>`) +
+      // The crew's one job: back as it launched, at the payslip's price.
+      (mend ? `<div class="refit-mend">${button(`${cap("M")}MEND IT ALL · ${fmt(mend)} CR`, { act: "mend" }, "primary")}<span>${mend > v.credits ? `you have ${fmt(v.credits)} CR` : "the crew put it back as it launched"}</span></div>` : "") +
       `<div class="refit-totals">` +
       [["MASS", `${((st.mass_kg || 0) / 1000).toFixed(1)}`, "t"], ["DELTA-V", fmt(Math.round(st.delta_v || 0)), "m/s"], ["ACCEL", (st.accel_g || 0).toFixed(1), "g"], ["DAMAGE TAKEN", `×${(st.armour || 0).toFixed(2)}`, ""]]
         .map(([k, n, u]) => `<div><span class="lbl">${k}</span><b>${n}</b><span class="u">${u}</span></div>`).join("") +
@@ -2264,7 +2057,7 @@
   }
 
   // The console's keys: 1-9 a slot, ↑↓ a card, ←→ the equipment's mount, Enter the card's one
-  // thing to do. Only with its tab open, and not while typing.
+  // thing to do, M the crew's mending. Only with its tab open, and not while typing.
   function suitKey(e) {
     if (tab !== "suit" || !suitViewOn || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return false;
     const cards = [...document.querySelectorAll("#term-body .rc")];
@@ -2280,6 +2073,9 @@
       suitMount = (suitMount + (e.key === "ArrowRight" ? 1 : n - 1)) % Math.max(1, n);
     } else if (e.key === "Enter") {
       document.querySelector("#term-body .refit-detail button.primary")?.click();
+      return true;
+    } else if (e.key === "m" || e.key === "M") {
+      document.querySelector("#term-body .refit-mend button")?.click();
       return true;
     } else {
       return false;
@@ -2320,17 +2116,11 @@
 
 
   // The Colony Exchange: quotes, the watched item's book and history, the order form, and the
-  // pilot's orders. An order at the pilot's own price that waits on the book is the Exchange
-  // floor's to place: the bay's terminal (the colony open) trades at once, and hands back what
-  // doesn't fill.
-  const FLOOR_POINTER = "Your bay's terminal trades at once: what doesn't fill comes back. An order at your own price that waits on the book for other pilots is placed on the Exchange floor, on Charter Square.";
-  const restOn = () => !pointers() && !!draft("rest", true);
+  // pilot's orders. An order at the pilot's own price waits on the book for other pilots.
+  const restOn = () => !!draft("rest", true);
   function renderExchange() {
     const m = hangar?.market;
     if (!m) return `<div class="note">Waiting for the exchange…</div>`;
-    const head = desk === "exchange"
-      ? `<div class="status">THE EXCHANGE FLOOR: AN ORDER AT YOUR OWN PRICE WAITS ON THE BOOK HERE, FOR OTHER PILOTS</div>`
-      : "";
     const rest = restOn();
     const filters = [["goods", "RAW & MATERIALS"], ["parts", "PARTS"], ["weapons", "WEAPONS"], ["modules", "EQUIPMENT"], ["kits", "CONSUMABLES"]];
     let left = `<div class="filters">${filters
@@ -2381,12 +2171,11 @@
         button("SELL", { act: "side", side: "sell" }, side === "sell" ? "primary" : "") + `</div>` +
         `<div class="form"><label>PRICE ${input(priceKey, draft(priceKey, String(dfltPrice || 0)), 'inputmode="numeric"')} ${unit(watching)}</label>` +
         `<label>${it.bulk ? "KG" : "PIECES"} ${input(qtyKey, draft(qtyKey, String(dfltQty)), 'inputmode="numeric"')}</label>` +
-        (pointers() ? "" : `<label><input type="checkbox" data-key="rest" ${rest ? "checked" : ""}> REST ON THE BOOK</label>`) + `</div>` +
+        `<label><input type="checkbox" data-key="rest" ${rest ? "checked" : ""}> REST ON THE BOOK</label></div>` +
         `<div class="form">${button(side === "buy" ? "PLACE BUY ORDER" : "PLACE SELL ORDER", { act: "order" }, "primary")}` +
         `<span class="note">${side === "buy" ? `up to ${fmt(total)} CR held until it fills` : `${fmt(total)} CR less a ${fmt(fee)} CR fee`}` +
         `${rest ? "; what doesn't fill at once waits on the book" : "; what doesn't fill at once is handed back"}</span></div>`;
     }
-    if (pointers()) right += `<div class="note">${esc(FLOOR_POINTER)}</div>`;
     let orders = `<section><h3>YOUR ORDERS</h3>`;
     if (!m.orders.length) orders += `<div class="note">None resting.</div>`;
     else {
@@ -2399,7 +2188,7 @@
       orders += `</table>`;
     }
     orders += `</section>`;
-    return `${head}<div class="split"><div>${left}</div><div>${right}${orders}</div></div>`;
+    return `<div class="split"><div>${left}</div><div>${right}${orders}</div></div>`;
   }
 
   // The Charter Board: contracts (the colony's, the militia's, other pilots'), posting one, the
@@ -2422,10 +2211,8 @@
     } else {
       job = `PATROL: drones downed for ${fmt(t.bounty)} CR of bounties` +
         (c.holder ? ` <span class="dim">(${fmt(t.earned)} so far · ${esc(c.holder)})</span>` : "");
-      // A patrol's taken at the Charter Board's desk (the colony open); given up anywhere.
       act = c.held ? button("GIVE UP", { act: "drop-patrol", id: c.id })
         : c.holder ? `<span class="dim">TAKEN</span>`
-        : pointers() ? `<span class="dim">AT ITS DESK</span>`
         : button("TAKE", { act: "take-patrol", id: c.id }, "primary");
     }
     const pays = t.kind === "supply" && c.paid ? `${fmt(c.reward)} <span class="dim">(${fmt(c.paid)} paid)</span>` : fmt(c.reward);
@@ -2433,53 +2220,33 @@
       `<td>${job}</td><td class="num">${pays} CR</td><td class="num dim">${secs(c.secs_left)}</td><td class="act">${act}</td></tr>`;
   }
 
-  // What only the Charter Board's desk does (the colony open): posting, patrols, the charter, and
-  // the Board's pay.
-  const CHARTER_POINTER = "Contracts are posted, patrols taken and the charter signed in person, at the Charter Board's desk in its hall on Charter Square.";
-  // What the Board holds for the pilot at its desk: "1,500 CR AND 1 BEAM RIFLE".
-  const boardHolds = (w) => [
-    ...(w.credits ? [`${fmt(w.credits)} CR`] : []),
-    ...(w.goods || []).map(([slug, q]) => `${amount(slug, q)} ${nameOf(slug).toUpperCase()}`),
-  ].join(" AND ");
   function renderCharter() {
     const b = hangar?.charter;
     if (!b) return `<div class="note">Waiting for the Charter Board…</div>`;
-    let head = "";
-    if (desk === "charter") {
-      head = `<div class="status">THE CHARTER BOARD'S DESK: CONTRACTS ARE POSTED HERE, PATROLS TAKEN AND THE CHARTER SIGNED, AND WHAT THE BOARD HOLDS FOR YOU IS PAID OUT</div>`;
-    } else if (b.waiting && boardHolds(b.waiting) && colonyOpen()) {
-      // (With the colony shut the Board pays out anywhere, within the second: nothing to walk to.)
-      head = `<div class="status warn">THE BOARD HOLDS ${esc(boardHolds(b.waiting))} FOR YOU · PAID OUT AT ITS DESK, ON CHARTER SQUARE</div>`;
-    }
     let left = `<h3>CONTRACTS</h3><div class="note">The colony's contracts pay ${b.supply_pct}% of its desks' value; a pilot's reward is held in escrow until it's delivered. Deliveries come from your stores, paid on the spot.</div>`;
     if (!b.contracts.length) left += `<div class="note">Nothing posted.</div>`;
     else {
       left += `<table><tr><th></th><th>FROM</th><th>JOB</th><th class="num">PAYS</th><th class="num">LEFT</th><th></th></tr>` +
         b.contracts.map(contractRow).join("") + `</table>`;
     }
-    if (pointers()) {
-      // Posting one, taking a patrol and signing are the desk's.
-      left += `<section><div class="note">${esc(CHARTER_POINTER)}</div></section>`;
-    } else {
-      // Posting one.
-      const goods = catalogue.items.filter((i) => i.kind === "ore" || i.kind === "material" || i.kind === "weapon" || i.kind === "module" || i.kind === "kit" || i.kind === "part");
-      const pick = draft("post:item", "mat.steel");
-      const qty = Math.max(0, Math.floor(Number(draft("post:qty", isBulk(pick) ? "1000" : "1")) || 0));
-      const reward = Math.max(0, Math.floor(Number(draft("post:reward", String(worth(pick, items.get(pick)?.value || 0, qty)))) || 0));
-      left += `<section><h3>POST A CONTRACT</h3><div class="form"><label>WANTED <select data-key="post:item">` +
-        goods.map((i) => `<option value="${esc(i.slug)}"${i.slug === pick ? " selected" : ""}>${esc(i.name)}</option>`).join("") +
-        `</select></label><label>${isBulk(pick) ? "KG" : "PIECES"} ${input("post:qty", draft("post:qty", isBulk(pick) ? "1000" : "1"), 'inputmode="numeric"')}</label>` +
-        `<label>REWARD ${input("post:reward", draft("post:reward", String(reward)), 'inputmode="numeric"')} CR</label>` +
-        `<label>HOURS ${input("post:hours", draft("post:hours", "24"), 'inputmode="numeric" class="narrow"')}</label></div>` +
-        `<div class="form">${button("POST", { act: "post" }, "primary")}<span class="note">${fmt(reward)} CR into escrow; what isn't delivered in time comes back. Up to ${b.max_posted} posted at once.</span></div></section>`;
-    }
+    // Posting one.
+    const goods = catalogue.items.filter((i) => i.kind === "ore" || i.kind === "material" || i.kind === "weapon" || i.kind === "module" || i.kind === "kit" || i.kind === "part");
+    const pick = draft("post:item", "mat.steel");
+    const qty = Math.max(0, Math.floor(Number(draft("post:qty", isBulk(pick) ? "1000" : "1")) || 0));
+    const reward = Math.max(0, Math.floor(Number(draft("post:reward", String(worth(pick, items.get(pick)?.value || 0, qty)))) || 0));
+    left += `<section><h3>POST A CONTRACT</h3><div class="form"><label>WANTED <select data-key="post:item">` +
+      goods.map((i) => `<option value="${esc(i.slug)}"${i.slug === pick ? " selected" : ""}>${esc(i.name)}</option>`).join("") +
+      `</select></label><label>${isBulk(pick) ? "KG" : "PIECES"} ${input("post:qty", draft("post:qty", isBulk(pick) ? "1000" : "1"), 'inputmode="numeric"')}</label>` +
+      `<label>REWARD ${input("post:reward", draft("post:reward", String(reward)), 'inputmode="numeric"')} CR</label>` +
+      `<label>HOURS ${input("post:hours", draft("post:hours", "24"), 'inputmode="numeric" class="narrow"')}</label></div>` +
+      `<div class="form">${button("POST", { act: "post" }, "primary")}<span class="note">${fmt(reward)} CR into escrow; what isn't delivered in time comes back. Up to ${b.max_posted} posted at once.</span></div></section>`;
 
     let right = `<h3>${esc(b.era_name)}</h3><div class="note">Your standing with the colony: <b>${fmt(b.standing)}</b>. The great works pay ${b.works_pct}% of the colony's value, and in standing.</div>`;
     for (const w of b.works) {
       right += `<section class="work${w.done ? " done" : ""}"><h3>${esc(w.name.toUpperCase())}${w.done ? ' <span class="bid">FINISHED</span>' : ""}</h3><div class="note">${esc(w.summary)}</div>`;
       if (w.work === "charter_vote") {
         right += `<div class="note">Signatures: ${b.signatures} of ${b.signatures_needed}.${w.open ? "" : w.done ? "" : " The vote opens when the era's works are finished."}</div>`;
-        if (w.open && !b.signed && !pointers()) right += `<div class="form">${button("SIGN THE CHARTER", { act: "sign" }, b.standing ? "primary" : "")}</div>`;
+        if (w.open && !b.signed) right += `<div class="form">${button("SIGN THE CHARTER", { act: "sign" }, b.standing ? "primary" : "")}</div>`;
         if (b.signed) right += `<div class="note bid">You signed.</div>`;
       } else {
         right += `<table>` + w.needs.map(([item, need, have]) => {
@@ -2496,16 +2263,7 @@
       }
       right += `</section>`;
     }
-    // The Most Wanted is pinned up at The Arrival (the colony open); with it closed, it's here.
-    return `${head}<div class="split even"><div>${left}</div><div>${right}</div></div>${colonyOpen() ? wantedPointer(b) : renderWanted(b)}`;
-  }
-
-  // Where the Most Wanted is, and who's out now.
-  function wantedPointer(b) {
-    if (!b.wanted || !b.wanted.length) return "";
-    const out = b.wanted.find((w) => w.out);
-    return `<section><div class="status">THE MOST WANTED IS PINNED UP AT THE ARRIVAL, OFF CHARTER SQUARE` +
-      (out ? ` · OUT NOW: ${esc(String(out.name).toUpperCase())}, ${fmt(out.bounty)} CR` : "") + `</div></section>`;
+    return `<div class="split even"><div>${left}</div><div>${right}</div></div>${renderWanted(b)}`;
   }
 
   // The Most Wanted: the Almagest's aces, one out among the drones at a time, each with a bounty on it;
@@ -2515,7 +2273,7 @@
     if (!b.wanted || !b.wanted.length) return "";
     const now = Date.now() / 1000;
     const terms = (salvage, label) => button(label, { act: "ace-terms", salvage: salvage ? "1" : "0" }, !!b.salvage_terms === salvage ? "primary" : "");
-    let out = `<section><h3>MOST WANTED</h3><div class="note">The Almagest's aces fly among the drones one at a time, each a drone tuned by hand. Down one and the Charter Board pays its bounty${colonyOpen() ? ", waiting at its desk" : ""}; or, on your terms, the tugs bring its wreck home to your stores instead, if nobody gets to it first.</div>` +
+    let out = `<section><h3>MOST WANTED</h3><div class="note">The Almagest's aces fly among the drones one at a time, each a drone tuned by hand. Down one and the Charter Board pays its bounty; or, on your terms, the tugs bring its wreck home to your stores instead, if nobody gets to it first.</div>` +
       `<div class="row">${terms(false, "TERMS: THE BOUNTY")} ${terms(true, "TERMS: ITS WRECK")}</div>`;
     if (!b.standing && !b.salvage_terms) {
       out += `<div class="note">THE BOARD SIGNS AN ACE'S WRECK OVER ONLY TO PILOTS OF STANDING: DELIVER TO THE COLONY FIRST</div>`;
@@ -2531,16 +2289,7 @@
     return out + `</section>`;
   }
 
-  // The Arrival, off Charter Square: the Most Wanted pinned up behind its bar, and the pilot's terms
-  // settled at its counter (its menu is the second tab).
-  function renderArrival() {
-    const b = hangar?.charter;
-    if (!b) return `<div class="note">Waiting for the Most Wanted…</div>`;
-    return `<h3>THE ARRIVAL</h3><div class="note">Pinned up behind the bar: the Almagest's aces, the Charter Board's bounty on each, and who downed each last. Your terms are settled here.</div>` +
-      renderWanted(b);
-  }
-
-  // The Arrival's kitchen (docs/LIFE.md): the colony's staff cook every dish, paid for from the bay's
+  // The kitchen (docs/LIFE.md): the colony's staff cook every dish, paid for from the bay's
   // credits. How fed the pilot is and the food left in them, from the server's word (hangar.body); a
   // dish that wouldn't fit (more than half of it past the most they hold) or that they can't pay for
   // is shown, its EAT off and why.
@@ -2548,8 +2297,7 @@
   function renderMenu() {
     const body = hangar?.body;
     const credits = hangar?.view?.credits ?? 0;
-    // The Arrival's kitchen serves the bay's terminals too; with the inside closed, it isn't named.
-    let out = `<h3>${colonyOpen() ? "THE ARRIVAL · " : ""}THE KITCHEN</h3>`;
+    let out = `<h3>THE KITCHEN</h3>`;
     out += body
       ? `<div class="status${body.fed === "hungry" || body.fed === "starving" ? " warn" : ""}"><b>${fedTag(body.fed)}</b> · ${body.food_s > 0 ? `${secs(body.food_s)} OF FOOD IN YOU` : "NOTHING IN YOU"}${body.well_fed_s > 0 ? ` · WELL FED ${secs(body.well_fed_s)}` : ""}</div>`
       : `<div class="note">Waiting for word of how fed you are…</div>`;
@@ -2564,138 +2312,6 @@
           `<td>${eat}${why ? ` <span class="dim">${esc(why)}</span>` : ""}</td></tr>`;
       }).join("") + `</table>`;
     return out + `<div class="note">COOKED BY THE COLONY'S STAFF</div>`;
-  }
-
-  // The Proving Ground's board, at the Blast Hall's desk: the day's best round the course and
-  // through the drill (turning over at midnight UTC), the best ever, the pars, and the pilot's own
-  // bests. Every time on it is one the server checked (crates/bc-econ/src/proving.rs).
-  const clock = (ms) => {
-    const t = Math.floor(ms / 100);
-    return `${Math.floor(t / 600)}:${String(Math.floor(t / 10) % 60).padStart(2, "0")}.${t % 10}`;
-  };
-  const certificate = (ms, par) => (ms <= par ? "FIRST CLASS" : ms <= par * 1.5 ? "SECOND CLASS" : "THIRD CLASS");
-  function boardColumn(title, how, rows, record, par, mine, none) {
-    let out = `<h3>${title}</h3><div class="say">${how}</div><div class="note">Par is ${clock(par)}: first class within it, second within half as long again, third any time.</div>`;
-    out += `<div class="note">Your best: ${mine ? `<b>${clock(mine)}</b> ${certificate(mine, par)}` : none}</div>`;
-    if (!rows.length) out += `<div class="note">Nobody yet today.</div>`;
-    else {
-      out += `<table><tr><th></th><th>TODAY</th><th class="num">TIME</th><th></th></tr>` +
-        rows.map((r, k) => `<tr${r.you ? ' class="chosen"' : ""}><td class="dim">${k + 1}</td><td>${esc(r.name)}</td>` +
-          `<td class="num">${clock(r.ms)}</td><td class="dim">${certificate(r.ms, par)}</td></tr>`).join("") + `</table>`;
-    }
-    if (record) out += `<div class="note">The best ever: <b>${clock(record.ms)}</b> ${esc(record.name)}${record.you ? " (you)" : ""}</div>`;
-    return out;
-  }
-  // The desk reads as the four things to do, in order: pick a suit (the test range), board it at
-  // the gantry (or be walked there), fly the drill or the course in it, and dock it back.
-  function renderProving() {
-    const p = hangar?.proving;
-    if (!p) return `<div class="note">The Proving Ground's board hangs in the Blast Hall, off Hub Gate's square, and is kept at its desk: ride the cap lift down to see it.</div>`;
-    // The test range is the desk's alone (the server refuses it anywhere else).
-    const atDesk = desk === "proving";
-    const drill = boardColumn("THE DRILL · HERE IN THE HALL",
-      "On the gantry your suit faces the targets. Put the crosshair on the one pulsing cyan (its ◆ on your HUD) and fire: LMB the beam rifle, RMB the machine cannon. The clock starts with 12 s on it; each lit target struck puts 3 s back. Twenty to clear.",
-      p.drill, p.drill_record, p.drill_par_ms, p.mine?.drill_ms, "not yet cleared.");
-    const course = boardColumn("THE COURSE · OUT IN THE COLONY",
-      "Fly out through the blast doors and up to the start ring by the inner gate (◆ on your HUD). Thirteen rings in order, then land on the pad on Hub Gate's square with the grip (L).",
-      p.course, p.course_record, p.course_par_ms, p.mine?.course_ms, "not yet flown.");
-    // The test range: what the gantry readies (the Board's Argo, the bay's build, any line's).
-    const chosen = p.trainer || { kind: "board" };
-    const lineName = (slug) => String(frames.find((f) => f.slug === slug)?.name || slug).toUpperCase();
-    const ready = chosen.kind === "bay" ? "YOUR BAY'S BUILD" : chosen.kind === "line" ? `A NEW ${lineName(chosen.line)}` : "THE CHARTER BOARD'S ARGO";
-    const pick = (build, label) => {
-      const on = build.kind === chosen.kind && (build.kind !== "line" || build.line === chosen.line);
-      return `<button type="button" class="${on ? "active" : ""}" data-act="trainer" data-build='${esc(JSON.stringify(build))}'>${on ? "✓ " : ""}${esc(label)}</button>`;
-    };
-    const trainers = [pick({ kind: "board" }, "THE BOARD'S ARGO"), pick({ kind: "bay" }, "YOUR BAY'S BUILD")]
-      .concat(frames.map((f) => pick({ kind: "line", line: f.slug }, `A NEW ${String(f.name).toUpperCase()}`)))
-      .join("");
-    const step = (n, title, body) =>
-      `<section class="step"><div class="step-n">${n}</div><div><h3>${title}</h3>${body}</div></section>`;
-    const head = `<div class="status">READY ON THE GANTRY: <b>${esc(ready)}</b><br>` +
-      `Clear the drill or fly the course in it: any time the Board takes is your flight certificate, and the Board trusts a certified pilot with a beam rifle.` +
-      (chosen.kind === "bay" ? `<br><span class="warn">Your bay's build may have no beam rifle yet: its LMB will say NOT FITTED, and RMB fires its machine cannon.</span>` : "") +
-      `</div>`;
-    const steps = [
-      step(1, "PICK A SUIT · THE TEST RANGE", atDesk
-        ? `<div class="say">Keep the Board's Argo, or try another. The gantry readies it new, full and loaded: nothing of yours is taken, and nothing comes home.</div><div class="filters">${trainers}</div>`
-        : `<div class="say">The test range is picked at the desk in the Blast Hall, off Hub Gate's square.</div>`),
-      step(2, "BOARD IT", `<div class="say">The gantry is the amber ring on the floor just inside the blast doors, on your left as you come in, the trainer standing on it. Walk up to its hatch (the lit sign) and press E.</div>` +
-        (atDesk ? `<div class="row">${button("WALK ME TO THE GANTRY", { act: "to-gantry" }, "primary")}<span class="note">Closes the desk. Any move key takes your feet back.</span></div>` : "")),
-      step(3, "FLY A TEST", `<div class="split even"><div>${drill}</div><div>${course}</div></div>`),
-      step(4, "BRING IT BACK", `<div class="say">Settle on the gantry's ring at rest and press Enter: you climb out at its hatch, and the Board keeps its suit. Or fly your own in: from your bay, Q at the cockpit brings it in by the inner gate, by the course's start ring.</div>`),
-    ];
-    return `${head}<div class="steps">${steps.join("")}</div>`;
-  }
-
-  // A home (docs/OPEN_CITY.md), at its door or inside it: free, to let or for sale; held, its door,
-  // and without the code, its keypad and a knock; on its crew, inside, its panel: its codes, its
-  // crew, its lock and the rent on it (Rust's tool cupboard, after Gates' hearth).
-  function renderHome() {
-    const h = hangar?.home;
-    if (!h) return `<div class="note">Nobody's home.</div>`;
-    const line = h.line;
-    let out = `<h3>${esc(h.address)}</h3><div class="note">${esc(h.about)}</div>`;
-    if (!line) {
-      if (h.bought) {
-        return out + `<div class="say">FOR SALE · <b>${fmt(h.price)} CR</b> · sold back to the colony for ${fmt(h.sell_back)} CR</div>` +
-          `<div class="row">${button(`BUY IT · ${fmt(h.price)} CR`, { act: "home-buy" }, "primary")}</div>`;
-      }
-      return out + `<div class="say">TO LET · <b>${fmt(h.rent)} CR A WEEK</b>, paid ahead into its panel and spent by the hour. Unpaid a day, the lease lapses.</div>` +
-        `<div class="row">${input("home-weeks", draft("home-weeks", "1"), 'size="2" inputmode="numeric"')} WEEKS ${button("RENT IT", { act: "home-rent" }, "primary")}</div>`;
-    }
-    const whose = line.mine ? "YOURS" : `${esc(String(line.name).toUpperCase())}'S`;
-    out += `<div class="status">${whose} · THE DOOR IS <b>${line.open ? "OPEN" : "SHUT"}</b>${line.locked ? " · LOCKED" : " · UNLOCKED"}</div>`;
-    const passes = line.crew || line.guest || !line.locked;
-    if (passes) {
-      out += `<div class="row">${button(line.open ? "SHUT THE DOOR" : "OPEN THE DOOR", { act: "home-door", open: line.open ? "" : "1" }, "primary")}</div>`;
-    } else {
-      out += `<div class="say">Its keypad: the code puts you on its crew; a guest code works its door.</div>` +
-        `<div class="row">${input("home-code", draft("home-code", ""), 'size="4" maxlength="4" inputmode="numeric" placeholder="0000"')} ${button("ENTER", { act: "home-code" }, "primary")} ${button("KNOCK", { act: "home-knock" })}</div>`;
-    }
-    if (!line.crew) return out;
-    const p = line.panel || {};
-    if (h.at !== "inside") return out + `<div class="note">Its panel is inside, by the door.</div>`;
-    out += `<h3>ITS PANEL</h3>`;
-    out += `<div class="say">CREW ${p.crew} OF 10 · ${p.coded ? "A CODE IS SET" : "THE COLONY'S KEY LOCK: ITS HOLDER ALONE"}${p.guest_coded ? " · A GUEST CODE IS SET" : ""}</div>`;
-    out += `<div class="row">${input("home-new-code", draft("home-new-code", ""), 'size="4" maxlength="4" inputmode="numeric" placeholder="0000"')} ${button("SET THE CODE", { act: "home-set-code" })}<span class="note">clears its crew and guests, but you and its holder</span></div>`;
-    out += `<div class="row">${input("home-guest-code", draft("home-guest-code", ""), 'size="4" maxlength="4" inputmode="numeric" placeholder="0000"')} ${button("SET THE GUEST CODE", { act: "home-set-guest" })} ${button("NO GUEST CODE", { act: "home-clear-guest" })}</div>`;
-    out += `<div class="row">${button(line.locked ? "UNLOCK IT" : "LOCK IT", { act: "home-lock", locked: line.locked ? "" : "1" })} ${button("CLEAR ITS CREW", { act: "home-clear" })}${line.mine ? "" : ` ${button("LEAVE ITS CREW", { act: "home-leave" })}`}</div>`;
-    if (p.bank != null) {
-      out += `<div class="say">THE RENT ON IT: <b>${fmt(p.bank)} CR</b> · ${fmt(h.rent)} CR A WEEK${p.crew > 4 ? " (MORE, WITH A CREW OF MORE THAN FOUR)" : ""}</div>` +
-        `<div class="row">${input("home-credits", draft("home-credits", String(h.rent)), 'size="6" inputmode="numeric"')} CR ${button("PAY IT IN", { act: "home-feed" })} ${button("TAKE IT OUT", { act: "home-take" })}</div>`;
-    }
-    if (line.mine) {
-      out += `<div class="row">${button(h.bought ? `SELL IT BACK · ${fmt(h.sell_back)} CR` : "GIVE IT UP · ITS RENT BACK", { act: "home-give-up" })}</div>`;
-    }
-    // Its furniture: each piece (sold back for half, once it holds nothing; a chest's or a safe's
-    // goods, to and from the bay's stores), and the colony's catalogue, put down where you stand.
-    const kinds = new Map((h.furniture || []).map((f) => [f.slug, f]));
-    const pieces = line.pieces || [];
-    out += `<h3>ITS FURNITURE · ${pieces.length} OF ${h.max_pieces}</h3>`;
-    if (!pieces.length) out += `<div class="note">Nothing in it yet.</div>`;
-    const stock = (hangar?.view?.stock || []).filter(([, q]) => q > 0);
-    for (const pc of pieces) {
-      const f = kinds.get(pc.kind) || { name: pc.kind, price: 0, holds: 0 };
-      const holds = pc.holds || [];
-      out += `<div class="row">${esc(f.name.toUpperCase())}${holds.length ? "" : ` ${button(`SELL IT · ${fmt(Math.floor((f.price * h.furniture_back_pct) / 100))} CR`, { act: "home-sell-piece", piece: pc.id })}`}</div>`;
-      if (!f.holds) continue;
-      for (const [slug, qty] of holds) {
-        out += `<div class="row note">${amount(slug, qty)} ${esc(nameOf(slug))} ${button("TAKE IT", { act: "home-unstash", piece: pc.id, item: slug, qty })}</div>`;
-      }
-      if (stock.length) {
-        const key = `home-stash:${pc.id}`;
-        const pick = draft(key, stock[0][0]);
-        out += `<div class="row"><select data-key="${esc(key)}">` +
-          stock.map(([slug, q]) => `<option value="${esc(slug)}"${slug === pick ? " selected" : ""}>${esc(nameOf(slug))} (${amount(slug, q)})</option>`).join("") +
-          `</select> ${input(`${key}:qty`, draft(`${key}:qty`, "1"), 'size="6" inputmode="numeric"')} ${button("PUT IT IN", { act: "home-stash", piece: pc.id })}<span class="note">holds ${f.holds} kinds of thing</span></div>`;
-      }
-    }
-    out += `<h3>THE COLONY'S CATALOGUE</h3><div class="note">Put down a little ahead of you: R turns it, E puts it down where it fits (green), Q stops.</div>`;
-    for (const f of h.furniture || []) {
-      out += `<div class="row">${esc(f.name.toUpperCase())} · ${fmt(f.price)} CR${f.holds ? ` · HOLDS ${f.holds} KINDS` : ""} ${button("PUT IT DOWN", { act: "home-place", furniture: f.slug })}</div>`;
-    }
-    return out;
   }
 
   // Replacing a focused field blurs it, and a blur can fire events that would render again from
@@ -2724,7 +2340,7 @@
     const scroll = body.scrollTop;
     // The draft is tried on the suit only on the paint's own slot (`renderSuit`).
     if (tab !== "suit") paintPreview(null);
-    const render = { fabricator: renderFabricator, stores: renderStores, suit: renderSuit, exchange: renderExchange, charter: renderCharter, proving: renderProving, wanted: renderArrival, menu: renderMenu, home: renderHome }[tab];
+    const render = { fabricator: renderFabricator, stores: renderStores, suit: renderSuit, exchange: renderExchange, charter: renderCharter, menu: renderMenu }[tab];
     body.innerHTML = render ? render() : "";
     body.scrollTop = scroll;
     // The suit's console stands over the suit in its gantry: the panel's middle is clear glass,
@@ -2763,14 +2379,12 @@
 
   function openTab(t) {
     tab = t;
-    // The board comes for the Charter Board's tab and The Arrival's Most Wanted alike.
-    watchBoard(t === "charter" || t === "wanted");
+    watchBoard(t === "charter");
     if (t === "exchange" && !watching) {
       const held = hangar?.view?.stock?.find(([s]) => isBulk(s));
       watch(held ? held[0] : "ore.nickel_iron");
     }
-    // A tab, or a desk's terminal, opens at its top: the scroll kept through redraws is the last
-    // page's (walked from the Charter Board's form to The Arrival, its heading was out of view).
+    // A tab opens at its top: the scroll kept through redraws is the last one's.
     $("term-body").scrollTop = 0;
     renderTerminal();
   }
@@ -2783,63 +2397,6 @@
       case "fab-filter":
         fabFilter = d.f;
         break;
-      case "home-place":
-        // Off the panel, and into build mode where the pilot stands (onfoot.rs's `Build`).
-        send("resume");
-        send("place", { furniture: d.furniture });
-        return;
-      case "home-rent":
-      case "home-buy":
-      case "home-door":
-      case "home-code":
-      case "home-knock":
-      case "home-set-code":
-      case "home-set-guest":
-      case "home-clear-guest":
-      case "home-lock":
-      case "home-clear":
-      case "home-leave":
-      case "home-feed":
-      case "home-take":
-      case "home-sell-piece":
-      case "home-stash":
-      case "home-unstash":
-      case "home-give-up": {
-        const home = hangar?.home?.id;
-        if (home == null) return;
-        const num = (key, dflt) => Math.max(0, Math.floor(Number(draft(key, dflt)) || 0));
-        const code = (key) => {
-          const t = String(draft(key, "")).trim();
-          return /^[0-9]{4}$/.test(t) ? Number(t) : null;
-        };
-        const req = {
-          "home-rent": () => ({ t: "rent", home, weeks: Math.max(1, num("home-weeks", "1")) }),
-          "home-buy": () => ({ t: "buy", home }),
-          "home-door": () => ({ t: "door", home, open: !!d.open }),
-          "home-code": () => (code("home-code") == null ? null : { t: "enter_code", home, code: code("home-code") }),
-          "home-knock": () => ({ t: "knock", home }),
-          "home-set-code": () => (code("home-new-code") == null ? null : { t: "set_code", home, guest: false, code: code("home-new-code") }),
-          "home-set-guest": () => (code("home-guest-code") == null ? null : { t: "set_code", home, guest: true, code: code("home-guest-code") }),
-          "home-clear-guest": () => ({ t: "set_code", home, guest: true, code: null }),
-          "home-lock": () => ({ t: "lock", home, locked: !!d.locked }),
-          "home-clear": () => ({ t: "clear_crew", home }),
-          "home-leave": () => ({ t: "leave_crew", home }),
-          "home-feed": () => ({ t: "feed", home, credits: num("home-credits", "0") }),
-          "home-take": () => ({ t: "take_rent", home, credits: num("home-credits", "0") }),
-          "home-give-up": () => ({ t: "give_up", home }),
-          "home-sell-piece": () => ({ t: "sell_piece", home, piece: Number(d.piece) }),
-          "home-stash": () => {
-            const key = `home-stash:${d.piece}`;
-            const item = draft(key, (hangar?.view?.stock || []).find(([, q]) => q > 0)?.[0] || "");
-            const qty = num(`${key}:qty`, "1");
-            return item && qty ? { t: "stash", home, piece: Number(d.piece), item, qty } : null;
-          },
-          "home-unstash": () => ({ t: "unstash", home, piece: Number(d.piece), item: d.item, qty: Number(d.qty) }),
-        }[d.act]();
-        if (req) ask(req);
-        if (d.act === "home-code") drafts["home-code"] = "";
-        return;
-      }
       case "ex-filter":
         exFilter = d.f;
         break;
@@ -2902,6 +2459,9 @@
       case "repair":
         ask(d.part ? { t: "repair", part: d.part } : { t: "repair" });
         return;
+      case "mend":
+        ask({ t: "mend" });
+        return;
       case "overhaul":
         ask(d.part ? { t: "overhaul", part: d.part } : { t: "overhaul" });
         return;
@@ -2951,14 +2511,6 @@
         return;
       case "take-patrol":
         ask({ t: "take_patrol", id: Number(d.id) });
-        return;
-      case "trainer":
-        ask({ t: "trainer", build: JSON.parse(d.build) });
-        return;
-      case "to-gantry":
-        // Off the desk, and walked to the gantry's hatch, facing the pad (onfoot.rs's guide).
-        send("resume");
-        send("walk_to", { spot: "gantry" });
         return;
       case "drop-patrol":
         ask({ t: "drop_patrol", id: Number(d.id) });
@@ -3078,9 +2630,7 @@
     for (const b of document.querySelectorAll("[data-tab]")) {
       b.addEventListener("click", () => openTab(b.dataset.tab));
     }
-    // Survival rules: nothing to choose on the title but a callsign. With the colony closed
-    // (`--no-colony`), its Proving Ground isn't there to show, and the bay does what its desks would
-    // (until the hangar's own word on it comes). The game server's (boot.js: the page's own, or the
+    // Survival rules: nothing to choose on the title but a callsign. The game server's (boot.js: the page's own, or the
     // one config.js names), again every half minute while the front screen is up.
     askStatus();
     setInterval(() => {

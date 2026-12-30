@@ -1,59 +1,61 @@
-//! Strolling in the colony: an agent on foot walks up an avenue from a strip's Hub Gate and back,
-//! with the browser's own legs (`bc_client_core::walker`) among the city's walls
-//! (`bc_client_core::city`), so the server takes every step. The `flaneur` example and
-//! `bc-swarm --walkers` walk this way.
+//! Strolling in the ring's town: an agent on foot walks out across a lift's square and back, with
+//! the browser's own legs (`bc_client_core::walker`) on the ring's floor (`bc_client_core::town`),
+//! so the server takes every step. The `flaneur` example and `bc-swarm --walkers` walk this way.
 
-use bc_client_core::city::{CityGround, pose_of};
+use bc_client_core::town::{GROUND, keep_round, out_of_the_lift, pose_of};
 use bc_client_core::walker::{Stride, Walker};
 use bc_proto::presence::PersonPose;
-use bc_sim::colony::city::{Stage, place_door};
-use bc_sim::colony::frame::CityPos;
-use bc_sim::content::city::{PLACES, PlaceKind};
-use glam::Vec3;
 
 pub struct Stroll {
-    pub strip: u8,
-    start: CityPos,
-    along: Vec3,
+    start: f32,
     reach: f32,
     pub walker: Walker,
-    ground: CityGround,
 }
 
 impl Stroll {
-    /// Out of strip `strip`'s Hub Gate door, `aside` metres to one side, facing up the avenue,
-    /// to stroll `reach` metres up it and back.
-    pub fn new(strip: u8, reach: f32, aside: f32) -> Self {
-        let strip = strip % 3;
-        let gate =
-            PLACES.iter().find(|p| p.kind == PlaceKind::HubGate && p.strip == strip).expect("a Hub Gate");
-        let ((s, x), (ds, dx)) = place_door(gate);
-        let start = CityPos::new(strip, x - dx * 6.0, s - ds * 6.0 + aside, 0.0);
-        let along = (CityPos::new(strip, start.x + 1.0, start.s, 0.0).walker() - start.walker()).normalize();
-        Self {
-            strip,
-            start,
-            along,
-            reach,
-            walker: Walker::at(start.walker(), along),
-            ground: CityGround { strip, stage: Stage(0) },
-        }
+    /// Out of lift `lift`'s door, `aside` metres round the ring from its step, facing out across the
+    /// square, to stroll `reach` metres and back.
+    pub fn new(lift: u16, reach: f32, aside: f32) -> Self {
+        let mut walker = out_of_the_lift(lift);
+        walker.feet.z -= aside;
+        keep_round(&mut walker);
+        Self { start: walker.feet.x, reach, walker }
     }
 
-    /// Where the walker is along the avenue, m from where it started.
-    pub fn along(&self) -> f32 {
-        CityPos::from_walker(self.strip, self.walker.feet).x - self.start.x
+    /// How far out across the square the walker is, m from where it started.
+    pub fn out(&self) -> f32 {
+        self.start - self.walker.feet.x
     }
 
-    /// Walks on `dt` seconds (up the avenue to its reach, then back to the door, and again): the
-    /// pose to send.
+    /// Walks on `dt` seconds (out to its reach, then back to the door, and again): the pose to send.
     pub fn step(&mut self, dt: f32) -> PersonPose {
-        let x = self.along();
-        let out = self.walker.heading().dot(self.along) > 0.0;
-        if (out && x > self.reach) || (!out && x < 0.0) {
+        let away = self.walker.heading().x < 0.0;
+        if (away && self.out() > self.reach) || (!away && self.out() < 0.0) {
             self.walker.turn(std::f32::consts::PI, 0.0);
         }
-        self.walker.step(&self.ground, &Stride { forward: 1.0, ..Stride::default() }, dt);
-        pose_of(self.strip, &self.walker)
+        self.walker.step(&GROUND, &Stride { forward: 1.0, ..Stride::default() }, dt);
+        keep_round(&mut self.walker);
+        pose_of(&self.walker)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stroll_goes_out_across_the_square_and_comes_back() {
+        for (k, lift) in (0..6).enumerate() {
+            let mut s = Stroll::new(lift, 24.0, k as f32 * 2.0 - 5.0);
+            let (mut far, mut back) = (0.0f32, f32::MAX);
+            for _ in 0..60 * 30 {
+                s.step(1.0 / 30.0);
+                if s.out() > far {
+                    (far, back) = (s.out(), s.out());
+                }
+                back = back.min(s.out());
+            }
+            assert!(far > 24.0 && back < 1.0, "lift {lift}: out {far}, back to {back}");
+        }
     }
 }

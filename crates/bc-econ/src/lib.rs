@@ -13,13 +13,8 @@
 //! - [`charter`]: the Charter Board: contracts with their rewards in escrow, and the colony's
 //!   great works.
 //! - [`hangar`]: a pilot's hangar, and every change they can ask of it.
-//! - [`homes`]: the colony's register of homes: who holds which flat or house, its lock, its door
-//!   and its rent (`docs/OPEN_CITY.md`).
+//! - [`homes`]: what the colony owes for the retired cylinder's homes, paid back once.
 //! - [`debrief`]: a sortie's payout sheet, what it earned and what it cost.
-//! - [`proving`]: the Proving Ground's board, the day's best times round its course and through
-//!   the Blast Hall's drill.
-//! - [`seats`]: the colony's jobs, each a seat worked by an Arrival or by the colony's staff, and
-//!   what Arrivals get better at by working (`docs/LIFE.md`).
 //! - [`food`]: the colony's dishes, and meals as they were cooked.
 //! - [`body`]: the pilot's body: how fed they are, on the wall clock.
 //! - [`wire`]: the hangar's messages (JSON on the control stream).
@@ -40,8 +35,6 @@ pub mod hangar;
 pub mod homes;
 pub mod item;
 pub mod livery;
-pub mod proving;
-pub mod seats;
 pub mod stores;
 pub mod suit;
 pub mod wear;
@@ -57,7 +50,6 @@ pub use faults::Faults;
 pub use food::{Dish, Meal};
 pub use hangar::{Bay, Hangar, Rules};
 pub use item::{Item, Material, Ore};
-pub use seats::{Job, Seats, Skills};
 pub use stores::{PartUnit, Stores};
 pub use suit::{Slot, Suit};
 pub use wire::{Place, Request, Update};

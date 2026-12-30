@@ -370,7 +370,7 @@ fn the_owners_feet_keep_time_with_the_servers() {
 #[test]
 fn a_launch_rides_its_bay_and_is_thrown_out_where_the_server_throws_it() {
     use bc_proto::buttons::MODE;
-    use bc_sim::sim::{LaunchAt, Loadout};
+    use bc_sim::sim::Loadout;
     // An Argo launched from bay 37 (survival): it rides the bay's cradle round the ring, its pilot
     // pressing fire and changing form (the bay's law clears both), then lets go at tick 60 and is
     // thrown out of the door, flying on under flight assist and the stick.
@@ -378,8 +378,7 @@ fn a_launch_rides_its_bay_and_is_thrown_out_where_the_server_throws_it() {
     let field = (cfg.field_seed, cfg.field_rocks);
     let mut sim = Sim::new(cfg);
     let argo = Loadout::full(FrameId::Argo);
-    let id =
-        sim.launch_at(FrameId::Argo, Faction::Colonies, PilotKind::Human, &argo, LaunchAt::Bay(37)).unwrap();
+    let id = sim.launch_from(FrameId::Argo, Faction::Colonies, PilotKind::Human, &argo, 37).unwrap();
     let i = id.idx();
     let s = &sim.suits.flight[i];
     let mut run = Run {

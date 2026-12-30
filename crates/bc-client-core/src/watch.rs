@@ -14,10 +14,9 @@
 //!   drawn to where the server last said it is.
 
 use bc_econ::wire::{Unit, UnitState};
-use bc_sim::car::RING_FLOOR;
 use bc_sim::colony::deck::{DeckPos, RING, round_from};
 
-use crate::vehicle::{Kind, Vehicle};
+use crate::vehicle::Vehicle;
 
 pub use bc_sim::colony::watch::{COOL, MAX_HEAT, Offence, UnitKind, units};
 
@@ -121,7 +120,7 @@ impl Pursuit {
                     id: u.id,
                     kind: u.kind,
                     state: u.state,
-                    car: Vehicle::new(Kind::Car, RING_FLOOR, u.s, u.x, u.heading),
+                    car: Vehicle::new(u.s, u.x, u.heading),
                     from: to,
                     to,
                     u: 1.0,

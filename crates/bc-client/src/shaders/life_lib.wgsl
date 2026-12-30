@@ -1,4 +1,4 @@
-// The city's life (`life.rs`): what a car's or a person's `MeshTag` and vertex slots mean, which
+// The town's life (`life.rs`): what a car's or a person's `MeshTag` and vertex slots mean, which
 // paint each part takes, the cars' lamps, and the dither that fades one in or out. The numbers are
 // `bc_client_core::life`'s and `life_mesh::slot`'s (its tests read this file). No imports, so it can
 // be checked on its own.
@@ -53,7 +53,7 @@ const SLOT_SKIN: u32 = 18u;
 const SLOT_HAIR: u32 = 19u;
 const SLOT_SHOES: u32 = 20u;
 
-// The lamps, nits (exposed by the hour, as the city's lanterns are): dipped headlamps, running
+// The lamps, nits (exposed by the hour, as the town's lamps are): dipped headlamps, running
 // lights by day, tail lamps, brake lamps, indicators (1.5 flashes a second), a taxi's sign.
 const HEAD_NITS: f32 = 12000.0;
 const DRL_NITS: f32 = 3000.0;
@@ -134,7 +134,7 @@ fn lamp_albedo(slot: u32) -> vec3<f32> {
 }
 
 // A lamp's light, nits: the headlamps dipped when the lamps are on and running lights by day, the
-// tail lamps with the city's lamps, the brakes, the indicator while its beat has it lit (the tag
+// tail lamps with the town's lamps, the brakes, the indicator while its beat has it lit (the tag
 // says, from `bc_client_core::life::lights`), the sign; nothing on a parked car.
 fn car_glow(slot: u32, tag: u32) -> vec3<f32> {
     if (field(tag, CAR_PARKED, 1u) == 1u) {
@@ -160,7 +160,7 @@ fn car_glow(slot: u32, tag: u32) -> vec3<f32> {
     return vec3<f32>(0.0);
 }
 
-// The light the street throws back up (nits, to multiply by an albedo and occlusion), as the city's
+// The light the street throws back up (nits, to multiply by an albedo and occlusion), as the town's
 // walls have it (`bc::colony_sky::bounce_light`): the street lit by the key (colour times lux,
 // towards `to_key`) and the sky (`sky`, nits), on whatever faces sideways or down. Bevy's ambient is
 // even all round, so without it a car's or a person's side in shade goes black where the walls by

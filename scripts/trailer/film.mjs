@@ -13,7 +13,7 @@
 // the hook's yaw, pitch, zoom and fwd over the shot (`pan: true` turns about the eye; `follow: i`
 // keeps the camera on the scene's suit i). The clock steps 1/fps a frame, so a shot is the same
 // however slowly SwiftShader draws it; "warm" is how many frames the client draws first (10), for a
-// scene as slow as the city. BC_URL is the page (make.sh serves web/dist).
+// scene as slow as the town. BC_URL is the page (make.sh serves web/dist).
 import { chromium } from "playwright";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -75,7 +75,7 @@ async function film(shot, still, n, pre, dir) {
 }
 
 async function filmOn(page, shot, still, n, pre, dir) {
-  // A frame of the city takes SwiftShader the best part of a minute; the screenshot waits for it.
+  // A frame of the town can take SwiftShader most of a minute; the screenshot waits for it.
   page.setDefaultTimeout(600_000);
   const errors = [];
   page.on("console", (m) => {

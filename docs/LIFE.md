@@ -1,7 +1,8 @@
 # Living in the First Colony: jobs, meals and the great works
 
-> **The colony is a ring now** (October 2026, `RING.md`): meals move to the Muster's mess, and The Arrival to the
-> ring's town. The framework below (seats, the body, meals) is unchanged.
+> **Written for the cylinder's city, which is gone** (2026-12-29, `DECISIONS.md`). Built and kept: the body and meals
+> (the bay's KITCHEN). The jobs framework (seats) was never used outside that city and went with it; it's in git
+> (`crates/bc-econ/src/seats.rs` at 771ee68). The rest waits on the first hour (`NOW.md`).
 
 > GTA's city, the Sims' needs and World of Warcraft's server-wide efforts, inside one O'Neill
 > cylinder. You can live in the colony and cook for pilots, and it matters to the pilots who fight.
@@ -21,8 +22,8 @@ colony; its phases (below) are built the way `ROADMAP.md` builds its items.
 
 | Phase | State |
 |---|---|
-| L0: the framework: seats, the body, meals (`bc_econ::{seats, body, food}`, `bc_sim::content::body`) | built |
-| L1: eating at The Arrival (`Request::Eat`, `Update::Body`, the `menu` tab) | built |
+| L0: the framework: the body, meals (`bc_econ::{body, food}`, `bc_sim::content::body`) | built; seats deleted with the old city |
+| L1: eating in the bay (`Request::Eat`, `Update::Body`, the MENU tab) | built |
 | L2: being fed in flight (the own snapshot's fed condition, v38) | built |
 | L3 onwards | planned |
 
@@ -183,7 +184,7 @@ the chain together:
 broken into in the raid hours. `OPEN_CITY.md` is the design (X1, X2, R1); what follows was the
 question as it was put.*
 
-The colony's law stands (no weapons fired inside; the Blast Hall the one exception: `TRAINING.md`).
+The colony's law stands (no weapons fired inside).
 The owner's ask is that weapons inside be extremely hard to get, but that it can get crazy:
 
 - **Smuggling is the game.** Sidearms are made in the bays' fabricators, and the cap lift has

@@ -2,9 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { bc, collectConsole } from "./util";
 
 // Survival in the browser (`scripts/e2e.sh hangar`: a survival server whose fabricator works 60×
-// faster, the colony open, and no drones). The pilot comes in through their bay's airlock, walks to
-// the exchange terminal and buys titanium alloy from the colony (the bay's terminal points at the
-// city's desks for what only they do), makes a combat knife with it at the fabricator, boards at
+// faster, and no drones). The pilot comes in through their bay's airlock, walks to the exchange
+// terminal and buys titanium alloy from the colony, looks over the Charter Board and the kitchen,
+// makes a combat knife with it at the fabricator, boards at
 // the cockpit hatch and launches: thrown out of its bay's door on the ring, it flies home (a dev
 // hook's errand) to the dock off the hub's mouth and docks. The walking is the dev hook's (a guide
 // walks the pilot's own legs, as an agent's are walked); the terminals' panels are clicked.
@@ -53,32 +53,33 @@ test("a pilot works their bay, launches through its doors, and docks home", asyn
   await expect(page.locator("#bay-line")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator("#bay-line")).toHaveText(/^BAY \d\d · [\d,]+ CR · FED$/);
   await expect(page.locator("#dot")).toBeVisible();
+  // The way on is marked in the view: the suit's console, to fit the rifle at.
+  await until(page, "the suit's console marked", (s) => s.objective === "ARM YOUR SUIT" && s.waypoint === "SUIT MAINTENANCE", 60_000);
 
-  // The exchange: 50 kg of titanium alloy from the colony, at its ask. The bay's terminal trades at
-  // once (the colony's open): no order rests on the book from here, and it says where one does.
+  // The exchange: 50 kg of titanium alloy from the colony, at its ask.
   await use(page, "exchange");
   await until(page, "the exchange terminal", (s) => s.terminal === "exchange", 60_000);
   await expect(page.locator("#terminal")).toBeVisible();
   await page.click('[data-act="ex-filter"][data-f="goods"]');
   await page.click('tr[data-item="mat.ti_alloy"]');
-  await expect(page.locator('[data-key="rest"]')).toHaveCount(0);
-  await expect(page.locator("#term-body")).toContainText("on the Exchange floor");
+  await expect(page.locator('[data-key="rest"]')).toHaveCount(1);
   await page.fill('[data-key="qty:buy:mat.ti_alloy"]', "50");
   await page.click('[data-act="order"]');
   await expect(page.locator("#term-log")).toContainText("BOUGHT", { timeout: 30_000 });
-  // The Charter Board, a tab away: the colony's contracts and its great works. Posting, patrols and
-  // the charter are its desk's, down in the city, and the Most Wanted is pinned up at The Arrival:
-  // the bay's tab points at them (no POST, no terms), and has no Most Wanted tab of its own.
+  // The Charter Board, a tab away: the colony's contracts and its great works, a contract to post, and
+  // the Most Wanted with the pilot's terms.
   await page.click('[data-tab="charter"]');
   await expect(page.locator("#term-body")).toContainText("THE COLONY", { timeout: 30_000 });
   await expect(page.locator("#term-body")).toContainText("A SECOND FOUNDRY");
   await expect(page.locator("#term-body")).toContainText("BEFORE COLONY");
-  await expect(page.locator("#term-body")).toContainText("at the Charter Board's desk");
-  await expect(page.locator('[data-act="post"]')).toHaveCount(0);
-  await expect(page.locator('[data-act="ace-terms"]')).toHaveCount(0);
-  await expect(page.locator("#term-body")).toContainText("PINNED UP AT THE ARRIVAL");
-  await expect(page.locator('[data-tab="wanted"]')).toBeHidden();
+  await expect(page.locator('[data-act="post"]')).toHaveCount(1);
+  await expect(page.locator("#term-body")).toContainText("MOST WANTED");
+  await expect(page.locator('[data-act="ace-terms"]')).toHaveCount(2);
   await page.screenshot({ path: "artifacts/charter.png" });
+  // The kitchen: the dishes, and how fed the pilot is.
+  await page.click('[data-tab="menu"]');
+  await expect(page.locator("#term-body")).toContainText("THE KITCHEN");
+  await expect(page.locator('[data-act="eat"]').first()).toBeVisible();
   await page.keyboard.press("Escape");
   await until(page, "the terminal closed", (s) => !s.terminal, 60_000);
 
@@ -115,11 +116,15 @@ test("a pilot works their bay, launches through its doors, and docks home", asyn
   await until(page, "the terminal closed", (s) => !s.terminal, 60_000);
   await use(page, "suit");
   await until(page, "the suit's console", (s) => s.terminal === "suit", 60_000);
-  // It opens on what needs work (the torso's tired radiators), the suit in its gantry framed in
-  // the middle (the page asks the game for the view).
+  // It opens on what needs doing first (the beam rifle in their stores, not on the suit), the suit
+  // in its gantry framed in the middle (the page asks the game for the view). Enter fits it.
   await expect(page.locator("#terminal")).toHaveClass(/refitting/);
-  await expect(page.locator(".refit-slots button.active")).toContainText("TORSO");
+  await expect(page.locator(".refit-slots button.active")).toContainText("WEAPONS");
+  await expect(page.locator(".refit-launch")).toContainText("NO BEAM RIFLE ON IT");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".refit-launch")).toContainText("READY TO LAUNCH", { timeout: 30_000 });
   await expect(page.locator("#term-body")).toContainText("AS IT WOULD LAUNCH");
+  // The torso's tired radiators.
   await page.click('.refit-slots [data-slot="torso"]');
   await page.click('[data-act="overhaul"][data-part="torso"]');
   await expect(page.locator("#term-log")).toContainText("OVERHAULED RADIATORS", { timeout: 30_000 });
@@ -143,6 +148,8 @@ test("a pilot works their bay, launches through its doors, and docks home", asyn
   const before = (await bc(page)).hangar_credits;
   expect(before).toBeLessThan(2000);
 
+  // Armed, the way on is the cockpit, by its stairs.
+  await until(page, "the stairs marked", (s) => String(s.waypoint).startsWith("COCKPIT"), 60_000);
   // Up the stairs to the hatch, and out through the bay doors: the suit rides its bay's cradle
   // in the door on the spinning ring until the catapult fires, and is thrown out of it.
   await use(page, "cockpit");
@@ -158,6 +165,10 @@ test("a pilot works their bay, launches through its doors, and docks home", asyn
   // The launch shot: outside the ring by the open door, the suit going.
   await page.screenshot({ path: "artifacts/hangar-launch.png" });
   s = await until(page, "thrown out of the door", (s) => s.footing === "free" && s.launch_shots >= 1, 10_000);
+  // Out of the middle of it, as drawn: the door and the suit on one clock (they were 8 to 16 m apart).
+  s = await until(page, "the shot drawn", (s) => s.launch_off >= 0, 30_000);
+  console.log(`drawn ${Number(s.launch_off).toFixed(2)} m off its place by its door`);
+  expect(s.launch_off).toBeLessThan(0.5);
   const [x, y, z] = String(s.pos).split(",").map(Number);
   // Out by the hub's mouth (the bays' doors are 400 m off the colony's axis on the drum's forward
   // face), clear of the dock's approach.

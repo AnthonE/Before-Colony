@@ -4,10 +4,12 @@
 //! (`Hangar::came_home`, `Hangar::lost`), and it goes to the pilot with the sortie's news
 //! (`wire::Update::Sortie`).
 
+use bc_sim::content::System;
 use bc_sim::content::kits::Kit;
 use serde::{Deserialize, Serialize};
 
 use crate::catalogue::{MUNITIONS_ITEM, munitions_per_load, propellant_item, value, worth};
+use crate::faults::overhaul_cost;
 use crate::item::Item;
 use crate::stores::Stores;
 use crate::suit::{Suit, repair_cost};
@@ -27,10 +29,68 @@ pub struct Line {
     pub cr: i64,
 }
 
+/// What was done to a suit between how it stood (`was`) and how it stands (`is`), CR at the colony's
+/// values: what a sortie's sheet charges it, and what the bay's crew ask to put it back
+/// ([`crate::hangar::Hangar::mend`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Harm {
+    /// Bringing the parts still on it back to how they were.
+    pub armour: u64,
+    /// Overhauling the systems in them that are worse.
+    pub systems: u64,
+    /// The parts gone, each as worn as it was, and the weapons and equipment gone with them.
+    pub lost: u64,
+}
+
+impl Harm {
+    pub fn between(was: &Suit, is: &Suit) -> Self {
+        let mut h = Self::default();
+        let costs = |needs: Vec<(Item, u64)>| -> u64 {
+            needs.iter().map(|(item, q)| worth(*item, value(*item), *q)).sum()
+        };
+        for part in bc_proto::Part::ALL {
+            match (was.parts[part as usize], is.parts[part as usize]) {
+                (Some(a), Some(b)) => {
+                    h.armour += costs(repair_cost(was.line, part, b, a));
+                    for sys in System::of_part(part) {
+                        if is.faults.level(sys) > was.faults.level(sys) {
+                            h.systems += costs(overhaul_cost(was.line, is.faults.level(sys)));
+                        }
+                    }
+                }
+                // Shot off: the part, as worn as it was.
+                (Some(a), None) => h.lost += value(Item::Part(was.line, part)) * u64::from(a) / 100,
+                _ => {}
+            }
+        }
+        for m in 0..3 {
+            if let (true, false, Some(w)) = (was.mounts[m], is.mounts[m], was.weapon_on(m)) {
+                h.lost += value(Item::Weapon(w));
+            }
+        }
+        for (a, b) in was.modules.iter().zip(is.modules) {
+            if let (Some(k), None) = (a, b) {
+                h.lost += value(Item::Module(*k));
+            }
+        }
+        h
+    }
+
+    pub fn total(&self) -> u64 {
+        self.armour + self.systems + self.lost
+    }
+}
+
 impl Debrief {
     /// The sortie's net, credits.
     pub fn net(&self) -> i64 {
         self.lines.iter().map(|l| l.cr).sum()
+    }
+
+    /// What was done to the suit that came home, CR ([`Harm`]'s lines).
+    pub fn harm(&self) -> u64 {
+        let harm = |l: &&Line| matches!(l.what.as_str(), "ARMOUR" | "SYSTEMS" | "SHOT OFF");
+        self.lines.iter().filter(harm).map(|l| l.cr.unsigned_abs()).sum()
     }
 
     fn earned(&mut self, what: &str, cr: u64) {
@@ -90,36 +150,10 @@ impl Debrief {
             })
             .sum();
         d.spent("THE RACK", used);
-        // Armour: what bringing the parts that came home back to how they went out takes.
-        let mut armour = 0;
-        let mut lost = 0;
-        for (p, (was, is)) in out.parts.iter().zip(back.parts).enumerate() {
-            let part = bc_proto::Part::ALL[p];
-            match (*was, is) {
-                (Some(was), Some(is)) if is < was => {
-                    armour += repair_cost(out.line, part, is, was)
-                        .iter()
-                        .map(|(item, q)| worth(*item, value(*item), *q))
-                        .sum::<u64>();
-                }
-                // Shot off: the part, as worn as it was.
-                (Some(was), None) => lost += value(Item::Part(out.line, part)) * u64::from(was) / 100,
-                _ => {}
-            }
-        }
-        d.spent("ARMOUR", armour);
-        // ...and the weapons and equipment that went with them.
-        for m in 0..3 {
-            if let (true, false, Some(w)) = (out.mounts[m], back.mounts[m], out.weapon_on(m)) {
-                lost += value(Item::Weapon(w));
-            }
-        }
-        for (was, is) in out.modules.iter().zip(back.modules) {
-            if let (Some(k), None) = (was, is) {
-                lost += value(Item::Module(*k));
-            }
-        }
-        d.spent("SHOT OFF", lost);
+        let harm = Harm::between(out, back);
+        d.spent("ARMOUR", harm.armour);
+        d.spent("SYSTEMS", harm.systems);
+        d.spent("SHOT OFF", harm.lost);
         d
     }
 

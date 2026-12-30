@@ -329,121 +329,31 @@ fn bay_launches_never_allocate() {
 }
 
 #[test]
-fn the_colony_answers_without_allocating() {
-    // The city, its homes, its furniture, its day, its frames, its trams and its traffic are closed
-    // forms: asking them anything allocates nothing, so a sector inside the colony can ask them in its
-    // tick.
-    use bc_sim::colony::{city, frame, furniture, homes, time, traffic, transit};
-    let mut rng = bc_sim::math::Rng::new(5);
-    let ((hits, pieces, cars), n) = bc_alloc::count(|| {
-        let (mut hits, mut pieces, mut cars) = (0u32, 0u32, 0u32);
-        for i in 0..100_000u32 {
-            let k = (i % 3) as u8;
-            let p = glam::Vec3::new(
-                rng.signed() * 16_000.0,
-                rng.next_f32() * 12.0,
-                -rng.next_f32() * frame::STRIP_WIDTH,
-            );
-            let e = glam::Vec3::new(0.3, 0.9, 0.3);
-            hits += u32::from(city::solid(k, p - e, p + e, city::Stage(0)));
-            // The homes in the buildings: which one a point's in, and the way up its stairs.
-            if let Some((plan, space)) = homes::inside(k, -p.z, p.x, p.y) {
-                hits += u32::from(space.is_some());
-                hits += plan.stairs_up(0, 0).len() as u32;
-            }
-            let d = time::day(i * 7, 0.0);
-            hits += u32::from(time::key_light(k as usize, &d).x > 2.0);
-            let c = frame::CityPos::new(k, p.x, -p.z, p.y).to_colony();
-            hits += u32::from(matches!(frame::from_colony(c), frame::Under::Window { .. }));
-            // The trams, and the walls of a car.
-            let t = transit::train(k, (i % transit::TRAINS) as u8, i * 13, 0.5);
-            hits += u32::from(t.doors);
-            hits += u32::from(transit::car_walls(t.doors, |b| b.h1 > 3.0));
-            // The street furniture in a 120 m square round it.
-            if i % 16 == 0 {
-                let area = city::Rect::new(-p.z - 60.0, -p.z + 60.0, p.x - 60.0, p.x + 60.0);
-                furniture::each_furniture(k, &area, city::Stage(0), |_| {
-                    pieces += 1;
-                    false
-                });
-                // The traffic round it: all of it, and its moving and its parked cars apart.
-                traffic::each_car(k, &area, city::Stage(0), i * 31, 0.5, |_| {
-                    cars += 1;
-                    false
-                });
-                traffic::each_ring_car(k, &area, city::Stage(0), i * 37, 0.5, |_| {
-                    cars += 1;
-                    false
-                });
-                traffic::each_bay_car(k, &area, city::Stage(0), |_| {
-                    cars += 1;
-                    false
-                });
-            }
-        }
-        (hits, pieces, cars)
+fn the_colonys_day_answers_without_allocating() {
+    let (lit, n) = bc_alloc::count(|| {
+        (0..100_000u32).filter(|i| bc_sim::colony::time::day(i * 7, 0.0).daylight > 0.5).count()
     });
-    assert!(hits > 1_000, "{hits}: buildings should be hit");
-    assert!(pieces > 1_000, "{pieces}: furniture should be found");
-    assert!(cars > 1_000, "{cars}: cars should be found");
-    assert_eq!(n, 0, "heap operations asking the colony: {n}");
-}
-
-#[test]
-fn the_citys_people_are_found_without_allocating() {
-    // Everybody near a few hundred metres of street, square or platform, any hour: a closed form
-    // a sector's tick could ask too.
-    use bc_sim::colony::{city, frame, transit, walkers};
-    let mid = frame::STRIP_WIDTH * 0.5;
-    let areas = [
-        city::Rect::new(mid - 300.0, mid + 300.0, -16_000.0, -15_400.0),
-        city::Rect::new(
-            mid - 150.0,
-            mid + 150.0,
-            transit::station_x(3) - 150.0,
-            transit::station_x(3) + 150.0,
-        ),
-        city::Rect::new(0.0, 300.0, -12_000.0, -11_700.0),
-        city::Rect::new(mid - 700.0, mid + 700.0, -12_400.0, -11_400.0),
-    ];
-    let (seen, n) = bc_alloc::count(|| {
-        let mut seen = 0u32;
-        for i in 0..200u32 {
-            let area = &areas[(i % 4) as usize];
-            walkers::each_walker((i % 3) as u8, area, city::Stage(0), i * 4_321, 0.3, |w| {
-                seen += u32::from(w.fade > 0.0);
-                false
-            });
-        }
-        seen
-    });
-    assert!(seen > 10_000, "{seen} people found");
-    assert_eq!(n, 0, "heap operations finding people: {n}");
+    assert!(lit > 1_000, "{lit}");
+    assert_eq!(n, 0, "heap operations asking the hour: {n}");
 }
 
 #[test]
 fn the_street_walks_without_allocating() {
-    // 64 walkers (`bc_sim::foot`, the tick's stepper) on three strips, walking, running, turning
-    // and jumping down the avenue and into what's on it for 300 ticks.
-    use bc_sim::colony::city::{self, Stage};
-    use bc_sim::colony::frame::{CityPos, STRIP_WIDTH};
-    use bc_sim::foot::{CityGround, Stride, Walker};
-    let ((s, x), _) = city::place_door(city::place("hub_gate_1").unwrap().1);
-    let mut people: Vec<(CityGround, Walker)> = (0..64u32)
+    // 64 walkers (`bc_sim::foot`) in the ring's town, walking, running, turning and jumping down the
+    // boulevard and into what's on it for 300 ticks.
+    use bc_sim::colony::{deck::RING, town};
+    use bc_sim::foot::{DeckGround, Stride, Walker};
+    let ground = DeckGround { deck: RING };
+    let mut people: Vec<Walker> = (0..64u32)
         .map(|k| {
-            let strip = (k % 3) as u8;
-            let (s, x) =
-                if strip == 0 { (s, x + k as f32) } else { (STRIP_WIDTH * 0.5 + k as f32 * 0.5, -9_000.0) };
+            let s = town::deck_s(town::CELL * 30.5 + k as f32 * 2.0);
             let facing = glam::Vec3::new(1.0, 0.0, (k % 5) as f32 - 2.0);
-            (
-                CityGround { strip, stage: Stage(0) },
-                Walker::at(CityPos::new(strip, x, s, 0.5).walker(), facing),
-            )
+            Walker::at(glam::Vec3::new(20.0 + (k % 8) as f32, 0.5, -s), facing)
         })
         .collect();
     let ((), n) = bc_alloc::count(|| {
         for t in 0..300u32 {
-            for (k, (ground, w)) in people.iter_mut().enumerate() {
+            for (k, w) in people.iter_mut().enumerate() {
                 let k = k as u32;
                 let stride = Stride {
                     forward: [1.0, 0.4, -0.5][((t / 50 + k) % 3) as usize],
@@ -452,27 +362,22 @@ fn the_street_walks_without_allocating() {
                     jump: (t + k).is_multiple_of(60),
                 };
                 w.turn(0.02, 0.0);
-                w.tick(ground, &stride);
+                w.tick(&ground, &stride);
             }
         }
     });
-    assert!(people.iter().all(|(_, w)| w.feet.is_finite()));
-    assert!(people.iter().filter(|(_, w)| w.grounded).count() > 32, "on their feet");
+    assert!(people.iter().all(|w| w.feet.is_finite()));
+    assert!(people.iter().filter(|w| w.grounded).count() > 32, "on their feet");
     assert_eq!(n, 0, "heap operations walking the street: {n}");
 }
 
 #[test]
 fn the_cars_drive_without_allocating() {
-    // 48 cars and scooters (`bc_sim::car`) from every strip's motor pools, driven 900 ticks into
-    // whatever's there.
-    use bc_sim::car::{Drive, Kind, Vehicle};
-    use bc_sim::colony::pools::{POOLS, pool};
-    let mut cars: Vec<Vehicle> = (0..48usize)
-        .map(|k| {
-            let (s, x) = pool((k % 3) as u8, k % POOLS);
-            let kind = if k % 4 == 0 { Kind::Scooter } else { Kind::Car };
-            Vehicle::new(kind, (k % 3) as u8, s, x, k as f32 * 0.7)
-        })
+    // 48 cars (`bc_sim::car`) along the ring's boulevard, driven 900 ticks into whatever's there.
+    use bc_sim::car::{Drive, Vehicle};
+    use bc_sim::colony::town;
+    let mut cars: Vec<Vehicle> = (0..48u32)
+        .map(|k| Vehicle::new(town::deck_s(town::CELL * (20.5 + k as f32)), 20.0, k as f32 * 0.7))
         .collect();
     let ((), n) = bc_alloc::count(|| {
         for t in 0..900u32 {
@@ -486,172 +391,6 @@ fn the_cars_drive_without_allocating() {
     });
     assert!(cars.iter().all(|v| v.x.is_finite() && v.s.is_finite()));
     assert_eq!(n, 0, "heap operations driving: {n}");
-}
-
-#[test]
-fn markabs_drive_without_allocating() {
-    // 16 Markabs (`bc_sim::markab`) on the avenues and at the Blast Hall: boosted, leaping, rolled,
-    // up walls and along ceilings, for 300 ticks, and the city gathered round each every tick.
-    use bc_sim::colony::frame::STRIP_WIDTH;
-    use bc_sim::colony::hall::hall;
-    use bc_sim::markab::{Controls, Markab};
-    let r = hall();
-    let mut cars: Vec<Markab> = (0..16u32)
-        .map(|k| {
-            if k % 4 == 0 {
-                let (s, x) = r.front.point(k as f32 - 8.0, -25.0);
-                let (ds, dx) = r.inward;
-                Markab::new(r.strip, s, x, bc_sim::math::atan2(dx, -ds))
-            } else {
-                Markab::new((k % 3) as u8, STRIP_WIDTH * 0.5 - 15.0, -12_000.0 + k as f32 * 40.0, 1.57)
-            }
-        })
-        .collect();
-    let ((), n) = bc_alloc::count(|| {
-        for t in 0..300u32 {
-            for (k, m) in cars.iter_mut().enumerate() {
-                let k = k as u32;
-                let c = Controls {
-                    throttle: [1.0, 1.0, -1.0, 0.3][((t / 50 + k) % 4) as usize],
-                    steer: [0.0, 0.7, -1.0][((t / 70 + k) % 3) as usize],
-                    roll: if (t + k) % 90 < 20 { 1.0 } else { 0.0 },
-                    lift: (t + k) % 120 < 15,
-                    boost: (t + k) % 100 < 30,
-                    handbrake: (t + k) % 200 > 185,
-                };
-                m.tick(&c);
-            }
-        }
-    });
-    assert!(cars.iter().all(|m| m.pos.is_finite()));
-    assert_eq!(n, 0, "heap operations driving Markabs: {n}");
-}
-
-#[test]
-fn the_overlay_answers_without_allocating() {
-    // The homes' overlay (`colony::homes::Overlay`), sized once: homes put in, shut, opened and
-    // taken out, and walkers' boxes asked of it all along the street, as the tick will.
-    use bc_sim::colony::city::{self, CityBox, Rect, Stage};
-    use bc_sim::colony::homes::{self, Overlay, OverlayHome};
-    let mut all = Vec::new();
-    'find: for bx in city::CITY.0..city::CITY.1 {
-        for row in -city::ROWS..=city::ROWS {
-            let Some(b) = city::block(0, bx, row, Stage(0)) else { continue };
-            for bd in city::lots(&b).as_slice() {
-                let Some(p) = homes::plan(&b, bd) else { continue };
-                all.extend((0..p.homes_per_storey()).filter_map(|u| p.home(0, u)));
-                if all.len() >= 96 {
-                    break 'find;
-                }
-            }
-        }
-    }
-    let mut overlay = Overlay::new(64);
-    let (met, n) = bc_alloc::count(|| {
-        let mut met = 0u32;
-        for round in 0..20usize {
-            for (k, h) in all.iter().enumerate() {
-                let mut oh = OverlayHome::new(h.id, (k + round) % 3 != 0);
-                let (s, x) = h.rect.middle();
-                oh.add(CityBox {
-                    rect: Rect::new(s - 0.5, s + 0.5, x - 0.5, x + 0.5),
-                    h0: h.floor,
-                    h1: h.floor + 1.0,
-                });
-                overlay.set(&oh);
-                if (k + round) % 5 == 0 {
-                    overlay.remove(all[(k * 7 + round) % all.len()].id);
-                }
-            }
-            for h in &all {
-                for b in [homes::leaf(h), CityBox { rect: h.rect, h0: h.floor, h1: h.floor }] {
-                    let (s, x) = b.rect.middle();
-                    let min = glam::Vec3::new(x - 0.3, b.h0 + 0.05, -s - 0.3);
-                    met += u32::from(overlay.hits(0, min, min + glam::Vec3::new(0.6, 1.8, 0.6)));
-                }
-            }
-        }
-        met
-    });
-    assert!(met > 100 && overlay.overflowed() > 0, "{met} met, {} overflowed", overlay.overflowed());
-    assert_eq!(n, 0, "heap operations in the overlay: {n}");
-}
-
-#[test]
-fn the_interior_ticks_without_allocating() {
-    // 64 suits flying the colony's inside: low among the towers, landing on roofs and the floor,
-    // pressing fire (which the colony's law ignores); every fourth with its grip armed, landing on
-    // the city and walking it; and eight in the Blast Hall, where weapons are free, firing their
-    // beams, guns and missiles at its targets.
-    use bc_proto::buttons::{BOOST, FIRE_PRIMARY, FIRE_SECONDARY, FLIGHT_ASSIST, GRIP};
-    use bc_proto::{Faction, FrameId, InputCmd, PilotKind};
-    use bc_sim::colony::frame::CityPos;
-    use bc_sim::colony::interior::WorldKind;
-    use bc_sim::sim::Loadout;
-    use glam::Vec3;
-    let mut sim = bc_sim::Sim::new(bc_sim::SimConfig {
-        target_drones: 0,
-        field_rocks: 0,
-        landmarks: 0,
-        survival: true,
-        world: WorldKind::Interior,
-        ..bc_sim::SimConfig::default()
-    });
-    let mut ids = Vec::new();
-    for k in 0..64 {
-        let f = [FrameId::Argo, FrameId::Altair, FrameId::Antares][k % 3];
-        let id = sim.launch(f, Faction::Colonies, PilotKind::Human, &Loadout::full(f)).unwrap();
-        // (Those with their grips armed low enough to be caught.)
-        let h = if k % 4 == 0 { 25.0 } else { 40.0 };
-        let at = CityPos::new((k % 3) as u8, -9_000.0 + k as f32 * 90.0, 300.0 + (k * 37 % 2_800) as f32, h);
-        sim.suits.flight[id.idx()].pos = at.to_colony();
-        if k % 8 == 1 {
-            let r = bc_sim::colony::hall::hall();
-            let (s, x) = r.front.point(-28.0 + 8.0 * (k / 8) as f32, 16.0);
-            sim.suits.flight[id.idx()].pos = CityPos::new(r.strip, x, s, 20.0).to_colony();
-        }
-        ids.push(id);
-    }
-    let mut total = 0;
-    for n in 0..1_000u32 {
-        let t = sim.next_tick();
-        let mut cmds = [InputCmd::default(); 64];
-        for (k, id) in ids.iter().enumerate() {
-            let f = &sim.suits.flight[id.idx()];
-            let aim = (f.rot * Vec3::Z + Vec3::new(0.0, 0.1, 0.05 * (k % 5) as f32)).normalize();
-            let (buttons, thrust) = if k % 8 == 1 {
-                let to = bc_sim::colony::hall::target(
-                    (k + n as usize / 30) % bc_sim::colony::hall::TARGETS,
-                    t,
-                    0.0,
-                );
-                let pull = if n % 3 == 0 { FIRE_PRIMARY } else { 0 };
-                cmds[k].aim = (to - f.pos).normalize();
-                (FLIGHT_ASSIST | pull | FIRE_SECONDARY, [0, 0, 0])
-            } else if k % 4 == 0 {
-                (GRIP | FLIGHT_ASSIST, [0, 0, if (n / 100).is_multiple_of(2) { 127 } else { -127 }])
-            } else if (n / 50 + k as u32).is_multiple_of(3) {
-                (0, [0, 0, 0])
-            } else {
-                (FLIGHT_ASSIST | FIRE_PRIMARY | BOOST, [20, 0, 127])
-            };
-            let aim = if k % 8 == 1 { cmds[k].aim } else { aim };
-            cmds[k] = InputCmd { tick: t, view_tick_q4: t << 4, aim, thrust, buttons, ..InputCmd::default() };
-        }
-        let ((), heap) = bc_alloc::count(|| {
-            for (k, id) in ids.iter().enumerate() {
-                sim.set_input(*id, cmds[k]);
-            }
-            sim.step();
-        });
-        total += heap;
-    }
-    assert_eq!(total, 0, "heap operations inside the interior's tick: {total}");
-    let scored: u32 = ids.iter().map(|id| sim.stats(id.idx()).targets).sum();
-    assert!(scored > 0, "the Blast Hall's rounds scored");
-    let walkers =
-        ids.iter().filter(|id| sim.suits.footing[id.idx()] != bc_sim::ground::Footing::Free).count();
-    assert!(walkers > 4, "on the city: {walkers}");
 }
 
 #[test]

@@ -44,7 +44,7 @@ async fn down(http: &str, name: &str) -> anyhow::Result<BotClient> {
 /// On the town's floor at `(x, t)`: standing, or at the wheel going `speed`.
 fn pose(x: f32, t: f32, car: Option<f32>) -> PersonPose {
     PersonPose {
-        strip: RING_DECK,
+        floor: RING_DECK,
         x,
         s: town::deck_s(t),
         grounded: true,

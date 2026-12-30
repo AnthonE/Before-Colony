@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use bc_client_core::BodySet;
 use bc_client_core::interp::GroundPose;
+use bc_client_core::own::on_the_hub;
 use bc_proto::{Faction, FrameId, Part, WeaponKind};
 use bc_sim::bodies::{Body, BodyPose, Shape};
 use bevy::prelude::*;
@@ -105,17 +106,30 @@ impl SuitGround {
 
 /// The sector's bodies as drawn this frame, and the view clock's time they're drawn at (ticks).
 /// Every body is drawn on the view clock, as remote suits are, so a suit standing on one is drawn
-/// on it. Game mode: the sector's, at the render tick. Showcase: every landmark, at its clock.
+/// on it; but the docking hub and the bays on it, which turn on a clock of their own while the
+/// pilot's launch is watched (`bc_client_core::clock::HubClock`). Game mode: the sector's, at the
+/// render tick. Showcase: every landmark, at its clock.
 #[derive(Resource, Clone, Default)]
 pub struct DrawnBodies {
     pub set: BodySet,
     pub t: f64,
+    /// The hub's time, ticks.
+    pub hub: f64,
 }
 
 impl DrawnBodies {
     /// Where `b` is drawn this frame.
     pub fn pose(&self, b: Body) -> Option<BodyPose> {
-        self.set.pose_at(b, self.t)
+        self.set.pose_at(b, if on_the_hub(b) { self.hub } else { self.t })
+    }
+
+    /// A pose on body `b` as it is at the view clock's time, on it as drawn: the hub's own clock's.
+    pub fn carried(&self, b: Body, pos: Vec3, rot: Quat) -> (Vec3, Quat) {
+        if self.hub == self.t || !on_the_hub(b) {
+            return (pos, rot);
+        }
+        let (Some(then), Some(now)) = (self.set.pose_at(b, self.t), self.pose(b)) else { return (pos, rot) };
+        (now.to_world(then.to_local(pos)), (now.rot * then.rot.conjugate() * rot).normalize())
     }
 }
 
@@ -181,7 +195,7 @@ pub enum FxEvent {
     /// drawn at its weapon).
     Muzzle { pos: Vec3, dir: Vec3, vel: Vec3, weapon: WeaponKind, shooter: Option<u16> },
     /// A beam's whole line, from the gun to what stopped it, flashing as it ends: a shot too fast
-    /// to see in flight across a room (the Blast Hall's are gone within a frame) is still seen.
+    /// to see in flight close to is still seen.
     BeamTrace { from: Vec3, to: Vec3, weapon: WeaponKind },
     /// Beam sabers meeting, and how fast the pair of them are going.
     Clash { pos: Vec3, vel: Vec3 },
@@ -211,48 +225,22 @@ pub enum FxEvent {
 #[derive(Resource, Default)]
 pub struct FxEvents(pub Vec<FxEvent>);
 
-/// Shots landing, by when they were seen (the page's clock, s): each of the Blast Hall's targets
-/// struck (by anyone; it flashes), and the pilot's own landing on a suit or a target (the
-/// reticle's hit marker).
+/// The pilot's shots landing.
 #[derive(Resource, Clone, Copy, Debug)]
 pub struct Strikes {
-    pub target_at: [f64; bc_sim::colony::hall::TARGETS],
+    /// When one last landed on a suit (the page's clock, s): the reticle's hit marker.
     pub marker_at: f64,
     /// The pilot's hits counted so far (`World::my_hits`): a new one marks the reticle.
     pub hits_seen: u32,
-    /// Counts for the browser tests (`window.__bc`): the pilot's own shots seen leaving the gun,
-    /// their lines flashed as they ended, and strikes on the hall's targets shown.
+    /// Counts for the browser tests (`window.__bc`): the pilot's own shots seen leaving the gun, and
+    /// their lines flashed as they ended.
     pub own_muzzles: u32,
     pub own_traces: u32,
-    pub target_flashes: u32,
 }
 
 impl Default for Strikes {
     fn default() -> Self {
-        Self {
-            target_at: [f64::NEG_INFINITY; bc_sim::colony::hall::TARGETS],
-            marker_at: f64::NEG_INFINITY,
-            hits_seen: 0,
-            own_muzzles: 0,
-            own_traces: 0,
-            target_flashes: 0,
-        }
-    }
-}
-
-impl Strikes {
-    /// Target `k` struck at `now`; `mine`: by the pilot's own round.
-    pub fn strike(&mut self, k: u8, now: f64, mine: bool) {
-        if let Some(at) = self.target_at.get_mut(usize::from(k)) {
-            // (A round predicted to strike and the server's news of it are one strike.)
-            if now - *at > 0.3 {
-                self.target_flashes += 1;
-            }
-            *at = now;
-        }
-        if mine {
-            self.marker_at = now;
-        }
+        Self { marker_at: f64::NEG_INFINITY, hits_seen: 0, own_muzzles: 0, own_traces: 0 }
     }
 }
 

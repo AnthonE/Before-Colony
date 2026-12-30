@@ -1,8 +1,8 @@
 import { chromium, expect, test, type Page } from "@playwright/test";
 import { bc, collectConsole } from "./util";
 
-// The base's deck in the hub, in the browser (`scripts/e2e.sh base`: survival, the retired
-// cylinder's inside shut as it is by default, no drones; `docs/RING.md`, "The base"). A pilot walks
+// The base's deck in the hub, in the browser (`scripts/e2e.sh base`: survival, no
+// drones; `docs/RING.md`, "The base"). A pilot walks
 // to their bay's airlock and out onto Bay Row, crosses the row into the test hall to its counter,
 // and goes back to their airlock and in. Two pilots in two browsers step out of their bays and each
 // sees the other on the row. The walking is the dev hook's (a guide walks the pilot's own legs).
@@ -53,27 +53,29 @@ test("a pilot steps out onto Bay Row, into the test hall, and back into their ba
   await page.goto("/?autoplay=1&name=Tester&quality=low");
   await until(page, "the bay", (s) => s.place === "hangar" && s.seq === "walking", 240_000);
 
-  // A pace out of their airlock's door, in the deck's back end (x −602): on the floor, and Bay Row
+  // A pace out of their airlock's door, in the deck's back end (x −1,302): on the floor, and Bay Row
   // under them.
   let s = await outOntoBayRow(page);
   const [x0, , h0] = deckFeet(s);
-  expect(x0).toBeGreaterThan(-601);
-  expect(x0).toBeLessThan(-596);
+  expect(x0).toBeGreaterThan(-1_301);
+  expect(x0).toBeLessThan(-1_296);
   expect(Math.abs(h0)).toBeLessThan(0.2);
   await expect(page.locator("#disconnect-button")).toHaveCount(1);
+  // Their own door marked, by its number.
+  await until(page, "their door marked", (s) => /^BAY \d\d$/.test(String(s.waypoint)), 60_000);
   let status = await (await page.request.get("/status")).json();
   expect(status.game.base.people).toBe(1);
   expect(status.game.hangars.find((h: any) => h.name === "Tester")?.place).toBe("base");
   await page.screenshot({ path: "artifacts/base-bay-row.png" });
 
-  // Across the row, in at the test hall's door, to its counter (x −574, 1269.5 m round).
+  // Across the row, in at the test hall's door, to its counter (x −1,274, 1269.5 m round).
   await push(page, { cmd: "walk_to", spot: "hall" });
   s = await until(
     page,
     "the hall's counter",
     (s) => {
       const [x, r] = deckFeet(s);
-      return !s.deck_walking_to && Math.hypot(x + 574, r - 1269.5) < 1.0;
+      return !s.deck_walking_to && Math.hypot(x + 1_274, r - 1269.5) < 1.0;
     },
     240_000,
   );
@@ -97,7 +99,7 @@ test("a pilot steps out onto Bay Row, into the test hall, and back into their ba
 test("two pilots step out onto Bay Row and see each other there", async ({ browser }) => {
   test.setTimeout(1_200_000);
   // Two browsers, two pilots, small windows (two software renderers share the machine; the second
-  // is a browser of its own, as `colony`'s two are).
+  // is a browser of its own).
   const small = { viewport: { width: 640, height: 360 } };
   const second = await chromium.launch(test.info().project.use.launchOptions ?? {});
   const [ca, cb] = [await browser.newContext(small), await second.newContext(small)];

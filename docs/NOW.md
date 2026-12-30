@@ -2,8 +2,9 @@
 
 The backlog, by lane: what a builder can pick up, what the house is building this round, and what
 waits on the owner. An item says what's left and where to start, not how it got here; the story is
-in git and the area docs. Written 2026-11-23 from `PHASES.md`'s 0.2 and 0.3 and the area docs'
-open items, each checked against its status table that day.
+in git and the area docs. Brought up to date 2026-12-29, when the owner chose the focus: **the first
+hour, end to end**. One path, polished: wake in the town, take a car, carry a fare, ride up to the bay,
+launch, kill a drone, come home and get paid (`DECISIONS.md`). What doesn't serve it is parked.
 
 - **Labels are stable.** Code, commits and pull requests cite `NOW.md §<label>`. A label never
   moves to other work; a closed one is listed under §Labels.
@@ -29,73 +30,48 @@ kind of change.
 
 # In flight (house) — not offered this round
 
-The owner's answers of 2026-11-23 (`DECISIONS.md`) are being built now by the house's own sessions,
-each on its own branch. A pull request that does one of these is closed as a duplicate; build
-beside it, not on it. Each is deleted from here when it lands, and what it leaves becomes an item
-below.
-
-## pvp-range · Suits fight pilots only away from the colony *(sim + server lane · house)*
-
-Pilot against pilot in suits outside a range round the ring (5 km by default: `DECISIONS.md`,
-§open); inside it, weapons safe between pilots, and the colony itself never takes fire.
-`PEERS.md` 10; `PHASES.md` 0.3.
-
-## foot-pvp · On foot, open season anywhere *(town lane · house)*
-
-Pilots on foot can hurt each other wherever they meet, and the Watch answers it as a crime where
-it holds (`OPEN_CITY.md`, "Heat and the Watch").
-
-## voice · Proximity voice *(client + server lane · house)*
-
-On foot, and over a suit's radio (`DECISIONS.md`, §open, for the ranges). Gates' voice crate is
-the model (`PHASES.md`, "What we take").
-
-## rep · Player reports *(client lane · house)*
-
-A key that writes what happened, a screenshot and a fingerprint, the player's words fenced as
-untrusted (`PHASES.md`, "What we take": Gates' report). Until it lands, a report is a GitHub issue
-(`.github/ISSUE_TEMPLATE/bug_report.md`).
-
-## snd-foot · Sound on foot: the town and the bay *(sound lane · house)*
-
-The town's streets, traffic and crowd, the bay, a car, a lift (`PHASES.md`, the Sound track's
-0.2 row; `crates/bc-sound`).
-
-## elo · The Elo Pros contract *(server lane · house)*
-
-What a listed game owes the store: its status file, the server's key, its stats
-(`DECISIONS.md`, 2026-11-23: the business is Elo Pros').
-
-## livery · Liveries and cosmetics *(econ + client lane · house)*
-
-`PEERS.md` 7: colours chosen at the suit's console, carried on the suit, drawn for everyone.
-
-## wt-pin · The wtransport pin and the rewind's floor *(server lane · house)*
-
-Check our wtransport against the remote panic oneshot's pin avoids, and the shot's rewind depth
-from the link the server measures (`PHASES.md`, "What we take": the rewind and the pin).
+Built now by the house's own sessions, each on its own branch. A pull request that does one of these is
+closed as a duplicate; build beside it, not on it.
 
 ## e2e-red · The red nightly suites *(e2e lane · house)*
 
-The nightly browser suites (`.github/workflows/e2e.yml`) haven't had a green run since 2026-10-15
-(`gh run list --workflow e2e.yml`). 0.2's exit bar wants them green seven nights running.
+The nightly browser suites (`.github/workflows/e2e.yml`) haven't had a green run since 2026-10-15. On
+2026-12-29's, `hangar`, `frames` and `report` failed; all three pass in the dev container, so it looks like
+the runner's slower renderer timing out. `base` had never run nightly, and does now. 0.2's exit bar wants them green
+seven nights running.
 
 ---
 
 # Buildable now — 0.2 · The First Hour
 
-`PHASES.md`, 0.2: a new pilot's first hour as good as anything in the genre. These come first.
+`PHASES.md`, 0.2: a new pilot's first hour as good as anything in the genre. Only this is being built.
 
-## fr-v1 · The floating origin for the ring and the town *(client lane)*
+## ui-rework · The UI, reworked *(page and client lanes)* — next
 
-- **Read first:** `FREE_ROAM.md` §6 (V); `SCALE.md`'s E.
-- **Left:** V1's one open part. The cylinder's city has a floating origin (`RenderOrigin`, recentred
-  every kilometre, in `crates/bc-client/src/city.rs`); the ring and the town, drawn 3 km and more
-  from the colony's middle, have none yet.
-- **Machine check:** both wasm clippies (`scripts/quick.sh`); `scripts/e2e.sh town webgl2` and
-  `scripts/e2e.sh perf webgl2` still pass.
-- **Look check:** `scripts/pt showcase town` and a walk and a drive far round the ring
-  (`scripts/pt`), with no shimmer or jitter in the far blocks, before and after.
+The owner, 2026-12-30: "we need some kinda of major UI rework next". Its scope isn't chosen yet: settle that
+with them first (the cockpit's HUD, the page's screens, or both), then split it into items of its own.
+
+- **Read first:** `UI.md`, all of it: the rework changes its rules or keeps to them, on purpose either way.
+  §ui-next's list goes into this one.
+- **Seen so far:**
+  - The flight panels stay up through the launch shot and cover the suit (`launch_shot.rs`;
+    `camera::Chase` knows when it's on). They should come up when the pilot gets the controls, or on
+    the first flight key.
+  - In a small window (800×450) the panels run into each other: ARMS over FLIGHT, L - GRIP over the
+    objective.
+  - The objective's panel sits in the middle of the cockpit's window, under the crosshair.
+- **Look check:** the gallery, and the HUD in the showcase's `chase` and `duel` and in a launch, before and
+  after, at 1440×810 and in a small window.
+- **Wire:** not known until it's scoped.
+
+## fr-v1 · The town far round the ring, steady *(client lane)*
+
+- **Read first:** `FREE_ROAM.md` §6 (V).
+- **Left:** the town is drawn round the view (`town_mesh::seen_from`), so nothing is far from the origin.
+  What's still coarse is the pilot's own place round the ring: an `f32`, 2 mm steps at 18 km from Hub
+  Gate. See whether a walk there shimmers; if it does, keep the walker's place from the nearest cell.
+- **Machine check:** both wasm clippies (`scripts/quick.sh`); `scripts/e2e.sh town webgl2`.
+- **Look check:** a walk and a drive far round the ring beside one at Hub Gate (`scripts/pt`).
 - **Wire:** no.
 
 ## ring-r4 · The base's buildings, one at a time, the briefing room first *(ring lane)*
@@ -111,17 +87,6 @@ The nightly browser suites (`.github/workflows/e2e.yml`) haven't had a green run
 - **Look check:** a camera in `?showcase=base` on it, and screenshots in the PR: R4's recipe
   wants them before it merges.
 - **Wire:** yes if the building puts a desk on the deck (its terminal's requests), else no.
-
-## peers-p0 · The objective's door marked in the view, on foot *(client lane)*
-
-- **Read first:** `PEERS.md`, "What we take", P0 item 3 (its last line); `UI.md`'s rules.
-- **Left:** flying, the objective has a waypoint in the view (◆, held at the edge: `map.rs`); on
-  foot only the map marks the door (`bc_client_core::objectives::waypoint_at`). Mark it in the view
-  on foot too, in the town and on Bay Row, by the same rules.
-- **Machine check:** `scripts/quick.sh bc-client-core`; `scripts/e2e.sh town webgl2`.
-- **Look check:** `scripts/pt` on the street with each of the street's objectives (TAKE A CAR,
-  CARRY A FARE, GO UP TO YOUR SUIT): `scripts/pt shot` with the marker on its place.
-- **Wire:** no.
 
 ## perf-ref · 60 fps at High on the reference machine *(client lane)*
 
@@ -173,21 +138,10 @@ The nightly browser suites (`.github/workflows/e2e.yml`) haven't had a green run
 - **Left:** the HUD's scale and opacity as settings (`crates/bc-client-core/src/settings.rs`'s
   `KNOBS`); the Orrery's panel as instruments; at the suit's console, the chosen slot's part lit on
   the suit itself (its paint is house work: §livery); the objective's marker in the view kept clear
-  of the focus tags. One a PR.
+  of the focus tags in flight (in the bay it steps aside for the prompt). One a PR.
 - **Machine check:** `scripts/build-web.sh page`, `scripts/e2e.sh gallery`, and
   `scripts/quick.sh bc-client-core` (`page_contract.rs` reads `web/ui.js` against the page's types).
 - **Look check:** the gallery's shots of the screens it touched, before and after.
-- **Wire:** no.
-
-## launch-clock · The launch shot's lurch *(client lane)*
-
-- **Read first:** `ROADMAP.md`, "The loop's loose ends", its "Next".
-- **Left:** on the throw out of the bay door the ring is drawn on the view clock and the own suit
-  on the input clock, which can show as a lurch of a door's width if the release lands after the
-  cut (`crates/bc-client/src/launch_shot.rs`). See it first; then draw the colony on the own clock
-  during the shot.
-- **Machine check:** both wasm clippies; `scripts/e2e.sh hangar webgl2`.
-- **Look check:** the launch filmed before and after (`scripts/pt`).
 - **Wire:** no.
 
 ## sec-token · A resume token a `Debug` would print *(proto lane)*
@@ -196,7 +150,7 @@ The nightly browser suites (`.github/workflows/e2e.yml`) haven't had a green run
   hides its bytes).
 - **Left:** `bc_proto::ControlMsg` derives `Debug`, so a `{:?}` of a `Hello` or a `Token` would
   print a resume token. Nothing logs one today; give the token the signature's treatment so
-  nothing can. Land it after this round's wire lanes (protocol 49): `crates/bc-proto` is busy.
+  nothing can.
 - **Machine check:** a case in `crates/bc-proto/tests/secrets.rs`; `scripts/quick.sh bc-proto`,
   its encodings unmoved.
 - **Look check:** none: it prints nothing new.
@@ -204,149 +158,26 @@ The nightly browser suites (`.github/workflows/e2e.yml`) haven't had a green run
 
 ---
 
-# Buildable now — 0.3 · Reasons to Stay
+# Parked — 0.3 on, pointers only
 
-`PHASES.md`, 0.3: always a next thing, and people to do it with. These can start now; 0.2's
-items come first in review.
+Not offered, and not being built: they wait on the first hour (the owner, 2026-12-29: "crews, homes,
+businesses and new contracts wait"). Each item's full text as it stood is in git
+(`git show 771ee68:docs/NOW.md`). Ask in a draft PR before starting one.
 
-## peers-6 · Contracts beyond supply and patrols *(econ lane)*
-
-- **Read first:** `PEERS.md` 6; `DESIGN.md`'s roadmap, "Contracts"; `crates/bc-econ/src/charter.rs`.
-- **Left:** haul this, clear that claim, escort a hauler home, recover a wreck; some shady. One
-  kind a PR, the reward held as the Exchange holds its orders.
-- **Machine check:** `scripts/quick.sh bc-econ bc-server`; a test that a contract is posted, taken,
-  done and paid at the desk.
-- **Look check:** its terminal tab in the gallery, and one flown with `scripts/pt`.
-- **Wire:** yes.
-
-## peers-8 · Drone offensives and a carrier *(sim lane)*
-
-- **Read first:** `PEERS.md` 8; `crates/bc-sim/src/content/salvage.rs` (the bounties already pay).
-- **Left:** squads that scale with the pilots out, an offensive now and then against the dock or
-  Fornax, and a carrier that launches drones.
-- **Machine check:** `scripts/quick.sh bc-sim bc-sector` (the `no_alloc` proofs at 0, the
-  determinism golden moved only with the rule, named in the commit).
-- **Look check:** `scripts/pt` out at the dock during one.
-- **Wire:** yes if the carrier is a new kind of entity.
-
-## peers-9 · Agents as population *(bot lane)*
-
-- **Read first:** `PEERS.md` 9; `crates/bc-bot/examples/flaneur.rs`; `DESIGN.md`'s roadmap, "Traffic".
-- **Left:** flaneurs that walk the town and go into its places (today's walks back and forth), and
-  the server's own tugs, haulers and miners in the lanes.
-- **Machine check:** `scripts/quick.sh bc-bot`; a test of the agent reaching where it set out for.
-- **Look check:** `scripts/pt` where they go.
-- **Wire:** no: agents speak the same protocol as people.
-
-## peers-28 · Crews *(sim + server lane)*
-
-- **Read first:** `PEERS.md` 28; `ROADMAP.md`'s status (crews: open); `PHASES.md` 0.3.
-- **Left:** gunner seats on a carrier or a transport under a captain's fire policy; a crew's hangar
-  and shared stores. Thin and joined end to end first: two pilots, one suit.
-- **Machine check:** `scripts/quick.sh bc-sim bc-sector bc-server`, the `no_alloc` proofs at 0.
-- **Look check:** two browsers in one suit (`scripts/pt`).
-- **Wire:** yes.
-
-## oc-c1 · Cars you own *(town lane)*
-
-- **Read first:** `OPEN_CITY.md`, its status table (C1) and the design it points at;
-  `FREE_ROAM.md`.
-- **Left:** any car can be taken in the ring's town today; none is yours. A car bought, parked where
-  you left it, and locked against others.
-- **Machine check:** `scripts/quick.sh bc-econ bc-server`; `scripts/e2e.sh town webgl2`.
-- **Look check:** `scripts/pt` buying one and finding it again.
-- **Wire:** yes.
-
-## oc-h · Homes on the ring's buildings *(town lane)*
-
-- **Read first:** `OPEN_CITY.md`, H0 to H3 (all built, in the cylinder's city) and its status table;
-  `RING.md`, "R4 on" (the town's order: homes after the first quarter) and R1.5–R1.6 (the
-  cylinder's homes refunded when it's cleared: §ring-r15); `FREE_ROAM.md`'s districts (Lock Town
-  and Terraces are homes, Old Town its low houses).
-- **Left:** the town's home lots are solid boxes (`town::each_block_box`): nobody walks into one,
-  leases it or sleeps in it. H0 first: its buildings as closed forms of the town, with lobbies,
-  stairs, lifts and flats (the cylinder's are `crates/bc-sim/src/colony/homes.rs`, worked out from
-  a city block), walked by the plaza on the town's floor (`crates/bc-server/src/plaza.rs`). Then
-  H1 (the lease, the lock and the crew, `crates/bc-econ/src/homes.rs`, with a home's id in the
-  town), H2 and H3. One phase a PR.
-- **Ask first, in a draft PR, before H1:** `RING.md` puts homes after the first quarter, whose
-  sites are still empty, and the cylinder's homes are on hold until it's cleared; whether a
-  pilot's two registers stand side by side till then is the owner's call. H0 waits on neither.
-- **Machine check:** `scripts/quick.sh bc-sim bc-server`: `TOWN_GOLDEN` and a homes golden of the
-  town's move only with the layout, named in the commit, and `TOWN_VERSION` goes up with the
-  protocol; the plaza's tests refuse a wall and a locked door in the town as they do in the city;
-  a step in `scripts/e2e.sh town webgl2` walking in at a lobby door.
-- **Look check:** `scripts/pt` in Lock Town: in at a lobby door, up the stairs, to a flat's door,
-  with a `scripts/pt shot` at each.
-- **Wire:** yes (H0 moves the town's layout; H1 on adds the homes' requests).
-
-## oc-b1 · Businesses *(town lane)*
-
-- **Read first:** `OPEN_CITY.md`, B1.
-- **Left:** shopfronts leased like flats, on the ring's buildings.
-- **Machine check:** `scripts/quick.sh bc-econ bc-server`.
-- **Look check:** `scripts/pt` at the shopfront.
-- **Wire:** yes.
-
-## fr-w1 · The Watch's patrols *(town lane)*
-
-- **Read first:** `FREE_ROAM.md` §4 (W) and its phases (W1: done but patrols); `OPEN_CITY.md` X1.
-- **Left:** units that walk and drive a beat when nothing's called in. Start after foot-pvp lands:
-  it changes what the Watch answers.
-- **Machine check:** `scripts/quick.sh bc-sim bc-server` (`STREET_GOLDEN` and `TOWN_GOLDEN` move only
-  with the rule); `scripts/e2e.sh town webgl2`.
-- **Look check:** `scripts/pt showcase town` with a patrol in shot.
-- **Wire:** yes if a patrol rides the wire as more than a unit.
-
-## oc-x2 · Incidents the whole strip sees *(town lane)*
-
-- **Read first:** `OPEN_CITY.md`, X2 ("A huge deal": begun) and its status table; `FREE_ROAM.md`
-  §4 (W), "Seen by everyone"; `crates/bc-server/src/watch.rs` (the incidents and their news).
-- **Left:** the server keeps the Watch's incidents in a fixed queue, tells everyone down in the
-  town of them (`Update::Incidents`) and makes one at `NEWS_AT` or over news; the client keeps the
-  list (`crates/bc-client-core/src/hangar.rs`) and draws nothing from it. In order: the incidents
-  on the map (`FREE_ROAM.md`: "the radio, the map"); then X2's own list: the crowd and the traffic
-  taking them as an input of their closed forms, so the same people run from the same corner on
-  every screen (today the crowd runs only from what's done near it, the server's
-  `crates/bc-server/src/street.rs`); the town's answer to a level 5; the Most Wanted at The
-  Arrival and its bounty last, when The Arrival is built. One step a PR; a step that moves heat
-  starts after §foot-pvp lands.
-- **Machine check:** the map: `scripts/quick.sh bc-client-core` and both wasm clippies. The closed
-  forms: `scripts/quick.sh bc-sim bc-server`, `STREET_GOLDEN` moved only with the rule and named
-  in the commit, a test that two clients given the same incidents see the same people run, and
-  people still cross only where no car drives (`crates/bc-sim/tests/life.rs`).
-- **Look check:** an incident raised with the dev hooks (`/dev/incident`, `--dev-hooks`), seen on
-  the map and in the street from two browsers (`scripts/pt shot`).
-- **Wire:** the map, no; the closed forms' input, yes (the incidents carried as world state).
-
-## aquila-anim · Altair's change into Aquila, animated *(model lane)*
-
-- **Read first:** `README.md`, "Known limitations"; `PHASES.md`, the Look track's 0.3 row (suits
-  animated, not swapped).
-- **Left:** the model swaps with a flash. Animate the fold from `crates/bc-model`'s two designs.
-- **Machine check:** `scripts/quick.sh bc-model`; the gfx suite's scenes still clean.
-- **Look check:** `?showcase=lodestars` filmed through the change.
-- **Wire:** no.
-
----
-
-# Not yet — 0.4 on, pointers only
-
-Not offered: they wait on 0.2 and 0.3, or on the owner. Ask in a draft PR before starting one.
-
-## ring-r15 · The cylinder's inside cleared *(ring lane)*
-
-`RING.md`, R1.5 and R1.6: its generic parts split out, homes refunded, the rest deleted. Four
-browser suites walk it (`hangar`, `colony`, `inside`, `home`); when it goes is the owner's call.
-
-## fr-d1 · The town split into district sectors *(server lane)*
-
-`FREE_ROAM.md`, D1, and `SCALE.md`'s D: when one sector isn't enough.
-
-## store-db · Pilots and stores in a database *(server lane)*
-
-`PHASES.md` 0.4: a database, backups and restores, behind the `PilotStore` trait the file store
-(`pilots::FileStore`) implements today.
+| Label | What | Its doc |
+|---|---|---|
+| peers-6 | Contracts beyond supply and patrols: haul, clear a claim, escort, recover a wreck | `PEERS.md` 6 |
+| peers-8 | Drone offensives and a carrier | `PEERS.md` 8 |
+| peers-9 | Agents as population: flaneurs, tugs, haulers and miners in the lanes | `PEERS.md` 9 |
+| peers-28 | Crews: gunner seats, a crew's hangar and stores | `PEERS.md` 28 |
+| oc-c1 | Cars you own | `OPEN_CITY.md` C1 |
+| oc-h | Homes in the town's buildings (the old city's are gone and paid back) | `OPEN_CITY.md` H0–H3 |
+| oc-b1 | Businesses: shopfronts leased | `OPEN_CITY.md` B1 |
+| oc-x2 | Incidents the whole town reacts to, and on the map | `OPEN_CITY.md` X2 |
+| fr-w1 | The Watch's patrols | `FREE_ROAM.md` §4 |
+| aquila-anim | Altair's change into Aquila, animated | `PHASES.md`, the Look track |
+| fr-d1 | The town split into district sectors | `FREE_ROAM.md` D1, `SCALE.md` D |
+| store-db | Pilots and stores in a database, with backups | `PHASES.md` 0.4 |
 
 ---
 
@@ -370,4 +201,15 @@ browser suites walk it (`hangar`, `colony`, `inside`, `home`); when it goes is t
 # Labels
 
 Every label above is used once (`scripts/refs.sh` checks it). Closed labels, with the commit that
-closed them, are listed here: none yet.
+closed them:
+
+| Label | Closed by |
+|---|---|
+| pvp-range, foot-pvp, voice, rep, snd-foot, elo, livery, wt-pin | 771ee68 (#77), 2026-11-24 |
+| ring-r15 (the cylinder's inside cleared, its homes refunded) | 7f61dce and 6a35e9b, 2026-12-29 |
+| fh-drone (a first drone a new pilot can kill), fh-path (the objectives in the hour's order) | "A first drone a new pilot can win", 2026-12-29 |
+| fh-fare (people hailing at the kerb, marked), fh-law (the first car is a cab, and nobody's crime) | "Cabs to take and fares to find", 2026-12-29 |
+| fh-wake (the first view: the lifts' squares dressed, the First Argo on Hub Gate's) | "The First Argo", 2026-12-30 |
+| peers-p0 (the objective's next door marked in the view on foot: the town, the bay, Bay Row) | "The way through the bay, marked", 2026-12-30 |
+| fh-mend (home, paid and mended: the bay's crew put the suit back in one step) | "The crew mend it", 2026-12-30 |
+| launch-clock (the hub turns on the suit's own clock for the launch, so the suit goes straight out of its door) | "Out of the middle of the door", 2026-12-30 |

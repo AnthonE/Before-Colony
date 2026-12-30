@@ -56,7 +56,7 @@ const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onlo
 // ── drawing ───────────────────────────────────────────────────────────────
 const BOX = { y: 138, h: 804 };          // the 2.39:1 picture inside the letterbox
 // Footage: the shot's frame at `lt` screen seconds into the scene (`from` s into the clip,
-// `speed` retiming it), with a slow push of `z0`→`z1` over the scene (the city's shots are one
+// `speed` retiming it), with a slow push of `z0`→`z1` over the scene (the town's shots are one
 // frame each, and the push is their motion). A shot not filmed yet is a dark plate with its name,
 // so a cut can be checked before the footage is.
 function foot(ctx, name, lt, d, o = {}) {
@@ -145,7 +145,7 @@ function brackets(alpha = .5) {
   }
   fg.restore();
 }
-// Under a caption on a bright frame (the city by day, the bay's yellow rail): the lower half darkened.
+// Under a caption on a bright frame (the town by day, the bay's yellow rail): the lower half darkened.
 function lower() { shade(fg, BOX.y + BOX.h * .45, BOX.y + BOX.h, 0, .62); }
 function shade(ctx, y0, y1, a0, a1) {
   const g = ctx.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, `rgba(4,10,18,${a0})`); g.addColorStop(1, `rgba(4,10,18,${a1})`);
@@ -212,8 +212,8 @@ const SCENES = [
     foot(bg, 'salvage', L.t, L.d);
     caption(L, ['STRIP THE WRECKS'], { at: .2 });
   } },
-  { id: 'v3-city', b: [12, 14], box: true, draw(L) {
-    foot(bg, 'avenue', L.t, L.d, { z0: 1.0, z1: 1.14 });
+  { id: 'v3-town', b: [12, 14], box: true, draw(L) {
+    foot(bg, 'boulevard', L.t, L.d, { z0: 1.0, z1: 1.14 });
     lower();
     caption(L, ['TRADE ON THE COLONY EXCHANGE'], { at: .2 });
   } },
@@ -263,9 +263,9 @@ const SCENES = [
     caption(L, ['THE ORRERY', { s: 'A COMBAT AI THAT SEES THE FIGHT AHEAD', size: 38, color: C.cyan }], { at: .2, step: .4 });
   } },
   { id: 'l3-landing', b: [32, 33], box: true, draw(L) { foot(bg, 'landing', L.t, L.d); chip(L, 'LAND ON THE ROCKS'); } },
-  { id: 'l4-markab', b: [33, 34], box: true, draw(L) { foot(bg, 'markab', L.t, L.d, { z0: 1.12, z1: 1.0 }); lower(); chip(L, 'A CITY INSIDE'); } },
+  { id: 'l4-traffic', b: [33, 34], box: true, draw(L) { foot(bg, 'traffic', L.t, L.d, { z0: 1.12, z1: 1.0 }); lower(); chip(L, 'A CITY INSIDE'); } },
   { id: 'l5-night', b: [34, 36], box: true, draw(L) {
-    foot(bg, 'city-night', L.t, L.d, { z0: 1.0, z1: 1.15 });
+    foot(bg, 'town-night', L.t, L.d, { z0: 1.0, z1: 1.15 });
     caption(L, ['PEOPLE AND AI AGENTS', { s: 'BY THE SAME RULES', color: C.cyan }], { at: .2, step: .45 });
   } },
   // the theme comes round to its orchestra hits: the card
@@ -310,7 +310,7 @@ const CUES = {
     { src: snd('saber'), at: moment('v1-mine', 7.2, 9.0), gain: .5 },
     { src: snd('rock_break'), at: moment('v1-mine', 7.2, 9.75), gain: .7 },
     { src: snd('grab'), at: at('v2-salvage') + 1.4, gain: .5 },
-    { src: snd('sale'), at: at('v3-city') + 1.2, gain: .45 },
+    { src: snd('sale'), at: at('v3-town') + 1.2, gain: .45 },
     { src: snd('ui_confirm'), at: at('v4-lineup') + .9, gain: .45 },
     { src: 'sfx/trailer_riser.wav', at: DROP - 6.0, gain: .4 },
     { src: snd('launch'), at: at('p2-out') + .02, gain: .9 },
@@ -332,7 +332,7 @@ const CUES = {
     { src: snd('system_crit'), at: moment('l1-cockpit', 4.9, 6.0) + .45, gain: .6 },
     { src: snd('orrery_on'), at: at('l2-orrery') + .1, gain: .8 },
     { src: snd('touchdown'), at: moment('l3-landing', 5.5, 6.1), gain: .8 },
-    { src: snd('push_off'), at: at('l4-markab') + .1, gain: .5 },
+    { src: snd('push_off'), at: at('l4-traffic') + .1, gain: .5 },
     { src: 'sfx/trailer_boom.wav', at: at('e1-end') + .02, gain: .6 },
   ],
 };

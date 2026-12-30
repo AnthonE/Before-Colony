@@ -172,7 +172,7 @@ pub fn update_hints(
     game: NonSend<GameClient>,
     time: Res<Time<Real>>,
 ) {
-    let (alive, survival, feet, hidden, hostile_near, locked, colony, inside, near_hub, trainer, hungry) = {
+    let (alive, survival, feet, hidden, hostile_near, locked, near_hub, hungry) = {
         let g = game.borrow();
         let own = g.core.world.own.filter(|o| o.alive);
         // A hostile within a couple of kilometres: something to lock on to.
@@ -195,15 +195,12 @@ pub fn update_hints(
             own.is_some_and(|o| o.cover == bc_proto::snapshot::cover::HIDDEN),
             hostile_near,
             g.hard.locked(),
-            g.core.welcome.is_some_and(|w| w.colony),
-            g.core.welcome.is_some_and(|w| w.interior),
             // Within a couple of kilometres of the docking hub's mouth (on the colony's axis).
             {
                 let mouth = bc_sim::world::COLONY_CENTER + Vec3::X * bc_sim::colony::hub::MOUTH_X;
-                !g.core.inside() && from.distance(mouth) < 2_000.0
+                from.distance(mouth) < 2_000.0
             },
-            g.core.hangar.trainer,
-            // The body's word: hungry or starving, The Arrival's meals are pointed at.
+            // The body's word: hungry or starving, the kitchen's meals are pointed at.
             matches!(g.core.hangar.fed(), Some(Fed::Hungry | Fed::Starving)),
         )
     };
@@ -244,14 +241,10 @@ pub fn update_hints(
         hostile_near,
         locked,
         stepped: controls.buttons & bc_proto::buttons::BURST != 0,
-        colony,
-        in_city: onfoot.city.is_some(),
-        inside,
         on_deck: onfoot.deck.is_some(),
         in_town: onfoot.town.is_some(),
         went_down: used && onfoot.focus == Some(bc_client_core::bay::Spot::Airlock),
         near_hub,
-        trainer: inside && trainer,
         hungry,
     };
     let mut seen = settings.0.hints_seen;
@@ -260,7 +253,7 @@ pub fn update_hints(
         settings.0.hints_seen = seen;
     }
     let shooter = settings.0.flight_controls == FlightControls::Shooter;
-    let text = hint.filter(|_| flying || walking).map(|h| h.text(colony, shooter)).unwrap_or_default();
+    let text = hint.filter(|_| flying || walking).map(|h| h.text(shooter)).unwrap_or_default();
     if ui.hint != text {
         ui.hint = text.to_string();
     }

@@ -516,7 +516,7 @@ const BAYS_GOLDEN: u64 = 0x4f81_f781_1177_19fb;
 fn bays_hash() -> u64 {
     use bc_proto::buttons::{FIRE_PRIMARY, FLIGHT_ASSIST, GRIP};
     use bc_proto::{Faction, FrameId, InputCmd, PilotKind};
-    use bc_sim::sim::{LaunchAt, Loadout};
+    use bc_sim::sim::Loadout;
     use glam::Vec3;
 
     let mut sim = bc_sim::Sim::new(bc_sim::SimConfig {
@@ -529,8 +529,8 @@ fn bays_hash() -> u64 {
     let ids: Vec<_> = (0..8u8)
         .map(|k| {
             let f = frames[usize::from(k) % frames.len()];
-            let bay = LaunchAt::Bay(1 + k * 12);
-            sim.launch_at(f, Faction::Colonies, PilotKind::Human, &Loadout::full(f), bay).unwrap()
+            let bay = 1 + k * 12;
+            sim.launch_from(f, Faction::Colonies, PilotKind::Human, &Loadout::full(f), bay).unwrap()
         })
         .collect();
     for n in 0..360u32 {
@@ -795,186 +795,16 @@ fn surface_golden_wasm() {
     assert_eq!(surface_hash(), SURFACE_GOLDEN);
 }
 
-/// Hash of the colony's closed forms: the city's blocks and buildings on every strip (every fifth
-/// block along, every row), the buildings' pieces, the street furniture (every seventh block's),
-/// what's solid at scattered points, the colony's day and its frames, its trams (their timetable,
-/// the stations' platforms), and the key places' rooms and the halls round them. Every client
-/// draws and walks this, and the server checks poses against it.
-const CITY_GOLDEN: u64 = 0x2020_573b_4b4d_edda;
+/// Hash of the colony's day (`colony::time`), on the tick's clock: every client draws its hour.
+const DAY_GOLDEN: u64 = 0xa303_100a_6d90_cd6c;
 
-fn city_hash() -> u64 {
-    use bc_sim::colony::{city, frame, time};
-    let stage = city::Stage(0);
+fn day_hash() -> u64 {
+    use bc_sim::colony::time;
     let mut h = 0xcbf2_9ce4_8422_2325;
-    for k in 0..3u8 {
-        for bx in (city::HUB_GATE.0..=city::FAR_FOOT.1).step_by(5) {
-            for row in -city::BANK_ROW..=city::BANK_ROW {
-                for b in city::texel(k, bx, row, stage) {
-                    fnv(&mut h, u32::from(b));
-                }
-                if let Some(b) = city::block(k, bx, row, stage) {
-                    let mut pieces = [city::Piece::default(); city::MAX_SOLIDS];
-                    for bd in city::lots(&b).as_slice() {
-                        for v in [bd.foot.s0, bd.foot.s1, bd.foot.x0, bd.foot.x1, bd.height, bd.top()] {
-                            fnv(&mut h, v.to_bits());
-                        }
-                        // Its massing: every piece, and what it is.
-                        let n = bd.pieces(&mut pieces);
-                        for q in &pieces[..n] {
-                            fnv(&mut h, q.part as u32);
-                            for v in [q.b.rect.s0, q.b.rect.s1, q.b.rect.x0, q.b.rect.x1, q.b.h0, q.b.h1] {
-                                fnv(&mut h, v.to_bits());
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    let mut rng = bc_sim::math::Rng::new(99);
-    for _ in 0..4_000 {
-        let k = (rng.next_u32() % 3) as u8;
-        let p = glam::Vec3::new(
-            rng.signed() * 16_000.0,
-            rng.next_f32() * 20.0 - 1.0,
-            -rng.next_f32() * frame::STRIP_WIDTH,
-        );
-        let e = glam::Vec3::new(0.3, 0.9, 0.3);
-        fnv(&mut h, u32::from(city::solid(k, p - e, p + e, stage)));
-        fnv(&mut h, city::ground(k, -p.z, p.x, stage).to_bits());
-    }
-    // The street furniture: every piece in every seventh block's cells, across the whole strip (its
-    // kerbs, the avenue, the bank road).
-    use bc_sim::colony::furniture;
-    for k in 0..3u8 {
-        for bx in (city::HUB_GATE.0..=city::FAR_FOOT.1).step_by(7) {
-            let area = city::Rect::new(0.0, frame::STRIP_WIDTH, city::grid_x(bx), city::grid_x(bx + 1));
-            furniture::each_furniture(k, &area, stage, |p| {
-                fnv(&mut h, p.kind as u32);
-                let b = p.solid;
-                for v in [p.s, p.x, p.h, p.reach, b.rect.s0, b.rect.s1, b.rect.x0, b.rect.x1, b.h1] {
-                    fnv(&mut h, v.to_bits());
-                }
-                false
-            });
-        }
-    }
-    for t in (0..time::DAY_TICKS).step_by(997) {
+    for t in (0..time::DAY_TICKS).step_by(97) {
         let d = time::day(t, 0.5);
-        for v in [d.daylight, d.mirror_beta, d.lamps, d.sun_elev] {
+        for v in [d.phase, d.daylight, d.mirror_beta, d.lamps, d.sun_elev] {
             fnv(&mut h, v.to_bits());
-        }
-        let l = time::key_light((t % 3) as usize, &d);
-        for v in [l.x, l.y, l.z] {
-            fnv(&mut h, v.to_bits());
-        }
-    }
-    for i in 0..300 {
-        let p = frame::CityPos::new(
-            (i % 3) as u8,
-            -15_000.0 + 100.0 * i as f32,
-            11.0 * i as f32,
-            (i % 17) as f32,
-        );
-        let c = p.to_colony();
-        for v in [c.x, c.y, c.z] {
-            fnv(&mut h, v.to_bits());
-        }
-    }
-    // The trams: their timetable, and the stations' platforms.
-    use bc_sim::colony::transit;
-    for strip in 0..3u8 {
-        for k in 0..transit::TRAINS as u8 {
-            for t in (0..transit::PERIOD_TICKS).step_by(7_919) {
-                let tr = transit::train(strip, k, t, 0.37);
-                for v in [tr.x, tr.s, tr.dir, tr.speed, tr.accel] {
-                    fnv(&mut h, v.to_bits());
-                }
-                fnv(&mut h, u32::from(tr.doors) | tr.at.map_or(0, |a| a as u32 + 2) << 1);
-            }
-        }
-    }
-    for i in 0..400 {
-        let x = transit::station_x(i % transit::STATIONS) - 45.0 + 0.23 * i as f32;
-        let p = glam::Vec3::new(x, 0.3, -frame::STRIP_WIDTH * 0.5 - 1.0);
-        let e = glam::Vec3::new(0.3, 0.9, 0.3);
-        fnv(&mut h, u32::from(city::solid((i % 3) as u8, p - e, p + e, stage)));
-    }
-    // The key places' rooms, and the halls round them.
-    use bc_sim::content::city::PLACES;
-    for (i, p) in PLACES.iter().enumerate() {
-        let Some(room) = city::room(i) else { continue };
-        let ((cs, cx), _) = room.counter_spot();
-        for r in [room.rect, room.door, room.counter] {
-            for v in [r.s0, r.s1, r.x0, r.x1] {
-                fnv(&mut h, v.to_bits());
-            }
-        }
-        for v in [room.ceiling, cs, cx] {
-            fnv(&mut h, v.to_bits());
-        }
-        let b = city::block(p.strip, p.bx, p.row, stage).expect("its block");
-        let mut boxes = [city::CityBox::default(); city::MAX_SOLIDS];
-        let n = city::lots(&b).as_slice()[0].solids(&mut boxes);
-        for bx in &boxes[..n] {
-            for v in [bx.rect.s0, bx.rect.s1, bx.rect.x0, bx.rect.x1, bx.h0, bx.h1] {
-                fnv(&mut h, v.to_bits());
-            }
-        }
-    }
-    h
-}
-
-/// Hash of the homes inside the city's buildings (`colony::homes`): every third block's home
-/// buildings on every strip, their plans, every home's floor, door and address, and every box of
-/// their first three storeys. Every client walks this, and the server checks poses against it.
-const HOMES_GOLDEN: u64 = 0x065b_153f_e710_bf51;
-
-fn homes_hash() -> u64 {
-    use bc_sim::colony::{city, homes};
-    let mut h = 0xcbf2_9ce4_8422_2325;
-    let rect = |h: &mut u64, r: city::Rect| {
-        for v in [r.s0, r.s1, r.x0, r.x1] {
-            fnv(h, v.to_bits());
-        }
-    };
-    for k in 0..3u8 {
-        for bx in (city::CITY.0..=city::CITY.1).step_by(3) {
-            for row in -city::ROWS..=city::ROWS {
-                let Some(b) = city::block(k, bx, row, city::Stage(0)) else { continue };
-                for bd in city::lots(&b).as_slice() {
-                    let Some(p) = homes::plan(&b, bd) else { continue };
-                    fnv(&mut h, p.kind as u32 | p.storeys << 4 | p.along << 12 | u32::from(p.sides) << 20);
-                    for v in [p.width, p.depth, p.homes_depth, p.front.face, p.front.middle, p.front.sign] {
-                        fnv(&mut h, v.to_bits());
-                    }
-                    let storeys = if p.kind == homes::Kind::Houses { 1 } else { p.storeys };
-                    for st in 0..storeys {
-                        for unit in 0..p.homes_per_storey() {
-                            let home = p.home(st, unit).expect("its home");
-                            fnv(&mut h, home.id.0);
-                            rect(&mut h, home.rect);
-                            rect(&mut h, home.door);
-                            for v in [home.floor, home.ceiling, home.area, home.inside.0, home.inside.1] {
-                                fnv(&mut h, v.to_bits());
-                            }
-                            fnv(&mut h, home.view as u32);
-                        }
-                    }
-                    p.each_shell(&mut |c| {
-                        rect(&mut h, c.rect);
-                        false
-                    });
-                    for st in 0..p.storeys.min(3) {
-                        p.each_on_storey(st, &mut |c| {
-                            rect(&mut h, c.rect);
-                            fnv(&mut h, c.h0.to_bits());
-                            fnv(&mut h, c.h1.to_bits());
-                            false
-                        });
-                    }
-                }
-            }
         }
     }
     h
@@ -982,264 +812,61 @@ fn homes_hash() -> u64 {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn homes_golden_native() {
-    let h = homes_hash();
-    assert_eq!(h, homes_hash(), "must be reproducible within a process");
-    assert_eq!(h, HOMES_GOLDEN, "the homes' hash changed: {h:#018x}");
+fn day_golden_native() {
+    let h = day_hash();
+    assert_eq!(h, DAY_GOLDEN, "the day's hash changed: {h:#018x}");
 }
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen_test::wasm_bindgen_test]
-fn homes_golden_wasm() {
-    assert_eq!(homes_hash(), HOMES_GOLDEN);
+fn day_golden_wasm() {
+    assert_eq!(day_hash(), DAY_GOLDEN);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-#[test]
-fn city_golden_native() {
-    let h = city_hash();
-    assert_eq!(h, city_hash(), "must be reproducible within a process");
-    assert_eq!(h, CITY_GOLDEN, "the city's hash changed: {h:#018x}");
-}
-
-#[cfg(target_arch = "wasm32")]
-#[wasm_bindgen_test::wasm_bindgen_test]
-fn city_golden_wasm() {
-    assert_eq!(city_hash(), CITY_GOLDEN);
-}
-
-/// Hash of the city's traffic (`colony::traffic`): the cars in a few places (the avenue at a wide
-/// street, a district's edge, the canal's rows, the rows' ends at Hub Gate's square and on the site,
-/// the bank road) at noon, dusk, night and dawn, and the signals. Every client draws the same cars.
-const TRAFFIC_GOLDEN: u64 = 0x192f_bfdd_bab7_18d4;
-
-fn traffic_hash() -> u64 {
-    use bc_sim::colony::{city, frame::STRIP_WIDTH, traffic};
-    let stage = city::Stage(0);
-    let mid = STRIP_WIDTH * 0.5;
-    let mut h = 0xcbf2_9ce4_8422_2325;
-    let places = [
-        (40, mid - 400.0, mid + 400.0),
-        (24, 0.0, 600.0),
-        (100, mid + 400.0, mid + 900.0),
-        (8, mid - 300.0, mid + 300.0),
-        (199, STRIP_WIDTH - 500.0, STRIP_WIDTH),
-    ];
-    for (k, (bx, s0, s1)) in places.into_iter().enumerate() {
-        let x = city::grid_x(bx);
-        let area = city::Rect::new(s0, s1, x - 300.0, x + 300.0);
-        for t in [0u32, 12_345, 49_999, 57_000, 70_001, 1_000_000] {
-            traffic::each_car((k % 3) as u8, &area, stage, t, 0.37, |c| {
-                fnv(&mut h, (c.id ^ (c.id >> 32)) as u32);
-                fnv(&mut h, c.kind as u32 | u32::from(c.parked) << 4 | (c.blink as u32) << 5);
-                for v in [c.s, c.x, c.dir.0, c.dir.1, c.yaw, c.speed, c.accel] {
-                    fnv(&mut h, v.to_bits());
-                }
-                false
-            });
-        }
-    }
-    for strip in 0..3u8 {
-        for bx in [8, 40, 44, 200] {
-            for k in [0, 1, 7, 12] {
-                for t in (0..4_800).step_by(371) {
-                    let s = traffic::signal(strip, bx, k, stage, t, 0.5).expect("a wide street's signals");
-                    fnv(&mut h, s.light as u32 | u32::from(s.walk) << 2);
-                    fnv(&mut h, s.left.to_bits());
-                }
-            }
-        }
-    }
-    h
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[test]
-fn traffic_golden_native() {
-    let h = traffic_hash();
-    assert_eq!(h, traffic_hash(), "must be reproducible within a process");
-    assert_eq!(h, TRAFFIC_GOLDEN, "the traffic's hash changed: {h:#018x}");
-}
-
-#[cfg(target_arch = "wasm32")]
-#[wasm_bindgen_test::wasm_bindgen_test]
-fn traffic_golden_wasm() {
-    assert_eq!(traffic_hash(), TRAFFIC_GOLDEN);
-}
-
-/// Hash of the city's people (`colony::walkers`): everybody on Hub Gate's square, round a station,
-/// down the avenue and its blocks, on a bank and the canal, at hours through a week, on every strip.
-/// Every client draws the same crowd from this.
-const WALKERS_GOLDEN: u64 = 0x2c14_7d45_2158_da87;
-
-fn walkers_hash() -> u64 {
-    use bc_sim::colony::{city, frame, transit, walkers};
-    let mid = frame::STRIP_WIDTH * 0.5;
-    let areas = [
-        city::Rect::new(mid - 300.0, mid + 300.0, -16_000.0, -15_350.0),
-        city::Rect::new(mid - 60.0, mid + 60.0, transit::station_x(6) - 100.0, transit::station_x(6) + 100.0),
-        city::Rect::new(mid - 500.0, mid + 500.0, -12_400.0, -11_900.0),
-        city::Rect::new(0.0, 200.0, -8_000.0, -7_000.0),
-        city::Rect::new(mid + 380.0, mid + 600.0, 2_000.0, 2_600.0),
-    ];
-    let mut h = 0xcbf2_9ce4_8422_2325;
-    for k in 0..3u8 {
-        for (n, area) in areas.iter().enumerate() {
-            for t in [0u32, 14_400, 57_600, 70_000 + 7_919 * n as u32, 1_234_567] {
-                walkers::each_walker(k, area, city::Stage(0), t, 0.37, |w| {
-                    fnv(&mut h, w.id);
-                    fnv(&mut h, w.pose as u32);
-                    fnv(&mut h, w.seed);
-                    for v in [w.s, w.x, w.h, w.yaw, w.speed, w.stride, w.fade] {
-                        fnv(&mut h, v.to_bits());
-                    }
-                    false
-                });
-            }
-        }
-    }
-    h
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[test]
-fn walkers_golden_native() {
-    let h = walkers_hash();
-    assert_eq!(h, walkers_hash(), "must be reproducible within a process");
-    assert_eq!(h, WALKERS_GOLDEN, "the city's people's hash changed: {h:#018x}");
-}
-
-#[cfg(target_arch = "wasm32")]
-#[wasm_bindgen_test::wasm_bindgen_test]
-fn walkers_golden_wasm() {
-    assert_eq!(walkers_hash(), WALKERS_GOLDEN);
-}
-
-/// Hash of 16 walkers (`bc_sim::foot`, the tick's and the predictor's) on three strips for 600
-/// ticks of scripted strides: walking and running the avenue, turning, jumping, into a building's
-/// wall and along it, and up a block of flats' stairs. The server's tick and the pilot's own
-/// prediction step these bits alike.
-const FOOT_GOLDEN: u64 = 0x9582_5aee_9f48_fce8;
+/// Hash of 16 walkers (`bc_sim::foot`, the server's and the predictor's) in the ring's town for 600
+/// ticks of scripted strides: walking and running the boulevard, turning, jumping, and into its
+/// buildings' walls and along them. The server and the pilot's own prediction step these bits alike.
+const FOOT_GOLDEN: u64 = 0x6b42_ecee_83a4_7802;
 
 fn foot_hash() -> u64 {
-    use bc_sim::colony::city::{self, KERB, Stage};
-    use bc_sim::colony::frame::{CityPos, STRIP_WIDTH};
-    use bc_sim::colony::homes;
-    use bc_sim::foot::{CityGround, Stride, Walker};
-    use bc_sim::math::{atan2, sin};
+    use bc_sim::colony::{deck::RING, town};
+    use bc_sim::foot::{DeckGround, Stride, Walker};
+    use bc_sim::math::sin;
     use glam::Vec3;
 
-    // A block of flats on each strip, and a building's wall to walk into.
-    let flats = |strip: u8| -> homes::Plan {
-        for bx in city::CITY.0..city::CITY.1 {
-            for row in 1..=city::ROWS {
-                let Some(b) = city::block(strip, bx, row, Stage(0)) else { continue };
-                for bd in city::lots(&b).as_slice() {
-                    if let Some(p) = homes::plan(&b, bd)
-                        && p.kind == homes::Kind::Flats
-                        && p.storeys >= 3
-                        && p.sides != 0
-                    {
-                        return p;
-                    }
-                }
-            }
-        }
-        panic!("no flats on strip {strip}");
-    };
-    let wall = |strip: u8| -> (f32, f32) {
-        for bx in 20..city::CITY.1 {
-            let Some(b) = city::block(strip, bx, -3, Stage(0)) else { continue };
-            let all = city::lots(&b);
-            if let Some(bd) = all.as_slice().iter().max_by(|a, c| a.foot.s1.total_cmp(&c.foot.s1)) {
-                return (b.rect.s1 + 6.0, bd.foot.middle().1);
-            }
-        }
-        panic!("no block on strip {strip}");
-    };
-    let ((gate_s, gate_x), _) = city::place_door(city::place("hub_gate_1").unwrap().1);
-
-    struct One {
-        ground: CityGround,
-        w: Walker,
-        way: Vec<Vec3>,
-    }
-    let mut people: Vec<One> = (0..16u32)
+    let ground = DeckGround { deck: RING };
+    let mut people: Vec<Walker> = (0..16u32)
         .map(|k| {
-            let strip = (k % 3) as u8;
-            let ground = CityGround { strip, stage: Stage(0) };
-            let (w, way) = match k % 4 {
-                0 => {
-                    let p = flats(strip);
-                    let mut way = vec![
-                        (p.point(0.0, -homes::SHELL - 1.2), KERB),
-                        (p.point(0.0, 0.8), KERB),
-                        (p.point(0.0, homes::NEAR * 0.5), KERB),
-                    ];
-                    way.extend(p.stairs_up(0, 0));
-                    way.extend(p.stairs_up(1, 0));
-                    let ((s, x), h) = way[0];
-                    let w = Walker::at(CityPos::new(strip, x, s, h + 0.05).walker(), Vec3::X);
-                    (w, way.iter().map(|&((s, x), h)| CityPos::new(strip, x, s, h).walker()).collect())
-                }
-                2 => {
-                    let (s, x) = wall(strip);
-                    (Walker::at(CityPos::new(strip, x + k as f32, s, 0.3).walker(), Vec3::Z), Vec::new())
-                }
-                _ => {
-                    let (s, x) = if strip == 0 {
-                        (gate_s, gate_x + k as f32 * 3.0)
-                    } else {
-                        (STRIP_WIDTH * 0.5 + 12.0 + k as f32, -12_000.0 + k as f32 * 9.0)
-                    };
-                    (Walker::at(CityPos::new(strip, x, s, 0.6).walker(), Vec3::X), Vec::new())
-                }
-            };
-            One { ground, w, way }
+            // Half of them on the boulevard's pavement heading for the buildings beside it.
+            let t = town::CELL * (30.5 + (k % 4) as f32) + k as f32 * 3.0;
+            let x = if k.is_multiple_of(2) { 26.0 } else { -20.0 + k as f32 };
+            let facing = if k.is_multiple_of(2) { Vec3::new(1.0, 0.0, 0.2) } else { Vec3::Z };
+            Walker::at(Vec3::new(x, 0.4, -town::deck_s(t)), facing)
         })
         .collect();
-
     let mut h = 0xcbf2_9ce4_8422_2325;
+    let mut stopped = 0u32;
     for n in 0..600u32 {
-        for (k, one) in people.iter_mut().enumerate() {
+        for (k, w) in people.iter_mut().enumerate() {
             let k = k as u32;
-            let stride = if let Some(&to) = one.way.first() {
-                let flat = Vec3::new(to.x - one.w.feet.x, 0.0, to.z - one.w.feet.z);
-                if flat.length() < 0.35 && (to.y - one.w.feet.y).abs() < 1.0 {
-                    one.way.remove(0);
-                }
-                one.w.yaw = atan2(flat.x, flat.z);
-                Stride { forward: 1.0, ..Stride::default() }
-            } else {
-                match (k % 4, (n / 75 + k) % 4) {
-                    // Into the wall, then along it, then back out and in at a run.
-                    (2, 0) => Stride { forward: 1.0, ..Stride::default() },
-                    (2, 1) => Stride { forward: 0.3, right: 1.0, ..Stride::default() },
-                    (2, 2) => Stride { forward: -1.0, right: -0.2, ..Stride::default() },
-                    (2, _) => {
-                        Stride { forward: 1.0, run: true, jump: n.is_multiple_of(40), ..Stride::default() }
-                    }
-                    // The avenue: walking, running and turning, jumping now and then.
-                    (_, 0) => Stride { forward: 1.0, ..Stride::default() },
-                    (_, 1) => Stride { forward: 1.0, run: true, jump: n % 33 == k, ..Stride::default() },
-                    (_, 2) => Stride { forward: 0.6, right: -0.8, run: true, ..Stride::default() },
-                    (_, _) => Stride { jump: n.is_multiple_of(45), ..Stride::default() },
-                }
+            let stride = match (n / 120, k % 4) {
+                (0 | 3, _) => Stride { forward: 1.0, ..Stride::default() },
+                (_, 1) => Stride { forward: 1.0, run: true, jump: n % 33 == k, ..Stride::default() },
+                (_, 2) => Stride { forward: 0.6, right: -0.8, run: true, ..Stride::default() },
+                (_, _) => Stride { forward: 0.8, jump: n.is_multiple_of(45), ..Stride::default() },
             };
-            if one.way.is_empty() && k % 4 != 2 {
-                one.w.turn(0.03 * sin(n as f32 * 0.05 + k as f32), 0.01 * sin(n as f32 * 0.02));
+            if !k.is_multiple_of(2) {
+                w.turn(0.03 * sin(n as f32 * 0.05 + k as f32), 0.01 * sin(n as f32 * 0.02));
             }
-            one.w.tick(&one.ground, &stride);
-            let w = &one.w;
+            w.tick(&ground, &stride);
+            stopped += u32::from(w.vel.x == 0.0 && w.grounded);
             for v in [w.feet.x, w.feet.y, w.feet.z, w.vel.x, w.vel.y, w.vel.z, w.yaw, w.pitch] {
                 fnv(&mut h, v.to_bits());
             }
             fnv(&mut h, u32::from(w.grounded));
         }
     }
-    for one in people.iter().step_by(4) {
-        assert!(one.w.feet.y > homes::level(2) - 0.1, "up the stairs: {:?}", one.ground.place(one.w.feet));
-    }
+    assert!(stopped > 100, "some walked into a wall: {stopped}");
     h
 }
 
@@ -1257,25 +884,20 @@ fn foot_golden_wasm() {
     assert_eq!(foot_hash(), FOOT_GOLDEN);
 }
 
-/// Hash of 8 cars and 4 scooters (`bc_sim::car`, the tick's and the driver's) taken from the motor
-/// pools on three strips and driven 900 ticks: away down the avenue, turning across it onto the
-/// kerbs and into the walls and posts, braking, reversing and the handbrake.
-const CARS_GOLDEN: u64 = 0xe182_b02e_1806_3bf4;
+/// Hash of 12 cars (`bc_sim::car`, the server's and the driver's) on the ring's boulevard, driven 900
+/// ticks: away down it, turning across it onto the kerbs and into the walls and posts, braking,
+/// reversing and the handbrake.
+const CARS_GOLDEN: u64 = 0xfb64_cfb5_125c_a8e1;
 
 fn cars_hash() -> u64 {
-    use bc_sim::car::{Drive, Kind, Vehicle};
-    use bc_sim::colony::pools::{POOLS, pool, pool_near};
+    use bc_sim::car::{Drive, Vehicle};
+    use bc_sim::colony::town;
     use core::f32::consts::{FRAC_PI_2, PI};
 
     let mut cars: Vec<Vehicle> = (0..12usize)
         .map(|k| {
-            let strip = (k % 3) as u8;
-            let i = (k * 5) % POOLS;
-            let (s, x) = pool(strip, i);
-            assert_eq!(pool_near(strip, s, x), Some(i), "taken at a pool");
-            let kind = if k < 8 { Kind::Car } else { Kind::Scooter };
-            let yaw = [FRAC_PI_2, FRAC_PI_2 * 3.0, 0.0, PI][k % 4];
-            Vehicle::new(kind, strip, s, x, yaw)
+            let yaw = [PI, 0.0, FRAC_PI_2, FRAC_PI_2 * 3.0][k % 4];
+            Vehicle::new(town::deck_s(town::CELL * (30.5 + k as f32)), 20.0, yaw)
         })
         .collect();
     let mut h = 0xcbf2_9ce4_8422_2325;
@@ -1315,321 +937,6 @@ fn cars_golden_native() {
 #[wasm_bindgen_test::wasm_bindgen_test]
 fn cars_golden_wasm() {
     assert_eq!(cars_hash(), CARS_GOLDEN);
-}
-
-/// Hash of six Markabs (`bc_sim::markab`, the tick's and the driver's) for 900 ticks: up the Blast
-/// Hall's back wall onto its ceiling and down again, backed up Hub Gate's terminal and dropped off
-/// it with the fan cut, boosted down the avenue into a leap and a barrel roll, slid on the
-/// handbrake, and over a wall's top: every face, corner and flight, to the bit native and wasm.
-const MARKAB_GOLDEN: u64 = 0xf7bf_243a_2e1d_c0c9;
-
-fn markab_hash() -> u64 {
-    use bc_sim::colony::frame::STRIP_WIDTH;
-    use bc_sim::colony::hall::hall;
-    use bc_sim::colony::pools::pool;
-    use bc_sim::markab::{Controls, Markab, On};
-    use bc_sim::math::atan2;
-    use core::f32::consts::FRAC_PI_2;
-
-    let r = hall();
-    let (ds, dx) = r.inward;
-    let at_the_doors = |u: f32| {
-        let (s, x) = r.front.point(u, -25.0);
-        Markab::new(r.strip, s, x, atan2(dx, -ds))
-    };
-    let (ps, px) = pool(0, 0);
-    let mut cars = [
-        at_the_doors(12.0),
-        Markab::new(0, ps, px, FRAC_PI_2),
-        Markab::new(1, STRIP_WIDTH * 0.5 - 15.0, -12_000.0, FRAC_PI_2),
-        Markab::new(2, STRIP_WIDTH * 0.5 - 15.0, -9_000.0, FRAC_PI_2),
-        at_the_doors(-35.0),
-        Markab::new(0, STRIP_WIDTH * 0.5 + 15.0, -11_000.0, 3.0 * FRAC_PI_2),
-    ];
-    let idle = Controls::default();
-    let go = Controls { throttle: 1.0, ..idle };
-    let mut h = 0xcbf2_9ce4_8422_2325;
-    let (mut faces, mut corners, mut flights) = (0, 0, 0);
-    for n in 0..900u32 {
-        for (k, m) in cars.iter_mut().enumerate() {
-            let c = match (k, n) {
-                // Up the hall's wall, along its ceiling, and back down tail first.
-                (0, 0..500) => go,
-                (0, _) => Controls { throttle: -1.0, ..idle },
-                // Backed up the terminal, held there, the fan cut, and a leap.
-                (1, 0..400) => Controls { throttle: -1.0, ..idle },
-                (1, 400..460) => idle,
-                (1, 460..700) => idle,
-                (1, _) => Controls { lift: n % 120 < 20, ..idle },
-                // Boosted down the avenue, off it, rolled and steered in the air.
-                (2, 0..90) => Controls { boost: true, ..go },
-                (2, 90..115) => Controls { lift: true, ..idle },
-                (2, 115..160) => Controls { roll: 1.0, lift: true, ..idle },
-                (2, 160..190) => Controls { throttle: 0.5, steer: -1.0, ..idle },
-                (2, _) => Controls { steer: if n % 200 < 100 { 0.6 } else { -0.6 }, ..go },
-                // Fast, then the handbrake on a turn, again and again.
-                (3, _) if n % 150 < 100 => Controls { boost: n % 150 < 40, ..go },
-                (3, _) => Controls { steer: 1.0, handbrake: true, ..idle },
-                // Up the hall's front and fast over its top.
-                (4, _) => go,
-                // Slow about the avenue's walk, into its posts and trees.
-                (_, _) => Controls { throttle: 0.4, steer: if n % 90 < 45 { 1.0 } else { -0.4 }, ..idle },
-            };
-            if k == 1 && (n == 460 || n == 640) {
-                m.toggle_fan();
-            }
-            m.tick(&c);
-            let st = m.state();
-            match st.on {
-                On::Face(nrm, s) => {
-                    faces += 1;
-                    fnv(&mut h, 1);
-                    for v in [nrm.x, nrm.y, nrm.z, s.min.x, s.min.y, s.min.z, s.max.x, s.max.y, s.max.z] {
-                        fnv(&mut h, v.to_bits());
-                    }
-                }
-                On::Corner(c) => {
-                    corners += 1;
-                    fnv(&mut h, 2);
-                    for v in [
-                        c.pivot.x, c.pivot.y, c.pivot.z, c.axis.x, c.axis.y, c.axis.z, c.angle, c.round,
-                        c.along,
-                    ] {
-                        fnv(&mut h, v.to_bits());
-                    }
-                }
-                On::Air => {
-                    flights += 1;
-                    fnv(&mut h, 3);
-                }
-            }
-            for v in [st.pos.x, st.pos.y, st.pos.z, st.rot.x, st.rot.y, st.rot.z, st.rot.w] {
-                fnv(&mut h, v.to_bits());
-            }
-            for v in
-                [st.vel.x, st.vel.y, st.vel.z, st.spin.x, st.spin.y, st.spin.z, st.wheel, st.gas, st.stopped]
-            {
-                fnv(&mut h, v.to_bits());
-            }
-            let flags = [st.fan, st.lifting, st.jets.lift, st.jets.boost, st.jets.turn];
-            fnv(&mut h, flags.iter().enumerate().map(|(i, f)| u32::from(*f) << i).sum());
-        }
-    }
-    assert!(faces > 0 && corners > 0 && flights > 0, "{faces} {corners} {flights}");
-    h
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[test]
-fn markab_golden_native() {
-    let h = markab_hash();
-    assert_eq!(h, markab_hash(), "must be reproducible within a process");
-    assert_eq!(h, MARKAB_GOLDEN, "the Markabs' hash changed: {h:#018x}");
-}
-
-#[cfg(target_arch = "wasm32")]
-#[wasm_bindgen_test::wasm_bindgen_test]
-fn markab_golden_wasm() {
-    assert_eq!(markab_hash(), MARKAB_GOLDEN);
-}
-
-/// Hash after 600 ticks of suits flying the colony's inside: launched from the inner gate, some on
-/// flight assist weaving among the towers, some falling to the floor and the roofs, firing all the
-/// while (which the colony's law ignores), and two with their grips armed, landing on the avenue
-/// and walking it, running, crouching and hopping (and, hopped off it, falling back to it braked and
-/// flared, the grip armed: the colony's gravity). The spin's pull, Coriolis, the air, the city's
-/// boxes and its ground, and every suit rolling level with its down, to the bit native and wasm.
-const INTERIOR_GOLDEN: u64 = 0x3f83_3b35_e52e_3643;
-
-fn interior_hash() -> u64 {
-    use bc_proto::buttons::{BOOST, FIRE_PRIMARY, FLIGHT_ASSIST, GRIP};
-    use bc_proto::{Faction, FrameId, InputCmd, PilotKind};
-    use bc_sim::colony::frame::{CityPos, STRIP_WIDTH};
-    use bc_sim::colony::interior::WorldKind;
-    use bc_sim::colony::transit::station_x;
-    use bc_sim::sim::Loadout;
-    use bc_sim::{Sim, SimConfig};
-    use glam::Vec3;
-
-    let mut sim = Sim::new(SimConfig {
-        target_drones: 0,
-        field_rocks: 0,
-        landmarks: 0,
-        survival: true,
-        world: WorldKind::Interior,
-        ..SimConfig::default()
-    });
-    let frames = [
-        FrameId::Argo,
-        FrameId::Altair,
-        FrameId::Antares,
-        FrameId::Algol,
-        FrameId::Argo,
-        FrameId::Canopus,
-        FrameId::Argo,
-        FrameId::Antares,
-    ];
-    let mut ids = Vec::new();
-    for (k, f) in frames.into_iter().enumerate() {
-        let id = sim.launch(f, Faction::Colonies, PilotKind::Human, &Loadout::full(f)).unwrap();
-        if k >= 6 {
-            // Over the avenue, at rest and low enough for an armed grip to catch.
-            let x = (station_x(2) + station_x(3)) * 0.5 + (k as f32 - 6.0) * 60.0;
-            let at = CityPos::new(0, x, STRIP_WIDTH * 0.5 + 24.0, 25.0);
-            let f = &mut sim.suits.flight[id.idx()];
-            f.pos = at.to_colony();
-            f.vel = Vec3::ZERO;
-        } else if k >= 3 {
-            // Over the city, low among the buildings.
-            let at =
-                CityPos::new((k % 3) as u8, -8_000.0 + k as f32 * 300.0, 1_200.0 + k as f32 * 150.0, 60.0);
-            sim.suits.flight[id.idx()].pos = at.to_colony();
-        }
-        ids.push(id);
-    }
-    for n in 0..600u32 {
-        let t = sim.next_tick();
-        for (k, id) in ids.iter().enumerate() {
-            let f = &sim.suits.flight[id.idx()];
-            let phase = (n / 60 + k as u32) % 4;
-            let yaw = bc_sim::math::sin(n as f32 * 0.01 + k as f32);
-            let aim = (f.rot * Vec3::Z + Vec3::new(0.0, yaw * 0.3, yaw * 0.2)).normalize();
-            let (buttons, thrust) = match (k, k % 2, phase) {
-                // On the city: walking, running, crouched, and a hop.
-                (6.., _, 0) => (GRIP | FLIGHT_ASSIST, [0, 0, 127]),
-                (6.., _, 1) => (GRIP | FLIGHT_ASSIST | BOOST, [60, 0, 127]),
-                (6.., _, 2) => (GRIP | FLIGHT_ASSIST, [0, -100, -127]),
-                (6.., _, _) => (GRIP | FLIGHT_ASSIST, [0, if n % 60 < 3 { 127 } else { 40 }, 40]),
-                (_, 0, 0) => (FLIGHT_ASSIST | FIRE_PRIMARY, [0, 0, 100]),
-                (_, 0, 1) => (FLIGHT_ASSIST | BOOST, [40, 0, 127]),
-                (_, 0, _) => (FLIGHT_ASSIST, [-30, 20, 0]),
-                (_, _, 0) => (0, [0, 0, 0]),
-                (_, _, _) => (FIRE_PRIMARY, [0, -60, 50]),
-            };
-            sim.set_input(
-                *id,
-                InputCmd { tick: t, view_tick_q4: t << 4, aim, thrust, buttons, ..InputCmd::default() },
-            );
-        }
-        sim.step();
-    }
-    assert_eq!(sim.projectiles.count(), 0, "weapons safe");
-    assert!(
-        ids[6..].iter().all(|id| sim.suits.anchor[id.idx()].body == bc_sim::bodies::Body::City),
-        "on the city"
-    );
-    sim.state_hash()
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[test]
-fn interior_golden_native() {
-    let h = interior_hash();
-    assert_eq!(h, interior_hash(), "must be reproducible within a process");
-    assert_eq!(h, INTERIOR_GOLDEN, "the interior's hash changed: {h:#018x}");
-}
-
-#[cfg(target_arch = "wasm32")]
-#[wasm_bindgen_test::wasm_bindgen_test]
-fn interior_golden_wasm() {
-    assert_eq!(interior_hash(), INTERIOR_GOLDEN);
-}
-
-/// Hash of the Blast Hall's live fire (`colony::hall`, the colony's law's one exception): four suits
-/// in the hall turning on its targets in turn and firing their beams, guns and missiles at them for
-/// ten seconds, one of them wandering out through the blast doors and back; the targets' tracks; and
-/// every training round that scored. The server's interior and each pilot's prediction run it alike.
-const HALL_GOLDEN: u64 = 0x5375_9024_b571_7307;
-
-fn hall_hash() -> u64 {
-    use bc_proto::buttons::{FIRE_PRIMARY, FIRE_SECONDARY, FLIGHT_ASSIST};
-    use bc_proto::events::Event;
-    use bc_proto::{Faction, FrameId, InputCmd, PilotKind};
-    use bc_sim::colony::frame::CityPos;
-    use bc_sim::colony::hall::{TARGETS, hall, in_hall, target};
-    use bc_sim::colony::interior::WorldKind;
-    use bc_sim::sim::Loadout;
-    use bc_sim::{Sim, SimConfig};
-
-    let mut sim = Sim::new(SimConfig {
-        target_drones: 0,
-        field_rocks: 0,
-        landmarks: 0,
-        survival: true,
-        world: WorldKind::Interior,
-        ..SimConfig::default()
-    });
-    let r = hall();
-    let frames = [FrameId::Argo, FrameId::Antares, FrameId::Altair, FrameId::Canopus];
-    let mut ids = Vec::new();
-    for (k, f) in frames.into_iter().enumerate() {
-        let id = sim.launch(f, Faction::Colonies, PilotKind::Human, &Loadout::full(f)).unwrap();
-        let (s, x) = r.front.point(-24.0 + 16.0 * k as f32, 18.0);
-        sim.suits.flight[id.idx()].pos = CityPos::new(r.strip, x, s, 15.0 + 4.0 * k as f32).to_colony();
-        ids.push(id);
-    }
-    let mut h = 0xcbf2_9ce4_8422_2325;
-    let from = sim.events.next_seq();
-    let mut outside = 0;
-    for n in 0..300u32 {
-        let t = sim.next_tick();
-        for (k, id) in ids.iter().enumerate() {
-            let f = &sim.suits.flight[id.idx()];
-            let aim = (target((k + n as usize / 40) % TARGETS, t, 0.0) - f.pos).normalize();
-            let pull = if (n + k as u32).is_multiple_of(4) { FIRE_PRIMARY } else { 0 };
-            let held = if k % 2 == 1 && n % 90 < 60 { FIRE_SECONDARY } else { 0 };
-            // The last wanders back toward the blast doors and out, and comes back in.
-            let thrust = if k == 3 { [0, 0, if n < 150 { -80 } else { 80 }] } else { [0; 3] };
-            sim.set_input(
-                *id,
-                InputCmd {
-                    tick: t,
-                    view_tick_q4: t << 4,
-                    aim,
-                    thrust,
-                    buttons: FLIGHT_ASSIST | pull | held,
-                    ..InputCmd::default()
-                },
-            );
-        }
-        sim.step();
-        outside += u32::from(!in_hall(sim.suits.flight[ids[3].idx()].pos));
-    }
-    assert!(outside > 30 && outside < 270, "out through the doors and back: {outside} ticks out");
-    for s in from..sim.events.next_seq() {
-        if let Some(Event::TargetHit { tick, target, shooter, .. }) = sim.events.get(s).copied() {
-            fnv(&mut h, tick);
-            fnv(&mut h, u32::from(target) << 16 | u32::from(shooter));
-        }
-    }
-    for t in (0..2_000u32).step_by(37) {
-        for i in 0..TARGETS {
-            let p = target(i, t, 0.25);
-            for v in [p.x, p.y, p.z] {
-                fnv(&mut h, v.to_bits());
-            }
-        }
-    }
-    let scored: u32 = ids.iter().map(|id| sim.stats(id.idx()).targets).sum();
-    assert!(scored > 0, "rounds scored");
-    fnv(&mut h, scored);
-    fnv(&mut h, sim.state_hash() as u32);
-    fnv(&mut h, (sim.state_hash() >> 32) as u32);
-    h
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[test]
-fn hall_golden_native() {
-    let h = hall_hash();
-    assert_eq!(h, hall_hash(), "must be reproducible within a process");
-    assert_eq!(h, HALL_GOLDEN, "the Blast Hall's hash changed: {h:#018x}");
-}
-
-#[cfg(target_arch = "wasm32")]
-#[wasm_bindgen_test::wasm_bindgen_test]
-fn hall_golden_wasm() {
-    assert_eq!(hall_hash(), HALL_GOLDEN);
 }
 
 /// Hash of the base's buildings (`bc_sim::pieces`, `content::base`): every solid each one stands as
@@ -1707,7 +1014,7 @@ fn pieces_golden_wasm() {
 /// Hash of the ring's town (`colony::town`, `docs/FREE_ROAM.md`): every box it stands as round the
 /// whole ring (blocks, lifts' feet, the canal's railings), what stands on every block, and the floor
 /// across the ring every few metres round Hub Gate.
-const TOWN_GOLDEN: u64 = 0x6276_05cb_2919_9b35;
+const TOWN_GOLDEN: u64 = 0x0e50_5a9e_1fb2_bc50;
 
 fn town_hash() -> u64 {
     use bc_sim::colony::town::{self, BlockId, BlockUse, CELLS, COLUMNS, Ground, ROUND};
@@ -1766,7 +1073,7 @@ fn town_golden_wasm() {
 
 /// Hash of the town's street life (`colony::street`, `docs/FREE_ROAM.md`, P1): every lane, and every
 /// car and everyone on foot round the whole ring at a few ticks.
-const STREET_GOLDEN: u64 = 0xbeda_4c88_7fb4_c18a;
+const STREET_GOLDEN: u64 = 0x65d6_bf90_b5ad_9981;
 
 fn street_hash() -> u64 {
     use bc_sim::colony::street::{self, Kind, LANES, Pose};
@@ -1884,7 +1191,7 @@ fn route_golden_wasm() {
 
 /// Hash of the town's census (`colony::census`, `docs/LIFE.md` 7.2): who everyone round a stretch
 /// of the ring is, and everyone on a spread of blocks and the rim walks by id.
-const CENSUS_GOLDEN: u64 = 0xe29c_5779_73b7_29de;
+const CENSUS_GOLDEN: u64 = 0x952c_9b8e_307c_017a;
 
 fn census_hash() -> u64 {
     use bc_sim::colony::census::{self, Job};
@@ -1941,7 +1248,7 @@ fn census_golden_wasm() {
 
 /// Hash of the cars parked at the town's kerbs (`colony::street::each_parked`): every one round the
 /// whole ring, and the bays a spread of points stand in.
-const PARKED_GOLDEN: u64 = 0xd2e1_e54e_7a9e_9e77;
+const PARKED_GOLDEN: u64 = 0xc401_fd2f_7e8d_c213;
 
 fn parked_hash() -> u64 {
     use bc_sim::colony::street;

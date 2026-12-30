@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use bc_client_core::gallery::gallery;
-use bc_client_core::page::{Cmd, MapAt, Radar, View, VoiceView};
+use bc_client_core::page::{Cmd, Radar, View, VoiceView};
 use serde_json::Value;
 
 fn repo(path: &str) -> String {
@@ -86,13 +86,7 @@ fn assert_sent(what: &str, read: &BTreeSet<String>, sent: &BTreeSet<String>) {
 
 /// A view with every field set, the way the game sends it.
 fn full_view() -> Value {
-    let v = View {
-        map: Some(MapAt::default()),
-        map_goal: Some("exchange"),
-        radar: Some(Radar::default()),
-        voice: Some(VoiceView::default()),
-        ..View::default()
-    };
+    let v = View { radar: Some(Radar::default()), voice: Some(VoiceView::default()), ..View::default() };
     serde_json::to_value(v).unwrap()
 }
 
@@ -107,8 +101,6 @@ fn the_page_reads_only_what_the_view_sends_and_reads_all_of_it() {
     let unread: Vec<_> = sent.difference(&read).collect();
     assert!(unread.is_empty(), "the game sends {unread:?} in the view, and web/ui.js never reads it");
 
-    let at = reads(body(&js, "function drawMap(at, goal, found)"), "at");
-    assert_sent("the map's `at`", &at, &keys(&full_view()["map"]));
     let r = reads(body(&js, "function drawRadar(r)"), "r");
     assert_sent("the radar", &r, &keys(&full_view()["radar"]));
     assert_eq!(r, keys(&full_view()["radar"]), "the radar's fields, all drawn");
@@ -130,19 +122,6 @@ fn the_page_reads_only_what_init_sends() {
         &reads(body(&js, "function renderControls(groups)"), "g"),
         &keys_of(groups),
     );
-
-    let city = &init["city"];
-    assert_sent("the city", &reads(&js, "city"), &keys(city));
-    let strips = city["strips"].as_array().unwrap();
-    let map = body(&js, "function drawMap(at, goal, found)");
-    assert_sent("a strip", &reads(map, "strip"), &keys_of(strips));
-    let districts = strips.iter().flat_map(|s| s["districts"].as_array().unwrap());
-    assert_sent("a district", &reads(map, "d"), &keys_of(districts));
-    // Places and sights are both marked as `p`.
-    let points = strips
-        .iter()
-        .flat_map(|s| s["places"].as_array().unwrap().iter().chain(s["sights"].as_array().unwrap()));
-    assert_sent("a place or a sight", &reads(map, "p"), &keys_of(points));
 }
 
 #[test]
@@ -261,9 +240,6 @@ fn every_scene_in_the_gallery_is_named_once_and_shows_something() {
         } else {
             let h = s.hangar.as_ref().unwrap_or_else(|| panic!("{}: a terminal with no hangar", s.name));
             assert!(h["view"].is_object(), "{}: the hangar has no view", s.name);
-        }
-        if s.view.terminal == "home" {
-            assert!(s.hangar.as_ref().is_some_and(|h| h["home"].is_object()), "{}: no home", s.name);
         }
         if s.view.terminal == "menu" {
             assert!(s.hangar.as_ref().is_some_and(|h| h["body"].is_object()), "{}: no body", s.name);

@@ -10,7 +10,7 @@
 //!   Row in the station language (`bc_client_core::muster`): its wall with the band and arrows to
 //!   the buildings, its walkway's lanes, an airlock door to each bay in a lit frame between hazard
 //!   posts, its lamp over the lintel, its number over it and KEEP CLEAR before it.
-//! - Its light ([`BaseView`], its own as the city has its): the Sun turned to shine down from strips
+//! - Its light ([`BaseView`], its own as the town has its): the Sun turned to shine down from strips
 //!   along the spine's casing (the deck's day, a shaft of it standing in through a building's
 //!   skylight where the tier has shadows), lamps along Bay Row and in the buildings, and a blue haze
 //!   down the drum that the far deck overhead fades into.
@@ -18,16 +18,14 @@
 use std::f32::consts::TAU;
 
 use bc_client_core::muster;
-use bc_client_core::piece_mesh::{PieceMesh, site_frame, site_mesh, site_signs};
+use bc_client_core::piece_mesh::{site_frame, site_mesh, site_signs};
 use bc_proto::presence::PersonPose;
 use bc_sim::colony::deck::{BASE, DECKS, DeckPos, local_frame};
 use bc_sim::colony::hub::{BAYS, bay_angle};
 use bc_sim::content::base::SITES;
-use bevy::asset::RenderAssetUsages;
 use bevy::camera::Exposure;
 use bevy::light::cluster::ClusterConfig;
 use bevy::light::{CascadeShadowConfigBuilder, EnvironmentMapLight, NotShadowCaster};
-use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
 
@@ -36,7 +34,7 @@ use crate::colony::{Kit, around, painted};
 use crate::gfx::Gfx;
 use crate::materials::{HullTag, Surfaces, paint};
 use crate::sky::Sun;
-use crate::station::{SignAtlas, Stations};
+use crate::station::{SignAtlas, Stations, to_mesh};
 
 /// Where the base is drawn: far above anything in the sector, and the bay.
 pub const BASE_ORIGIN: Vec3 = Vec3::new(0.0, 26_000.0, 0.0);
@@ -152,16 +150,6 @@ fn drum_kit() -> Kit {
         }
     }
     k
-}
-
-/// A building's mesh, or Bay Row's, as the client draws it.
-fn to_mesh(m: PieceMesh) -> Mesh {
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, m.positions)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, m.normals)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, m.uvs)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, m.colors)
-        .with_inserted_indices(Indices::U32(m.indices))
 }
 
 /// Builds the base (hidden till the view is on its deck): the drum's inside, Bay Row, its buildings
@@ -285,7 +273,7 @@ fn light_base(
     mut lit: Local<bool>,
 ) {
     if !view.active {
-        // Off the deck: space's Sun as `sky::setup_sky` spawns it, as the city puts it back (the
+        // Off the deck: space's Sun as `sky::setup_sky` spawns it, as the town puts it back (the
         // rest of space's light is `sky.rs`'s, which sees the view leave).
         if std::mem::take(&mut *lit) {
             for (_, mut light, mut tf) in &mut suns {

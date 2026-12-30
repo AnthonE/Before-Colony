@@ -40,7 +40,7 @@ async fn down(http: &str, name: &str) -> anyhow::Result<BotClient> {
 fn standing(dx: f32, ds: f32) -> PersonPose {
     let (x, t) = town::out_of_the_lift(0);
     PersonPose {
-        strip: RING_DECK,
+        floor: RING_DECK,
         x: x + dx,
         s: town::deck_s(t) + ds,
         grounded: true,
@@ -79,17 +79,34 @@ async fn pilots_ride_a_spoke_down_to_the_town_see_each_other_drive_and_ride_back
     // Each sees the other, by name, in Hub Gate's square.
     let seen = a.people();
     assert_eq!(seen.len(), 1, "{seen:?}");
-    assert_eq!((seen[0].1.as_str(), seen[0].2.strip), ("Pagan", RING_DECK));
+    assert_eq!((seen[0].1.as_str(), seen[0].2.floor), ("Pagan", RING_DECK));
     let want = standing(-3.0, 2.0);
     assert!((seen[0].2.x - want.x).hypot(seen[0].2.s - want.s) < 0.05, "{:?} vs {want:?}", seen[0].2);
     assert_eq!(b.people().len(), 1);
+    // (The client's clock read either side of the status: the sector ticks on while it's asked.)
+    let before = a.core.clock.server_now(a.now());
     let status = server.status();
+    let after = a.core.clock.server_now(a.now());
     assert_eq!(status["game"]["town"]["people"], 2);
     assert_eq!(status["game"]["base"]["people"], 0);
-    assert_eq!(status["game"]["city"]["people"], 0);
+    // The plaza's tick keeps the clock: within a tick of the sector's, when it was read.
+    let sector = f64::from(status["game"]["tick"].as_u64().unwrap() as u32);
+    assert!(
+        before - 2.0 < sector && sector < after + 2.0,
+        "clock {before:.1}..{after:.1} vs sector {sector}"
+    );
     let places: Vec<&str> =
         status["game"]["hangars"].as_array().unwrap().iter().filter_map(|h| h["place"].as_str()).collect();
     assert_eq!(places, ["town", "town"]);
+
+    // A kilometre in a moment isn't passed on: Maren still sees Pagan where they were.
+    b.set_pose(standing(-3.0, 1_000.0));
+    both(&mut a, &mut b, 1.0).await?;
+    let got = a.people()[0].2;
+    assert!((got.s - want.s).abs() < 0.05, "a teleport was relayed: {got:?}");
+    assert!(server.status()["game"]["poses"]["refused"].as_u64().unwrap() > 0);
+    b.set_pose(want);
+    both(&mut a, &mut b, 0.5).await?;
 
     // No boarding from the town.
     let (text, ok) = ask(&mut a, Request::Launch).await?;
@@ -303,27 +320,35 @@ async fn a_fare_is_taken_in_a_lifts_square_and_lost_up_the_lift() -> anyhow::Res
     b.set_pose(standing(-3.0, 2.0));
     both(&mut a, &mut b, 1.0).await?;
     let (lx, lt) = town::out_of_the_lift(0);
-    let tick = server.status()["game"]["tick"].as_u64().unwrap() as u32;
+    // To the rank by the lift, and a cab from it: the colony's, so the Watch minds nothing.
+    let round = |t: f32| bc_sim::colony::deck::round_from(RING_DECK, town::deck_s(lt), town::deck_s(t));
+    let cab = street::cab(false, 0).expect("a cab in the rank");
+    for (dx, ds) in [(-3.0, -12.0), (-3.0, -24.0), (cab.x - lx - 2.4, round(cab.t))] {
+        b.set_pose(standing(dx, ds));
+        both(&mut a, &mut b, 1.0).await?;
+    }
+    b.request(&Request::TakeParked { kerb: cab.kerb }).await?;
+    a.wait_until(5.0, "its place empty", |c| c.hangar.taken.kerbs().any(|k| k == cab.kerb)).await?;
+    // Somebody hailing at the same kerb, short of the lift; Pagan drives up and stops beside them.
     let mut who = None;
-    street::each_person(lx - 110.0, lx - 15.0, lt + 15.0, lt + 110.0, tick, 0.0, &mut |p| {
-        if p.pose == street::Pose::Stand {
-            who = who.or(Some(*p));
+    street::each_rider(0, &mut |r| {
+        if r.dir < 0.0 && round(r.t) > 0.0 {
+            who = who.or(Some(*r));
         }
     });
-    let p = who.expect("somebody standing in Hub Gate's square");
-    // Pagan drives over and stops beside them.
-    let (dx, ds) = (p.x + 3.0 - lx, town::deck_s(p.t) - town::deck_s(lt));
-    let steps = ((dx.hypot(ds) / 20.0).ceil() as usize).max(2);
-    for k in 0..=steps {
+    let p = who.expect("somebody hailing");
+    let (from, to) = ((cab.x - lx, round(cab.t)), (p.x + 4.5 - lx, round(p.t)));
+    let steps = 4;
+    let way = |k: usize| {
         let u = k as f32 / steps as f32;
+        standing(from.0 + (to.0 - from.0) * u, from.1 + (to.1 - from.1) * u)
+    };
+    for k in 0..=steps {
         let speed = if k == steps { 0.0 } else { 12.0 };
-        b.set_pose(PersonPose {
-            ride: RIDE_CAR,
-            speed,
-            ..standing(-3.0 + (dx + 3.0) * u, 2.0 + (ds - 2.0) * u)
-        });
+        b.set_pose(PersonPose { ride: RIDE_CAR, speed, ..way(k) });
         both(&mut a, &mut b, 0.7).await?;
     }
+    assert_eq!(b.core.hangar.heat, 0, "a cab is anyone's to drive");
     let (credits, _) = (b.core.hangar.credits(), ());
     let (text, ok) = ask(&mut b, Request::TakeFare { person: p.id }).await?;
     assert!(ok && text.starts_with("A FARE FOR "), "{text}");
@@ -336,18 +361,23 @@ async fn a_fare_is_taken_in_a_lifts_square_and_lost_up_the_lift() -> anyhow::Res
     let (text, ok) = ask(&mut b, Request::DropFare).await?;
     assert!(!ok && text.contains("square"), "{text}");
     assert_eq!(b.core.hangar.credits(), credits, "nothing paid yet");
+    // A bump the Watch hears of: a ticket. The fine, and she drives on, her fare still aboard.
+    b.request(&Request::Offence { what: bc_sim::colony::watch::Offence::Knock }).await?;
+    b.wait_until(5.0, "the Watch's word", |c| c.hangar.heat == 1).await?;
+    let (text, ok) = ask(&mut b, Request::Stopped).await?;
+    assert!(ok && text.ends_with("DRIVE ON"), "{text}");
+    b.wait_until(5.0, "nothing on her", |c| c.hangar.heat == 0).await?;
+    assert_eq!(b.core.hangar.fare, Some((to, pay)), "still aboard");
+    let credits = credits - bc_econ::wire::watch_fine(1);
     // Back to the lift's door on foot and up: the fare's left behind, back on the street.
     for k in (0..=steps).rev() {
-        let u = k as f32 / steps as f32;
-        b.set_pose(PersonPose {
-            ride: RIDE_CAR,
-            speed: 12.0,
-            ..standing(-3.0 + (dx + 3.0) * u, 2.0 + (ds - 2.0) * u)
-        });
+        b.set_pose(PersonPose { ride: RIDE_CAR, speed: 12.0, ..way(k) });
         both(&mut a, &mut b, 0.7).await?;
     }
-    b.set_pose(standing(-3.0, 2.0));
-    both(&mut a, &mut b, 0.7).await?;
+    for (dx, ds) in [(cab.x - lx - 2.4, round(cab.t)), (-3.0, -24.0), (-3.0, -12.0), (-3.0, 2.0)] {
+        b.set_pose(standing(dx, ds));
+        both(&mut a, &mut b, 1.0).await?;
+    }
     b.leave_town().await?;
     assert_eq!(b.core.hangar.fare, None);
     a.wait_until(5.0, "them back", |c| c.hangar.street.is_empty()).await?;
@@ -389,7 +419,7 @@ async fn a_pilot_rides_across_the_hub_from_one_lifts_square_to_another() -> anyh
     // Out of lift 3's door, both: each passed on, and seen by the other there.
     let (x, t) = town::out_of_the_lift(3);
     let at = |dx: f32, ds: f32| PersonPose {
-        strip: RING_DECK,
+        floor: RING_DECK,
         x: x + dx,
         s: town::deck_s(t) + ds,
         grounded: true,

@@ -6,12 +6,11 @@
 
 use glam::Vec3;
 
-use crate::vehicle::{DriverPose, Kind, Vehicle};
+use crate::vehicle::{DriverPose, Vehicle};
 use crate::walker::Walker;
 use bc_proto::presence::{PersonPose, RING_DECK};
-use bc_sim::car::RING_FLOOR;
 use bc_sim::colony::deck::{self, DECKS, DeckPos, RING};
-use bc_sim::colony::town;
+use bc_sim::colony::{street, town};
 
 pub use bc_sim::foot::DeckGround;
 
@@ -28,6 +27,21 @@ pub fn round() -> f32 {
     DECKS[RING as usize].round()
 }
 
+/// Where a new pilot wakes: a few steps out of Hub Gate's lift, clear of its pier, the boulevard rising
+/// ahead of them round the ring, its rank of cabs at the kerb and the people hailing past it, and the
+/// First Argo standing over the square. Across the ring and round it from the lift's middle, m (past its
+/// near pier, so nothing of it is in the view), and the way they face, radians left of the way −t.
+const WAKE: (f32, f32) = (-50.0, -15.5);
+const WAKE_YAW: f32 = 0.16;
+
+pub fn first_light() -> Walker {
+    let ahead = Vec3::new(WAKE_YAW.sin(), 0.0, WAKE_YAW.cos());
+    let at = DeckPos::new(RING, WAKE.0, town::deck_s(town::lift_t(0) + WAKE.1), 0.0);
+    let mut w = Walker::at(at.walker(), ahead);
+    w.grounded = true;
+    w
+}
+
 /// Just out of lift `k`'s door onto its square, facing out across it (fore, −x).
 pub fn out_of_the_lift(k: u16) -> Walker {
     let (x, t) = town::out_of_the_lift(k);
@@ -36,16 +50,13 @@ pub fn out_of_the_lift(k: u16) -> Walker {
     w
 }
 
-/// Back where they logged out down in the town, if the place's `wake` says so (its `home`
-/// `bc_sim::colony::town::WAKE_IN_TOWN`, its `x` and `s` the spot, `town::pack_spot`): standing
-/// there, facing fore. (A wake that's a home's bed is the city's.)
-pub fn woken(w: &bc_econ::wire::Wake) -> Option<Walker> {
-    (w.home == town::WAKE_IN_TOWN).then(|| {
-        let (x, t) = town::unpack_spot((w.x, w.s));
-        let mut walker = Walker::at(DeckPos::new(RING, x, town::deck_s(t), 0.0).walker(), -Vec3::X);
-        walker.grounded = true;
-        walker
-    })
+/// Back where they logged out down in the town, as the place's `wake` says (`town::pack_spot`):
+/// standing there, facing fore.
+pub fn woken(w: &bc_econ::wire::Wake) -> Walker {
+    let (x, t) = town::unpack_spot((w.x, w.s));
+    let mut walker = Walker::at(DeckPos::new(RING, x, town::deck_s(t), 0.0).walker(), -Vec3::X);
+    walker.grounded = true;
+    walker
 }
 
 /// Where a walker's feet are on the ring's floor (`s` in its round).
@@ -70,18 +81,17 @@ pub fn pose_of(w: &Walker) -> PersonPose {
     let at = feet(w);
     let flat = Vec3::new(w.vel.x, 0.0, w.vel.z).length();
     PersonPose {
-        strip: RING_DECK,
+        floor: RING_DECK,
         x: at.x,
         s: at.s,
         h: at.h,
         yaw: w.yaw,
         pitch: w.pitch,
-        roll: 0.0,
         speed: flat,
         grounded: w.grounded,
         running: flat > 5.0,
         ride: 0,
-        jets: 0,
+        strike: false,
         heat: 0,
     }
 }
@@ -135,9 +145,16 @@ pub fn way_to_lift(at: DeckPos, yaw: f32, k: Option<u16>) -> (f32, char) {
 pub const RADAR: f32 = 190.0;
 
 /// The radar of a pilot at `at` facing `yaw`: the blocks, the canal and the lifts within
-/// [`RADAR`], the Watch's cars `after` them, and where they're bound (their fare's lift `fare`,
-/// else the nearest lift). Everything from the pilot, to the half metre.
-pub fn radar(at: DeckPos, yaw: f32, after: &[Vehicle], fare: Option<u16>) -> crate::page::Radar {
+/// [`RADAR`], the Watch's cars `after` them, the people `hailing` a ride, and where they're bound
+/// (their fare's lift `fare`; else the nearest of those hailing; else the nearest lift). Everything
+/// from the pilot, to the half metre.
+pub fn radar(
+    at: DeckPos,
+    yaw: f32,
+    after: &[Vehicle],
+    fare: Option<u16>,
+    hailing: &[street::Rider],
+) -> crate::page::Radar {
     use town::BlockUse;
     let t = town::town_t(at.s);
     let q = |v: f32| (v * 2.0).round() * 0.5;
@@ -181,14 +198,21 @@ pub fn radar(at: DeckPos, yaw: f32, after: &[Vehicle], fare: Option<u16>) -> cra
     };
     let far = |p: &[f32; 2]| p[0].hypot(p[1]);
     let lifts: Vec<[f32; 2]> = (0..town::LIFTS).map(door).filter(|p| far(p) <= RADAR * 1.2).collect();
-    let nearest = (0..town::LIFTS).map(door).min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or_default();
+    let nearest = |it: &mut dyn Iterator<Item = [f32; 2]>| it.min_by(|a, b| far(a).total_cmp(&far(b)));
+    let hailing: Vec<[f32; 2]> = hailing.iter().map(|r| from(r.x, town::deck_s(r.t))).collect();
+    let goal = fare
+        .map(door)
+        .or_else(|| nearest(&mut hailing.iter().copied()))
+        .or_else(|| nearest(&mut (0..town::LIFTS).map(door)));
+    let fare = fare.is_some() || !hailing.is_empty();
     crate::page::Radar {
         yaw: (yaw * 50.0).round() / 50.0,
         blocks,
         lifts,
         watch: after.iter().map(|v| from(v.x, v.s)).filter(|p| far(p) <= RADAR * 2.0).collect(),
-        goal: fare.map_or(nearest, door),
-        fare: fare.is_some(),
+        hailing: hailing.into_iter().filter(|p| far(p) <= RADAR).collect(),
+        goal: goal.unwrap_or_default(),
+        fare,
     }
 }
 
@@ -295,7 +319,7 @@ pub fn each_parked(x: f32, s: f32, reach: f32, mut f: impl FnMut(Vehicle)) {
     bc_sim::colony::street::each_parked(x0, x1, t0, t1, &mut |p| {
         let ps = s + (p.t - t);
         if (p.x - x).hypot(ps - s) <= reach {
-            f(Vehicle::new(Kind::Car, RING_FLOOR, ps, p.x, p.yaw));
+            f(Vehicle::new(ps, p.x, p.yaw));
         }
     });
 }
@@ -310,7 +334,7 @@ pub fn kerb_of(v: &Vehicle) -> Option<u32> {
 /// (its `s` within the ring's deck's round).
 pub fn parked_car(kerb: u32) -> Option<Vehicle> {
     let p = bc_sim::colony::street::parked(kerb)?;
-    Some(Vehicle::new(Kind::Car, RING_FLOOR, town::deck_s(p.t), p.x, p.yaw))
+    Some(Vehicle::new(town::deck_s(p.t), p.x, p.yaw))
 }
 
 /// Which parked car a [`Vehicle`] from [`each_parked`] is: its street and side, and its bay round
@@ -477,38 +501,113 @@ pub fn drive(v: &mut Vehicle, d: &bc_sim::car::Drive, dt: f32, cars: &Obstacles)
     a_car
 }
 
-/// How near a stopped car someone standing in a lift's square is offered as a fare from, m (the
-/// server takes them within 12); how near a lift's step counts as its square (it allows 190); and
-/// how near the fare's lift they're set down (it allows 60).
+/// How near a stopped car someone hailing is offered as a fare from, m (the server takes them within
+/// 12); how near one is for the pilot to be told to pull up by them; and how near the fare's lift
+/// they're set down (it allows 60).
 pub const HAIL: f32 = 9.0;
-const SQUARE: f32 = 185.0;
+pub const PULL_UP: f32 = 45.0;
 pub const SET_DOWN: f32 = 45.0;
 
-/// Someone to take as a fare from a car stopped at `v`: standing in a lift's square within hail,
-/// not one of those `gone` (down, or riding with somebody).
+/// Those hailing a ride by the lift nearest `at` and the ones either side of it, but for those `gone`
+/// (down, or riding with somebody), the nearest first, each with how far off they are, m.
+pub fn hailing(at: DeckPos, gone: &[u32]) -> Vec<(street::Rider, f32)> {
+    let far = |x: f32, t: f32| (x - at.x).hypot(deck::round_from(RING, at.s, town::deck_s(t)));
+    let near = (0..town::LIFTS)
+        .min_by(|a, b| far(0.0, town::lift_t(*a)).total_cmp(&far(0.0, town::lift_t(*b))))
+        .unwrap_or(0);
+    let mut out = Vec::new();
+    for k in [near + town::LIFTS - 1, near, near + 1] {
+        street::each_rider(k % town::LIFTS, &mut |r| {
+            if !gone.contains(&r.id) {
+                out.push((*r, far(r.x, r.t)));
+            }
+        });
+    }
+    out.sort_by(|a, b| a.1.total_cmp(&b.1));
+    out
+}
+
+/// Who a car stopped at `v` could take, of those [`hailing`]. The one `offered` last stays at hand a
+/// little further out, so a car settling on its brakes at the edge of it doesn't lose them.
 pub fn fare_at_hand(
     v: &Vehicle,
-    (tick, frac): (u32, f32),
-    gone: &[u32],
-) -> Option<bc_sim::colony::street::Person> {
-    use bc_sim::colony::street;
-    let at = DeckPos::new(RING, v.x, v.s, 0.0);
-    if v.speed.abs() > 1.5 || way_to_a_lift(at, 0.0).0 > SQUARE {
-        return None;
-    }
-    let t = town::town_t(v.s);
-    let mut best: Option<(f32, street::Person)> = None;
-    street::each_person(v.x - HAIL, v.x + HAIL, t - HAIL, t + HAIL, tick, frac, &mut |p| {
-        let d = (p.x - v.x).hypot(p.t - t);
-        if p.pose == street::Pose::Stand
-            && d <= HAIL
-            && !gone.contains(&p.id)
-            && best.is_none_or(|(b, _)| d < b)
-        {
-            best = Some((d, *p));
+    hailing: &[(street::Rider, f32)],
+    offered: Option<u32>,
+) -> Option<street::Rider> {
+    let reach = |r: &street::Rider| if offered == Some(r.id) { HAIL + 2.0 } else { HAIL };
+    hailing.first().filter(|(r, d)| v.speed.abs() <= 1.5 && *d <= reach(r)).map(|(r, _)| *r)
+}
+
+/// What somebody of the town's crowd is called, given name and family's.
+pub fn person_name(id: u32) -> String {
+    use bc_sim::content::town::{FAMILY_NAMES, GIVEN_NAMES};
+    let who = bc_sim::colony::census::identity(id);
+    format!("{} {}", GIVEN_NAMES[usize::from(who.given)], FAMILY_NAMES[usize::from(who.family)])
+}
+
+/// Something in the town to go to, marked in the view: where it is on the ring's floor and how far
+/// up its mark hangs, m, and what it's called.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mark {
+    pub x: f32,
+    pub s: f32,
+    pub h: f32,
+    pub name: String,
+}
+
+/// The cab to take from `at`: the front one (nothing before it to pull out round) of the nearest rank
+/// with one, but those `taken` ([`parked_id`]).
+pub fn front_cab(at: DeckPos, taken: &[(i32, i32)]) -> Option<Vehicle> {
+    let mut best: Option<(f32, Vehicle)> = None;
+    for aft in [false, true] {
+        for lift in 0..u32::from(town::LIFTS) {
+            // (Each rank from its front: the last of its cabs is the furthest on.)
+            let front = (0..street::CABS).rev().filter_map(|j| street::cab(aft, lift * street::CABS + j));
+            let mut there = front.map(|p| Vehicle::new(town::deck_s(p.t), p.x, p.yaw));
+            let Some(v) = there.find(|v| !taken.contains(&parked_id(v))) else { continue };
+            let d = (v.x - at.x).hypot(deck::round_from(RING, at.s, v.s));
+            if best.is_none_or(|(b, _)| d < b) {
+                best = Some((d, v));
+            }
         }
-    });
-    best.map(|(_, p)| p)
+    }
+    best.map(|(_, v)| v)
+}
+
+/// [`front_cab`], marked.
+pub fn cab_mark(at: DeckPos, taken: &[(i32, i32)]) -> Option<Mark> {
+    front_cab(at, taken).map(|v| Mark { x: v.x, s: v.s, h: 2.3, name: "CAB".into() })
+}
+
+/// Somebody hailing, by what they'd pay.
+pub fn rider_mark(r: &street::Rider) -> Mark {
+    let pay = bc_econ::wire::fare_for(r.id).map_or(String::new(), |(_, pay)| format!(" · {pay} CR"));
+    Mark { x: r.x, s: town::deck_s(r.t), h: 2.5, name: format!("FARE{pay}") }
+}
+
+/// Lift `k`'s door, or the nearest lift's.
+pub fn lift_mark(at: DeckPos, k: Option<u16>) -> Mark {
+    let far = |k: u16| {
+        let (x, t) = town::out_of_the_lift(k);
+        (x - at.x).hypot(deck::round_from(RING, at.s, town::deck_s(t)))
+    };
+    let k =
+        k.unwrap_or_else(|| (0..town::LIFTS).min_by(|a, b| far(*a).total_cmp(&far(*b))).unwrap_or_default());
+    let (x, t) = town::out_of_the_lift(k);
+    Mark { x, s: town::deck_s(t), h: 3.5, name: town::lift_name(k).to_uppercase() }
+}
+
+/// Past this far round the ring a [`Mark`] is shown on the way there instead, over the road, m: the floor
+/// rises between, and its own place would be up through the ceiling.
+const MARK_FAR: f32 = 260.0;
+
+/// Where to draw `m`'s mark for a view upright at `view_s`, and how far it is from `at`, m.
+pub fn mark_seen(m: &Mark, at: DeckPos, view_s: f32) -> (Vec3, f32) {
+    let ds = deck::round_from(RING, at.s, m.s);
+    let far = (m.x - at.x).hypot(ds);
+    let (x, s, h) =
+        if ds.abs() > MARK_FAR { (0.0, at.s + MARK_FAR.copysign(ds), 6.0) } else { (m.x, m.s, m.h) };
+    (crate::town_mesh::seen_from(view_s, x, s, h).0, far)
 }
 
 /// Whether a car stopped at `v` is in lift `to`'s square, near enough its door to set a fare down.
@@ -628,14 +727,7 @@ pub fn struck_pilot(v: &Vehicle, people: &[(u16, bc_proto::presence::PersonPose)
     let circles = Obstacles::circles(v.x, v.s, v.yaw);
     people
         .iter()
-        .filter(|(id, p)| {
-            *id < bc_proto::presence::VISITOR_BASE
-                && p.strip == bc_proto::presence::RING_DECK
-                && !p.driving()
-                && !p.down()
-                && !p.seated()
-                && p.riding().is_none()
-        })
+        .filter(|(_, p)| p.floor == bc_proto::presence::RING_DECK && !p.driving() && !p.down())
         .find(|(_, p)| {
             circles.iter().any(|(cx, cs)| (cx - p.x).hypot(deck::round_from(RING, *cs, p.s)) < reach)
         })
@@ -660,7 +752,12 @@ pub fn route(spot: &str, from: Vec3) -> Option<(Vec<Vec3>, Vec3)> {
                 far(*a).total_cmp(&far(*b))
             })?;
             let (x, t) = town::out_of_the_lift(k);
-            Some((vec![near(x, t)], Vec3::X))
+            // (From along the boulevard's kerb, out onto the square first: round the lift's pier.)
+            let here = town::town_t(at.s);
+            let beside = at.x > x && deck::round_from(RING, town::deck_s(t), at.s).abs() > town::LIFT_HALF_T;
+            let mut way = if beside { vec![near(x - 3.0, here)] } else { Vec::new() };
+            way.push(near(x, t));
+            Some((way, Vec3::X))
         }
         "boulevard" => Some((vec![near(-town::BOULEVARD_HALF - 4.0, town::lift_t(0))], Vec3::X)),
         "car" => {
@@ -671,13 +768,31 @@ pub fn route(spot: &str, from: Vec3) -> Option<(Vec<Vec3>, Vec3)> {
                     best = Some((d, v));
                 }
             });
-            let (_, v) = best?;
+            let (_, mut v) = best?;
+            // (In a cab rank, its front one.)
+            if kerb_of(&v).is_some_and(street::is_cab) {
+                v = front_cab(at, &[])?;
+                v.s = at.s + deck::round_from(RING, at.s, v.s);
+            }
             // Beside its kerb side: the pavement is towards the block, away from the street's middle.
             let (fx, fs) = v.forward();
             let side = 0.5 * v.spec().width + 1.2;
             let spot = DeckPos::new(RING, v.x + fs * side, v.s - fx * side, 0.0).walker();
             let (cx, cz) = (v.x - spot.x, -v.s - spot.z);
-            Some((vec![spot], Vec3::new(cx, 0.0, cz).normalize_or_zero()))
+            // (To a cab's rank round the lift's pier: from the square, along its edge between its hedges
+            // and the pier; from the boulevard's kerb, along that.)
+            let mut way = Vec::new();
+            if kerb_of(&v).is_some_and(street::is_cab) {
+                let here = town::town_t(at.s);
+                if at.x.abs() > town::LIFT_HALF_X {
+                    let edge = (town::LIFT_HALF_X + 3.0).copysign(at.x);
+                    way.extend([near(edge, here), near(edge, town::town_t(v.s))]);
+                } else {
+                    way.push(near(spot.x, here));
+                }
+            }
+            way.push(spot);
+            Some((way, Vec3::new(cx, 0.0, cz).normalize_or_zero()))
         }
         _ => None,
     }
@@ -766,8 +881,8 @@ mod tests {
         let body = |x: f32| (Vec3::new(x - 0.2, 0.0, -s - 0.2), Vec3::new(x + 0.2, 1.8, -s + 0.2));
         let ((a0, a1), (b0, b1)) = (body(x), body(x + 1.0));
         assert!(o.hits(a0, a1) && !o.hits(b0, b1));
-        assert!(o.blocks_car(&Vehicle::new(Kind::Car, RING_FLOOR, s, x + 0.5, 0.0)));
-        assert!(!o.blocks_car(&Vehicle::new(Kind::Car, RING_FLOOR, s, x + 2.5, 0.0)));
+        assert!(o.blocks_car(&Vehicle::new(s, x + 0.5, 0.0)));
+        assert!(!o.blocks_car(&Vehicle::new(s, x + 2.5, 0.0)));
         // And across the seam, where the ring's `s` starts again.
         let seam = DeckPos::new(RING, 33.0, 4.0, 0.0);
         let mut both = Obstacles::default();
@@ -781,7 +896,7 @@ mod tests {
     fn the_radar_has_the_blocks_round_a_pilot_the_lift_they_stepped_out_of_and_whos_after_them() {
         let (x, t) = town::out_of_the_lift(0);
         let at = DeckPos::new(RING, x, town::deck_s(t), 0.0);
-        let r = radar(at, 0.4, &[], None);
+        let r = radar(at, 0.4, &[], None, &[]);
         // Home is the lift at their back; its square and the site across the line are both in it.
         assert_eq!((r.goal, r.fare), ([0.0, 0.0], false));
         assert!(r.lifts.contains(&[0.0, 0.0]) && r.lifts.len() == 1, "{:?}", r.lifts);
@@ -794,13 +909,18 @@ mod tests {
         assert!(at_hand.iter().any(|b| b[4] == 2.0), "{at_hand:?}");
         assert!(r.blocks.iter().all(|b| b[2] <= RADAR && b[3] >= -RADAR && b[0] <= RADAR && b[1] >= -RADAR));
         // A fare for the next gate is a long way round; a car of the Watch's 30 m off is on it.
-        let after = Vehicle::new(Kind::Car, RING_FLOOR, at.s + 30.0, at.x - 4.0, 0.0);
-        let r = radar(at, 0.4, &[after], Some(1));
+        let after = Vehicle::new(at.s + 30.0, at.x - 4.0, 0.0);
+        let r = radar(at, 0.4, &[after], Some(1), &[]);
         assert!(r.fare && r.goal[1].abs() > 2_000.0, "{:?}", r.goal);
         assert_eq!(r.watch, vec![[-4.0, 30.0]]);
+        // Free to take a fare: those hailing are on it, and it leads to the nearest.
+        let hailing: Vec<street::Rider> = hailing(at, &[]).into_iter().map(|(r, _)| r).collect();
+        let r = radar(at, 0.4, &[], None, &hailing);
+        assert!(r.fare && r.hailing.len() == 8, "Hub Gate's, and no other lift's: {:?}", r.hailing);
+        assert!(r.hailing.contains(&r.goal) && r.goal[0].hypot(r.goal[1]) < 50.0, "{:?}", r.goal);
         // By the canal, its water's on it.
         let quay = DeckPos::new(RING, town::CANAL.0 - 3.0, at.s + 300.0, 0.0);
-        assert!(radar(quay, 0.0, &[], None).blocks.iter().any(|b| b[4] == 4.0));
+        assert!(radar(quay, 0.0, &[], None, &[]).blocks.iter().any(|b| b[4] == 4.0));
     }
 
     #[test]
@@ -819,11 +939,11 @@ mod tests {
     }
 
     #[test]
-    fn woken_in_the_town_a_pilot_stands_where_the_server_says_and_a_bed_is_not_the_towns() {
+    fn woken_in_the_town_a_pilot_stands_where_the_server_says() {
         let (x, t) = (-60.0, 40.0);
         let (px, pt) = town::wake_spot(x, t);
-        let w = bc_econ::wire::Wake { home: town::WAKE_IN_TOWN, s: pt, x: px, storey: 0 };
-        let walker = woken(&w).expect("in the town");
+        let w = bc_econ::wire::Wake { x: px, s: pt };
+        let walker = woken(&w);
         let at = feet(&walker);
         assert!(
             (at.x - x).abs() < 0.05 && deck::round_from(RING, town::deck_s(t), at.s).abs() < 0.2,
@@ -831,7 +951,6 @@ mod tests {
         );
         let (lo, hi) = (walker.feet - Vec3::new(0.3, -0.1, 0.3), walker.feet + Vec3::new(0.3, 1.8, 0.3));
         assert!(walker.grounded && !deck::solid(RING, lo, hi));
-        assert!(woken(&bc_econ::wire::Wake { home: 77, ..w }).is_none());
     }
 
     #[test]
@@ -848,7 +967,7 @@ mod tests {
             assert_eq!(lift_in_view(&w), Some(k), "lift {k}: turned to its door");
             let p = pose_of(&w);
             let (x, t) = town::out_of_the_lift(k);
-            assert_eq!(p.strip, RING_DECK);
+            assert_eq!(p.floor, RING_DECK);
             assert!(
                 (p.x - x).abs() < 1e-3 && (p.s - town::deck_s(t)).abs() < 0.01 && p.h.abs() < 0.02,
                 "{p:?}"
@@ -968,7 +1087,7 @@ mod tests {
         }
         assert!((car.s - from.1).abs() > 20.0 && (car.x - from.0).abs() < 0.5, "{car:?}");
         let p = pose_driving(&car);
-        assert!(p.driving() && p.strip == RING_DECK && (0.0..round()).contains(&p.s));
+        assert!(p.driving() && p.floor == RING_DECK && (0.0..round()).contains(&p.s));
     }
 
     #[test]
@@ -1001,13 +1120,12 @@ mod tests {
         assert!(walk(&gone) > 3.0, "through where it stood");
         // A car left out on Hub Gate's square (nothing else about): one driven at it from behind
         // knocks against it and stops; never inside it.
-        let left =
-            Vehicle::new(Kind::Car, RING_FLOOR, town::deck_s(60.0), -100.0, std::f32::consts::FRAC_PI_2);
+        let left = Vehicle::new(town::deck_s(60.0), -100.0, std::f32::consts::FRAC_PI_2);
         let by = DeckPos::new(RING, left.x, left.s, 0.0);
         let mut square = Obstacles::default();
         square.gather(by, 25.0, &[], &[left], &[]);
         assert_eq!(square.len(), 1);
-        let mut v = Vehicle::new(Kind::Car, RING_FLOOR, left.s, left.x - 22.0, left.yaw);
+        let mut v = Vehicle::new(left.s, left.x - 22.0, left.yaw);
         let mut knocked = false;
         for _ in 0..(8.0 * 60.0) as u32 {
             let before = v.speed;
@@ -1029,8 +1147,8 @@ mod tests {
         let mut traffic = crate::traffic::Traffic::default();
         traffic.step(by, 30.0, (900, 0.0), bc_sim::DT, &[]);
         cars.gather(by, 30.0, &[], &[], traffic.cars());
-        assert!(cars.blocks_car(&Vehicle::new(Kind::Car, RING_FLOOR, by.s + 1.0, by.x, c.yaw)));
-        assert!(!cars.blocks_car(&Vehicle::new(Kind::Car, RING_FLOOR, by.s, by.x + 6.0, c.yaw)));
+        assert!(cars.blocks_car(&Vehicle::new(by.s + 1.0, by.x, c.yaw)));
+        assert!(!cars.blocks_car(&Vehicle::new(by.s, by.x + 6.0, c.yaw)));
         let w = by.walker();
         assert!(!cars.hits(w - Vec3::new(0.3, 0.0, 0.3), w + Vec3::new(0.3, 1.8, 0.3)), "no wall on foot");
     }
@@ -1056,8 +1174,7 @@ mod tests {
             let mut hit = false;
             let mut d = 20.0;
             while d > -8.0 {
-                let car =
-                    Vehicle { speed, ..Vehicle::new(Kind::Car, RING_FLOOR, s - fs * d, p.x - fx * d, p.yaw) };
+                let car = Vehicle { speed, ..Vehicle::new(s - fs * d, p.x - fx * d, p.yaw) };
                 let (dx, ds) = dodge(p.x, s, p.seed, &Mover::of(&car));
                 // How far off the car's line they are as its nose reaches them.
                 if d.abs() < 2.0 {
@@ -1073,7 +1190,7 @@ mod tests {
         let (aside, hit) = run(18.0);
         assert!(aside < 0.4 && hit, "a fast one: {aside} m aside, hit {hit}");
         // Already down, nobody's hit twice; and nobody minds a car standing still or one going away.
-        let on_them = Vehicle { speed: 18.0, ..Vehicle::new(Kind::Car, RING_FLOOR, s, p.x, p.yaw) };
+        let on_them = Vehicle { speed: 18.0, ..Vehicle::new(s, p.x, p.yaw) };
         assert!(struck(&on_them, (0, 0.0), &[], &Default::default()).is_some());
         assert!(struck(&on_them, (0, 0.0), &[p.id], &Default::default()).is_none_or(|h| h.id != p.id));
         let parked = Mover { speed: 0.0, ..Mover::of(&on_them) };
@@ -1084,71 +1201,123 @@ mod tests {
 
     #[test]
     fn a_fast_car_runs_another_pilot_down_and_a_slow_one_doesnt() {
-        use bc_proto::presence::{PersonPose, RIDE_CAR, RIDE_DOWN, RING_DECK, VISITOR_BASE};
+        use bc_proto::presence::{PersonPose, RIDE_CAR, RIDE_DOWN, RING_DECK};
         let (x, t) = town::out_of_the_lift(0);
         let s = town::deck_s(t);
         let pilot =
-            |dx: f32, ds: f32| PersonPose { strip: RING_DECK, x: x + dx, s: s + ds, ..PersonPose::default() };
+            |dx: f32, ds: f32| PersonPose { floor: RING_DECK, x: x + dx, s: s + ds, ..PersonPose::default() };
         // A car facing +x (τ/4), its nose a metre short of them.
-        let car = |speed: f32| Vehicle {
-            speed,
-            ..Vehicle::new(Kind::Car, RING_FLOOR, s, x, core::f32::consts::FRAC_PI_2)
-        };
+        let car = |speed: f32| Vehicle { speed, ..Vehicle::new(s, x, core::f32::consts::FRAC_PI_2) };
         let ahead = [(7, pilot(2.0, 0.0))];
         assert_eq!(struck_pilot(&car(HIT_SPEED + 4.0), &ahead), Some(7));
         assert_eq!(struck_pilot(&car(HIT_SPEED - 1.0), &ahead), None, "slow: only shoves past");
         assert_eq!(struck_pilot(&car(14.0), &[(7, pilot(0.0, 4.0))]), None, "beside its way");
-        // Not somebody down already, another driver, or one of the store's traders.
+        // Not somebody down already, or another driver.
         let down = PersonPose { ride: RIDE_DOWN, ..pilot(2.0, 0.0) };
         let driving = PersonPose { ride: RIDE_CAR, ..pilot(2.0, 0.0) };
-        let none = [(7, down), (8, driving), (VISITOR_BASE + 1, pilot(2.0, 0.0))];
+        let none = [(7, down), (8, driving)];
         assert_eq!(struck_pilot(&car(14.0), &none), None);
     }
 
     #[test]
-    fn a_fare_hails_a_car_stopped_in_a_lifts_square_and_is_set_down_at_another() {
-        use bc_sim::colony::street;
+    fn a_fare_hails_from_the_kerb_and_is_set_down_at_another_lift() {
         let (x, t) = town::out_of_the_lift(0);
-        let mut who = None;
-        street::each_person(x - 110.0, x - 15.0, t + 15.0, t + 110.0, 0, 0.0, &mut |p| {
-            if p.pose == street::Pose::Stand {
-                who = who.or(Some(*p));
-            }
-        });
-        let p = who.expect("somebody standing in Hub Gate's square");
-        let car = |dx: f32, speed: f32| Vehicle {
+        let at = DeckPos::new(RING, x, town::deck_s(t), 0.0);
+        let all = hailing(at, &[]);
+        // Hub Gate's eight, then its neighbours' (three kilometres round either way).
+        assert!(all.len() == 24 && all[7].1 < 120.0 && all[8].1 > 2_900.0, "{all:?}");
+        let r = all[0].0;
+        let car = |off: f32, speed: f32| Vehicle {
             speed,
-            ..Vehicle::new(Kind::Car, RING_FLOOR, town::deck_s(p.t), p.x + dx, 0.0)
+            ..Vehicle::new(town::deck_s(r.t), r.x - r.x.signum() * off, 0.0)
         };
-        assert_eq!(fare_at_hand(&car(4.0, 0.0), (0, 0.0), &[]).map(|f| f.id), Some(p.id));
-        assert!(fare_at_hand(&car(4.0, 8.0), (0, 0.0), &[]).is_none(), "driving past");
-        assert!(fare_at_hand(&car(4.0, 0.0), (0, 0.0), &[p.id]).is_none_or(|f| f.id != p.id), "gone already");
-        // Out of any square, nobody hails: a park's standers aren't fares.
-        let mut in_a_park = None;
-        street::each_person(
-            -900.0,
-            900.0,
-            8.0 * town::DISTRICT + 300.0,
-            8.0 * town::DISTRICT + 900.0,
-            0,
-            0.0,
-            &mut |q| {
-                if q.pose == street::Pose::Stand {
-                    in_a_park = in_a_park.or(Some(*q));
-                }
-            },
+        let by = |v: &Vehicle, gone: &[u32]| {
+            fare_at_hand(v, &hailing(DeckPos::new(RING, v.x, v.s, 0.0), gone), None).map(|r| r.id)
+        };
+        // In the kerb's lane, stopped; not driving past, not from the next lane, nor somebody gone.
+        assert_eq!(by(&car(4.5, 0.0), &[]), Some(r.id));
+        assert_eq!(by(&car(4.5, 8.0), &[]), None, "driving past");
+        assert_eq!(by(&car(11.0, 0.0), &[]), None, "a lane out");
+        assert_ne!(by(&car(4.5, 0.0), &[r.id]), Some(r.id), "gone already");
+        // Once offered, not lost for settling a little back from the edge of it.
+        let edge = car(HAIL + 1.0, 0.0);
+        let near = hailing(DeckPos::new(RING, edge.x, edge.s, 0.0), &[]);
+        assert!(
+            fare_at_hand(&edge, &near, None).is_none() && fare_at_hand(&edge, &near, Some(r.id)).is_some()
         );
-        let q = in_a_park.expect("somebody standing in Garden Gate's parks");
-        let by = Vehicle::new(Kind::Car, RING_FLOOR, town::deck_s(q.t), q.x + 3.0, 0.0);
-        assert!(fare_at_hand(&by, (0, 0.0), &[]).is_none());
+        assert!(person_name(r.id).contains(' '));
         // Set down by the lift they asked for: the next gate's, stopped, and only there.
         let (lx, lt) = town::out_of_the_lift(1);
-        let at_tower_hill = Vehicle::new(Kind::Car, RING_FLOOR, town::deck_s(lt) + 20.0, lx - 20.0, 0.0);
+        let at_tower_hill = Vehicle::new(town::deck_s(lt) + 20.0, lx - 20.0, 0.0);
         assert!(fare_is_there(&at_tower_hill, 1) && !fare_is_there(&at_tower_hill, 0));
         assert!(!fare_is_there(&Vehicle { speed: 9.0, ..at_tower_hill }, 1));
         let (far, _) = way_to_lift(DeckPos::new(RING, x, town::deck_s(t), 0.0), 0.0, Some(1));
         assert!((far - town::ROUND / 6.0).abs() < 1.0, "a gate to the next: {far} m");
         assert_eq!((town::lift_name(0), town::lift_name(1)), ("HUB GATE", "TOWER HILL"));
+    }
+
+    /// A new pilot wakes with it all ahead: clear of every wall, the rank and the people hailing past it
+    /// in the view, and nothing of the lift's pier between.
+    #[test]
+    fn a_new_pilot_wakes_looking_up_the_boulevard_at_the_cabs() {
+        let w = first_light();
+        let at = feet(&w);
+        assert!(town::stands_clear(at.x, town::town_t(at.s)), "{at:?}");
+        let look = Vec3::new(w.yaw.sin(), 0.0, w.yaw.cos());
+        // Whether anything stands `p` (across, on) from them at the height of their eye.
+        let blocked = |p: Vec3| {
+            let q = Vec3::new(at.x + p.x, 1.65, -at.s + p.z);
+            deck::solid(RING, q - Vec3::splat(0.05), q + Vec3::splat(0.05))
+        };
+        // Nothing of the lift's pier or of a stall close by in the view, from edge to edge of a wide
+        // window.
+        for deg in -45..=45 {
+            let way = glam::Quat::from_rotation_y((deg as f32).to_radians()) * look;
+            for k in 1..20 {
+                assert!(!blocked(way * k as f32), "a wall {k} m off, {deg} degrees round");
+            }
+        }
+        let sees = |x: f32, s: f32, half: f32| {
+            let to = Vec3::new(x - at.x, 0.0, -deck::round_from(RING, at.s, s));
+            let clear = (1..60).all(|k| !blocked(to * (k as f32 / 60.0)));
+            clear && look.dot(to.normalize()) > half.to_radians().cos()
+        };
+        for k in 1..street::CABS {
+            let c = street::cab(false, k).unwrap();
+            assert!(sees(c.x, town::deck_s(c.t), 40.0), "cab {k}");
+        }
+        // The First Argo, as far as its plinth.
+        use bc_sim::colony::square;
+        let plan = square::Plan::of(square::FIRST_ARGO).unwrap();
+        let (x, t) = plan.at(square::COURT.0, square::COURT.1 - square::PLINTH.0 - 0.3);
+        assert!(sees(x, town::deck_s(t), 36.0), "the First Argo");
+        let ahead = |(r, _): &&(street::Rider, f32)| r.dir < 0.0 && r.t > 0.5 * town::ROUND;
+        let riders = hailing(at, &[]);
+        let seen =
+            riders.iter().filter(ahead).filter(|(r, d)| *d < 90.0 && sees(r.x, town::deck_s(r.t), 26.0));
+        assert_eq!(seen.count(), 2, "{riders:?}");
+        // The nearest cab's mark, and one far round the ring drawn over the road on the way there.
+        let cab = cab_mark(at, &[]).unwrap();
+        assert!(mark_seen(&cab, at, at.s).1 < 40.0, "{cab:?}");
+        let front = street::cab(false, street::CABS - 1).unwrap();
+        assert!((cab.s - town::deck_s(front.t)).abs() < 0.1, "the front of the rank: {cab:?}");
+        let (p, far) = mark_seen(&lift_mark(at, Some(1)), at, at.s);
+        assert!(far > 3_000.0 && p.length() < 300.0 && p.y < 40.0, "{p:?} {far}");
+    }
+
+    /// The guide's ways to a cab and back to the lift go round the lift's pier.
+    #[test]
+    fn the_way_to_the_rank_and_back_is_clear() {
+        let mut w = first_light();
+        for spot in ["car", "lift", "car", "lift", "boulevard", "car", "lift"] {
+            let (way, facing) = route(spot, w.feet).unwrap();
+            let mut g = crate::walker::Guide::new(way, Some(facing));
+            for _ in 0..30 * 60 {
+                let stride = g.steer(&mut w, bc_sim::DT);
+                w.step(&GROUND, &stride, bc_sim::DT);
+            }
+            assert!(g.arrived(), "{spot}: stuck at {:?}", feet(&w));
+        }
     }
 
     #[test]

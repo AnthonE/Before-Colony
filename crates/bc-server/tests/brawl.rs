@@ -63,7 +63,7 @@ fn open_ground() -> (f32, f32) {
 
 /// Standing on the town's floor `dx` across and `ds` round from `at`, facing `yaw`.
 fn standing(at: (f32, f32), dx: f32, ds: f32, yaw: f32) -> PersonPose {
-    PersonPose { strip: RING_DECK, x: at.0 + dx, s: at.1 + ds, yaw, grounded: true, ..PersonPose::default() }
+    PersonPose { floor: RING_DECK, x: at.0 + dx, s: at.1 + ds, yaw, grounded: true, ..PersonPose::default() }
 }
 
 /// The way that faces from `a` to `b` (the walker's yaw: 0 faces −s, τ/4 faces +x).
@@ -86,7 +86,7 @@ async fn all(bots: &mut [&mut BotClient], secs: f64) -> anyhow::Result<()> {
 async fn walk_out(bots: &mut [(&mut BotClient, PersonPose)]) -> anyhow::Result<()> {
     let (lx, lt) = town::out_of_the_lift(0);
     let from =
-        PersonPose { strip: RING_DECK, x: lx, s: town::deck_s(lt), grounded: true, ..PersonPose::default() };
+        PersonPose { floor: RING_DECK, x: lx, s: town::deck_s(lt), grounded: true, ..PersonPose::default() };
     for k in 1..=8 {
         let u = k as f32 / 8.0;
         for (b, to) in bots.iter_mut() {
@@ -172,8 +172,7 @@ async fn blows_put_a_pilot_down_for_all_to_see_and_one_more_carries_them_up() ->
     a.wait_until(5.0, "an answer", |c| c.hangar.notes.len() > n).await?;
     let (text, ok) = note_since(&a, n).unwrap();
     assert!(!ok && text.contains("JUST GOT HERE"), "{text}");
-    // A blow at one of the store's traders: nothing. From metres off where Maren stands: refused.
-    a.request(&strike(bc_proto::presence::VISITOR_BASE + 1, &pa)).await?;
+    // From metres off where Maren stands: refused.
     all(&mut [&mut a, &mut b, &mut c], SHIELD_SECS).await?;
     let n = a.core.hangar.notes.len();
     let far = PersonPose { x: pa.x - 6.0, ..pa };

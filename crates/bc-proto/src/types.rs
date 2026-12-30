@@ -304,23 +304,20 @@ pub const RIDER_VEL_BITS: u32 = 10;
 /// The body a suit stands on, is in the grip of, or is parked on, as the wire names it. Its pose
 /// never travels: rocks come from the Welcome's field and don't move, landmarks and the bays are
 /// compiled content whose pose is a closed form in the tick (`bc_sim::bodies`,
-/// `bc_sim::colony::hub`), and the colony's city stands still in an interior sector's frame.
+/// `bc_sim::colony::hub`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BodyRef {
     /// An asteroid of the field, by index.
     Rock(u16),
     /// A landmark of the sector (`bc_sim::content::landmarks`), by index.
     Landmark(u8),
-    /// The colony's inside: its floor, its city and its end caps (only in an interior sector,
-    /// whose frame is the colony's own).
-    City,
     /// A pilot's bay on the colony's bay ring, by number: a launching suit rides its catapult's
-    /// cradle there until its pilot lets go (only outside the colony).
+    /// cradle there until its pilot lets go.
     Bay(u8),
 }
 
 impl BodyRef {
-    /// The kind: 0 a rock, 1 a landmark, 2 the city, 3 a bay.
+    /// The kind: 0 a rock, 1 a landmark, 3 a bay (2 was the retired cylinder's city).
     pub const KIND_BITS: u32 = 2;
     /// The most bits [`write`](Self::write) takes (a rock's).
     pub const MAX_BITS: usize = (Self::KIND_BITS + ROCK_BITS) as usize;
@@ -331,20 +328,17 @@ impl BodyRef {
             + match self {
                 BodyRef::Rock(_) => ROCK_BITS as usize,
                 BodyRef::Landmark(_) => LANDMARK_BITS as usize,
-                BodyRef::City => 0,
                 BodyRef::Bay(_) => BAY_BITS as usize,
             }
     }
 
     /// How far from the body's origin a rider can be on each axis, m: past the largest rock's
-    /// surface or the largest landmark's, by more than a grip lets a suit fly off; anywhere
-    /// between the colony's end caps (16 km from its middle) for the city; well round a bay's
-    /// cradle, where its rider stands still.
+    /// surface or the largest landmark's, by more than a grip lets a suit fly off; well round a
+    /// bay's cradle, where its rider stands still.
     pub fn local_max(self) -> f32 {
         match self {
             BodyRef::Rock(_) | BodyRef::Bay(_) => 256.0,
             BodyRef::Landmark(_) => 1_024.0,
-            BodyRef::City => 16_384.0,
         }
     }
 
@@ -354,7 +348,6 @@ impl BodyRef {
         match self {
             BodyRef::Rock(_) | BodyRef::Bay(_) => 15,
             BodyRef::Landmark(_) => 17,
-            BodyRef::City => 21,
         }
     }
 
@@ -368,7 +361,6 @@ impl BodyRef {
                 w.write_bits(1, Self::KIND_BITS);
                 w.write_bits(u32::from(k).min((1 << LANDMARK_BITS) - 1), LANDMARK_BITS);
             }
-            BodyRef::City => w.write_bits(2, Self::KIND_BITS),
             BodyRef::Bay(n) => {
                 w.write_bits(3, Self::KIND_BITS);
                 w.write_bits(u32::from(n).min((1 << BAY_BITS) - 1), BAY_BITS);
@@ -376,14 +368,13 @@ impl BodyRef {
         }
     }
 
-    /// Reads a body reference. Whether the body exists in this sector (a bay is 1..=99, and
-    /// outside the colony) is the client's to check.
+    /// Reads a body reference. Whether the body exists in this sector (a bay is 1..=99) is the client's to check.
     pub fn read(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
         match r.read_bits(Self::KIND_BITS) {
             0 => Ok(BodyRef::Rock(r.read_bits(ROCK_BITS) as u16)),
             1 => Ok(BodyRef::Landmark(r.read_bits(LANDMARK_BITS) as u8)),
-            2 => Ok(BodyRef::City),
-            _ => Ok(BodyRef::Bay(r.read_bits(BAY_BITS) as u8)),
+            3 => Ok(BodyRef::Bay(r.read_bits(BAY_BITS) as u8)),
+            _ => Err(DecodeError::Invalid),
         }
     }
 }
@@ -399,7 +390,6 @@ mod tests {
             BodyRef::Rock(1_022),
             BodyRef::Rock(1_023),
             BodyRef::Landmark(0),
-            BodyRef::City,
             BodyRef::Bay(1),
             BodyRef::Bay(99),
             BodyRef::Bay(127),
@@ -413,16 +403,11 @@ mod tests {
             assert_eq!(BodyRef::read(&mut BitReader::new(&buf)), Ok(b));
         }
         assert_eq!(
-            (
-                BodyRef::Rock(5).bits(),
-                BodyRef::Landmark(5).bits(),
-                BodyRef::City.bits(),
-                BodyRef::Bay(5).bits()
-            ),
-            (12, 6, 2, 9)
+            (BodyRef::Rock(5).bits(), BodyRef::Landmark(5).bits(), BodyRef::Bay(5).bits()),
+            (12, 6, 9)
         );
         // Every kind places a rider to the same 1.5625 cm.
-        for b in [BodyRef::Rock(0), BodyRef::Landmark(0), BodyRef::City, BodyRef::Bay(1)] {
+        for b in [BodyRef::Rock(0), BodyRef::Landmark(0), BodyRef::Bay(1)] {
             let step = crate::quant::signed_step(b.local_max(), b.local_bits());
             assert!((step - 0.015_625).abs() < 1e-6, "{b:?}: {step}");
         }

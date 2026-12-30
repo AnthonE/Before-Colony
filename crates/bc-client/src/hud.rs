@@ -243,7 +243,7 @@ pub struct HitMarker;
 const HIT_MARKER_S: f64 = 0.22;
 
 /// A rung of the pitch ladder (its pitch, degrees; 0 the horizon), drawn in the cockpit where
-/// there's a down: inside the colony, and on a body.
+/// there's a down: on a body.
 #[derive(Component)]
 pub struct Rung(i8);
 
@@ -785,12 +785,11 @@ fn special_row(spec: &FrameSpec, o: &OwnState, asked: bool) -> Option<Row> {
     )
 }
 
-/// What the HUD last explained, and when, so it says each once a while: a trigger pulled where
-/// weapons are safe, a shot at a pilot the colony's reach shelters; and which side of the reach's
+/// What the HUD last explained, and when, so it says each once a while: a shot at a pilot the
+/// colony's reach shelters; and which side of the reach's
 /// line the pilot was on (`None`: not flying in space under open space), to say when they cross.
 #[derive(Default)]
 pub struct Said {
-    safe: f64,
     sheltered: f64,
     open: Option<bool>,
 }
@@ -934,30 +933,6 @@ pub fn update_hud(
                 let alt = view.and_then(|v| v.ground).map_or(0.0, |g| g.height - STANCE);
                 format!("ALOFT\nALT {:.0} m", alt.max(0.0))
             }
-            // Inside the colony, flying free: hovering (flight assist holds the suit up) or falling
-            // to land (the grip armed), how high over what's under it, and how fast it climbs or
-            // sinks.
-            Footing::Free if core.inside() => {
-                let p = s.pos;
-                let up = bc_sim::colony::frame::up_at(p);
-                let alt = bc_sim::colony::interior::ground_under(p).map_or(0.0, |g| (g - STANCE).max(0.0));
-                let vs = s.vel.dot(up);
-                let (word, arrow) = if grip {
-                    (if alt < 30.0 { "LANDING" } else { "FALLING" }, if vs < -0.5 { "v" } else { " " })
-                } else {
-                    (
-                        "HOVER",
-                        if vs > 0.5 {
-                            "^"
-                        } else if vs < -0.5 {
-                            "v"
-                        } else {
-                            "="
-                        },
-                    )
-                };
-                format!("{word}\nALT {alt:.0} m\n{arrow}{:.0} m/s", vs.abs())
-            }
             Footing::Free if grip => "GRIP ARMED".to_string(),
             Footing::Free if locked.is_some() => "LOCKED ON".to_string(),
             Footing::Free => String::new(),
@@ -1081,30 +1056,11 @@ pub fn update_hud(
 
         // --- Arms: the weapons as a table, the special, the lock, the Orrery, the rack. ---
         let mut cures = Vec::new();
-        // Inside the colony nothing fires, by its law and the sector's, but in the Blast Hall.
-        let safe = core.welcome.is_some_and(|wl| wl.interior)
-            && !core.own_view().is_some_and(|v| bc_sim::colony::hall::weapons_free(v.pos));
-        // A trigger pulled where nothing fires: why, there and then, not only the heading's word (a
-        // dead trigger with no reason reads as a bug, or as the game saying no).
         let trigger = controls.buttons & (FIRE_PRIMARY | FIRE_SECONDARY) != 0;
-        if safe && trigger && now - said.safe > 6.0 {
-            said.safe = now;
-            ui.toast(
-                "WEAPONS SAFE · A SHOT IN A PRESSURE HULL STOPS A STRIP · THE BLAST HALL IS WEAPONS FREE",
-            );
-        }
-        if core.welcome.is_some_and(|wl| wl.interior) {
-            (r.arms.title, r.arms.title_tone) = if safe {
-                ("WEAPONS SAFE".into(), Tone::Dim)
-            } else {
-                let hits = core.world.my_target_hits;
-                (format!("WEAPONS FREE · TRAINING ROUNDS · TARGETS {hits}"), Tone::Amber)
-            };
-        }
         // In space under open space (`bc_sim::colony::reach`): which side of the colony's reach the
         // pilot is on and how far its line is, said again as they cross it; and why a trigger
         // pulled on a pilot it shelters harms nobody.
-        let flying = core.own_view().filter(|v| v.alive && !core.welcome.is_some_and(|wl| wl.interior));
+        let flying = core.own_view().filter(|v| v.alive);
         match flying
             .and_then(|v| bc_client_core::instruments::reach_heading(world.law, v.pos).map(|h| (v, h)))
         {
@@ -1162,9 +1118,8 @@ pub fn update_hud(
                 None
             };
             // Not ready: why (the cause on its row, what to do about it in the notes:
-            // `bc_client_core::holdup`). Inside the colony the heading says it once for all.
-            let why = holdup(spec, &o, slot, safe, core.predict.stagger > 0, world.hand_holding())
-                .filter(|h| *h != Holdup::Safe);
+            // `bc_client_core::holdup`).
+            let why = holdup(spec, &o, slot, core.predict.stagger > 0, world.hand_holding());
             let (state, state_tone) = match why {
                 Some(h) => {
                     let words = h.words();
@@ -1304,9 +1259,7 @@ pub fn update_hud(
                 s.body == bc_proto::BodyRef::Landmark(bc_sim::content::landmarks::DOCKING_HUB)
             });
             sv.push('\n');
-            sv.push_str(if core.hangar.trainer {
-                "ON THE GANTRY  ENTER: climb out"
-            } else if survival && on_hub {
+            sv.push_str(if survival && on_hub {
                 "ON THE DECK HATCH  ENTER: into your bay"
             } else if survival {
                 "IN THE DOCK  ENTER: into your bay"
@@ -1415,11 +1368,9 @@ pub fn update_hud(
     lurk.cover = cover_now;
     lurk.hits_taken = world.hits_taken;
     // The grip let go, still armed: on purpose, climbing out of it on the thrusters or changing
-    // form, or of its own accord (too fast, the rock gone, blown off). (Inside the colony an armed
-    // grip off the ground is a fall, which lands by itself.)
+    // form, or of its own accord (too fast, the rock gone, blown off).
     if feet.footing == Footing::Free
         && grip
-        && !core.inside()
         && let Some((was, body)) = lurk.footing.filter(|f| f.0 != Footing::Free)
     {
         let form = &core.predict.form;
@@ -1469,11 +1420,7 @@ pub fn update_hud(
             (format!("LAND {:.0} m {:.1} m/s", h.height.max(0.0), h.speed), AMBER)
         }
     });
-    // (Inside the colony, its city is a body like any: no hull spins under the suit.)
-    let hull = grip
-        && feet.footing == Footing::Free
-        && !core.predict.interior()
-        && own_now.is_some_and(|p| off_the_hull(p) < HULL_NEAR);
+    let hull = grip && feet.footing == Footing::Free && own_now.is_some_and(|p| off_the_hull(p) < HULL_NEAR);
     let signed_in = core.welcome.is_some_and(|w| w.signed_in);
     // Out of the suit: the pilot ejected from it (`Event::Eject`), or blew it up.
     let (ejected, blown) = if own.is_some_and(|o| !o.alive) { world.my_loss() } else { (false, false) };
@@ -1688,21 +1635,18 @@ pub fn update_hud(
             .filter(|_| o.held != NO_CHUNK)
             .map_or(0, |c| c.desc.mass_kg * PRICE[material(c.desc.kind)]);
         if survival {
-            // Home is always marked: at rest inside the dock's ring of lights, Enter. Inside the
-            // colony that's the inner gate's ring, and for a trainer its gantry in the Blast Hall.
-            // Coming in, it says to come to rest: there, as docked, Enter docks (anywhere else
-            // it's the radio's, `bc_client_core::dock`).
-            let home = bc_client_core::dock::home(core);
-            let (at, name) = (home.at(), home.name());
-            let d = km(at.distance(own_pos));
+            // Home is always marked: at rest inside the dock's ring of lights, Enter. Coming in, it
+            // says to come to rest: there, as docked, Enter docks (anywhere else it's the radio's,
+            // `bc_client_core::dock`).
+            let d = km(DOCK_CENTER.distance(own_pos));
             let text = if o.flags & own_flags::DOCKED != 0 {
-                format!("{name} {d}  ENTER: {}", home.verb())
-            } else if home.near(own_pos) {
-                format!("{name} {d}  {}: ENTER", home.rest())
+                format!("DOCK {d}  ENTER: home")
+            } else if bc_client_core::dock::near(own_pos) {
+                format!("DOCK {d}  AT REST IN ITS RING: ENTER")
             } else {
-                format!("{name} {d}")
+                format!("DOCK {d}")
             };
-            dock_at = Some((at, text));
+            dock_at = Some((DOCK_CENTER, text));
         } else if cargo_value + held_value > 0 {
             dock_at = Some((
                 DOCK_CENTER,
@@ -1881,8 +1825,7 @@ pub fn keep_clear_of_panels(
 /// Sizes the [`SpreadRing`] to the widest cone of the suit's guns (`bc_sim::tuning::scatter`), as
 /// the camera draws it round the aim; hidden without a gun that spreads, or one so tight the
 /// crosshair covers it.
-/// The pitch ladder in the cockpit wherever there's a down (inside the colony: the spin's; on a
-/// body: its ground's): the horizon across the view and a rung every 10°, rolled as the view is,
+/// The pitch ladder in the cockpit wherever there's a down (on a body: its ground's): the horizon across the view and a rung every 10°, rolled as the view is,
 /// so a pilot flying from the seat always knows which way is down.
 pub fn update_horizon(
     game: NonSend<GameClient>,
@@ -1893,9 +1836,7 @@ pub fn update_horizon(
     let game = game.borrow();
     let core = &game.core;
     let view = core.own_view().filter(|v| v.alive && chase.cockpit());
-    let up = view.and_then(|v| {
-        if core.inside() { Some(bc_sim::colony::frame::up_at(v.pos)) } else { v.ground.map(|g| g.up) }
-    });
+    let up = view.and_then(|v| v.ground).map(|g| g.up);
     let shown = camera.single().ok().zip(up).zip(view);
     for (rung, mut node, mut tf, mut vis) in &mut rungs {
         let Some((((cam, cam_tf), up), _)) = shown else {
@@ -1934,8 +1875,7 @@ pub fn update_horizon(
     }
 }
 
-/// Flashes the hit marker round the reticle as a shot of the pilot's lands (on a suit, or one of
-/// the Blast Hall's targets), growing a little as it fades.
+/// Flashes the hit marker round the reticle as a shot of the pilot's lands on a suit, growing a little as it fades.
 pub fn update_hit_marker(
     time: Res<crate::view::VisTime>,
     strikes: Res<crate::view::Strikes>,

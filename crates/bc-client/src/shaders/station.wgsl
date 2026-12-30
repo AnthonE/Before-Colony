@@ -73,7 +73,7 @@ fn hash2(p: vec2<f32>) -> f32 {
     return fract((q.x + q.y) * q.z);
 }
 
-// A pulse train filtered by a box (as the city's `f_pulse`): the share of a footprint `w` wide (in
+// A pulse train filtered by a box: the share of a footprint `w` wide (in
 // periods) about `x` that falls in [a, b] of each unit period. A grid seen from afar is its
 // average, not moiré.
 fn pulse(x: f32, a: f32, b: f32, w: f32) -> f32 {

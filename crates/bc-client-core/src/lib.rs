@@ -9,7 +9,6 @@
 //! [`ClientCore::poll_inputs`] returns.
 
 pub mod aimpoint;
-pub mod avatar;
 pub mod base;
 pub mod baselines;
 pub mod bay;
@@ -19,32 +18,23 @@ pub mod brains;
 pub mod brawl;
 pub mod chart;
 pub mod chase;
-pub mod city;
-pub mod city_atlas;
-pub mod city_mesh;
-pub mod city_nav;
 pub mod clock;
 pub mod controls;
-pub mod course;
 pub mod crowd;
 pub mod dock;
 pub mod doubletap;
 pub mod figure;
-pub mod floor;
 pub mod gait;
 pub mod gallery;
 pub mod hangar;
 pub mod hints;
 pub mod holdup;
-pub mod homes;
 pub mod inputs;
 pub mod instruments;
 pub mod interp;
 pub mod life;
 pub mod life_mesh;
 pub mod lockon;
-pub mod markab;
-pub mod markab_mesh;
 pub mod muster;
 pub mod nav;
 pub mod objectives;
@@ -59,10 +49,8 @@ pub mod ring_deck;
 pub mod salvage;
 pub mod session;
 pub mod settings;
-pub mod showcase_city;
-pub mod showcase_markab;
-pub mod sights;
 pub mod sphere;
+pub mod square_mesh;
 pub mod station;
 pub mod surface;
 pub mod tags;
@@ -71,7 +59,6 @@ pub mod terminal;
 pub mod town;
 pub mod town_mesh;
 pub mod traffic;
-pub mod tram;
 pub mod upright;
 pub mod vehicle;
 pub mod voice;
@@ -184,12 +171,8 @@ pub struct Welcome {
     pub survival: bool,
     /// Anime flight rules: the tank is a boost gauge that fills back up.
     pub anime: bool,
-    /// The colony is open: the bay's airlock leads to the cap lifts and down into its city.
-    pub colony: bool,
     /// How many of the compiled landmarks the sector has (no more than this build knows of).
     pub landmarks: u8,
-    /// The sector is the colony's inside (the pilot flew in through the inner gate).
-    pub interior: bool,
     /// Open space (`bc_sim::colony::reach::Law::OpenSpace`): past the colony's reach pilots harm
     /// pilots of any side, inside it none.
     pub open_space: bool,
@@ -226,7 +209,7 @@ pub struct ClientStats {
     pub parts: u64,
     pub packets_sent: u64,
     pub last_snapshot_at: f64,
-    /// When the last of the pilot's own snapshots came (not a spectator's), local s.
+    /// When the last of the pilot's own snapshots came, local s.
     pub last_own_snapshot_at: Option<f64>,
     /// Prediction error at the most recent reconciled tick, m.
     pub prediction_error: f32,
@@ -283,6 +266,10 @@ pub struct ClientCore {
     pub true_aim: bool,
     /// The own suit as drawn, between frames.
     drawn: own::Drawn,
+    hub: clock::HubClock,
+    /// The pilot's launch is going on, from the cradle to the end of the shot of it: the docking hub is
+    /// drawn on the own suit's clock ([`clock::HubClock`]). The page's to say.
+    pub launch_watched: bool,
     /// Felt acceleration between the last two snapshots, g: the reading while the Orrery flies the suit
     /// (and the prediction, flying the pilot's commands, is beside the point).
     heard_g: f32,
@@ -325,6 +312,8 @@ impl ClientCore {
             last_cmd: InputCmd::default(),
             true_aim: false,
             drawn: own::Drawn::default(),
+            hub: clock::HubClock::default(),
+            launch_watched: false,
             heard_g: 0.0,
             plaza: plaza::PlazaView::default(),
             pose: None,
@@ -342,7 +331,7 @@ impl ClientCore {
         Some(buf[..n].to_vec())
     }
 
-    /// On foot in the colony: where the pilot is now (`None`: not in the city, so nothing to send).
+    /// On foot in the colony: where the pilot is now (`None`: in the bay or flying, so nothing to send).
     pub fn set_pose(&mut self, pose: Option<PersonPose>) {
         self.pose = pose;
     }
@@ -365,36 +354,21 @@ impl ClientCore {
         Some(buf[..n].to_vec())
     }
 
-    /// When the colony's people and trams are drawn at local time `now`: the sector's tick and
+    /// When the colony's people are drawn at local time `now`: the sector's tick and
     /// the fraction of the next.
     pub fn colony_tick(&self, now: f64) -> (u32, f32) {
         let t = (self.clock.server_now(now) - plaza::DELAY_TICKS).max(0.0);
         (t.floor() as u32, (t - t.floor()) as f32)
     }
 
-    /// Flying a suit inside the colony (its people, trams and cars are round it).
-    pub fn inside(&self) -> bool {
-        self.hangar.place == Some(bc_econ::wire::Place::Space) && self.welcome.is_some_and(|w| w.interior)
-    }
-
-    /// The people near the pilot in the city (or round their suit inside the colony) as they're
-    /// drawn at local time `now`: their slot, name and pose, in city coordinates (a rider where
-    /// their train is then; still marked as riding it).
+    /// The people near the pilot on foot as they're drawn at local time `now`: their slot, name and
+    /// pose.
     pub fn people(&self, now: f64) -> Vec<(u16, &str, PersonPose)> {
         let t = self.clock.server_now(now) - plaza::DELAY_TICKS;
-        let (tick, frac) = self.colony_tick(now);
         self.plaza
             .people_at(t)
             .into_iter()
-            .map(|(id, mut p)| {
-                if let Some(k) = p.riding() {
-                    let tr = bc_sim::colony::transit::train(p.strip, k, tick, frac);
-                    p.x += tr.x;
-                    p.s += tr.s - bc_proto::presence::RIDER_S;
-                    p.h += bc_sim::colony::transit::FLOOR;
-                }
-                (id, self.hangar.people.get(&id).map_or("", String::as_str), p)
-            })
+            .map(|(id, p)| (id, self.hangar.people.get(&id).map_or("", String::as_str), p))
             .collect()
     }
 
@@ -483,8 +457,7 @@ impl ClientCore {
         hangar::frame(req)
     }
 
-    /// The pilot left the sector (docked, or lost), or the city (where they watched the colony's
-    /// inside): what was flown or watched is forgotten, and the next sortie syncs its clock afresh.
+    /// The pilot left the sector (docked, or lost): what was flown is forgotten, and the next sortie syncs its clock afresh.
     /// The field, the roster and the tallies stay.
     fn left_the_sector(&mut self) {
         let old = std::mem::replace(&mut self.world, World::new(self.cfg.faction));
@@ -500,13 +473,12 @@ impl ClientCore {
         // The sector's law stays too (the Welcome said; a sortie from the bay gets no new one).
         self.world.law = old.law;
         let (field, landmarks) = (self.predict.field.clone(), self.predict.landmarks().len() as u8);
-        let (rules, interior) = (self.predict.rules(), self.predict.interior());
+        let rules = self.predict.rules();
         self.predict = Predictor::default();
         self.predict.field = field;
         self.predict.set_landmarks(landmarks);
         // How the sector flies stays (the Welcome said).
         self.predict.set_rules(rules);
-        self.predict.set_interior(interior);
         self.clock = Clock::default();
         self.acks = AckWindow::default();
         self.baselines.clear();
@@ -565,8 +537,8 @@ impl ClientCore {
                     self.phase = Phase::Rejected(RejectReason::VersionMismatch);
                     return;
                 }
-                // Welcomed again mid-session: into another sector (the colony's inside, or back
-                // out of it). What was flown in the last one is forgotten.
+                // Welcomed again mid-session: into another sector. What was flown in
+                // the last one is forgotten.
                 if self.welcome.is_some() {
                     self.left_the_sector();
                 }
@@ -574,7 +546,6 @@ impl ClientCore {
                 // foes go by it from here (and a reconnect asks for it).
                 self.cfg.faction = faction;
                 self.world.faction = faction;
-                self.predict.set_interior(flags & welcome_flags::INTERIOR != 0);
                 self.predict.set_landmarks(landmarks);
                 let anime = flags & welcome_flags::ANIME != 0;
                 let open_space = flags & welcome_flags::OPEN_SPACE != 0;
@@ -591,16 +562,13 @@ impl ClientCore {
                     woke: flags & welcome_flags::WOKE != 0,
                     survival: flags & welcome_flags::SURVIVAL != 0,
                     anime,
-                    colony: flags & welcome_flags::COLONY != 0,
-                    interior: flags & welcome_flags::INTERIOR != 0,
                     open_space,
                     landmarks: self.predict.landmarks().len() as u8,
                 });
                 self.predict.set_field(bc_sim::field::Field::generate(field_seed, field_rocks));
                 // The same rocks, shared until a shattering parts them: the view's go by the rock
                 // records, the prediction's by the tick it replays.
-                self.world.bodies = BodySet::new(self.predict.field.clone(), landmarks)
-                    .inside(flags & welcome_flags::INTERIOR != 0);
+                self.world.bodies = BodySet::new(self.predict.field.clone(), landmarks);
                 self.phase = Phase::InGame;
             }
             ControlMsg::Reject { reason } => self.phase = Phase::Rejected(reason),
@@ -660,9 +628,7 @@ impl ClientCore {
             match PlazaReader::new(bytes) {
                 Ok(r) => {
                     // The sector's tick keeps the clock on foot. While the pilot's own snapshots
-                    // come (a suit inside the colony, whose sector keeps the same tick), they keep
-                    // it: they carry the round trip and the input buffer's health. A spectator's
-                    // carry neither, and leave it to the plaza.
+                    // come, they keep it: they carry the round trip and the input buffer's health.
                     if self.stats.last_own_snapshot_at.is_none_or(|t| now - t > SNAPSHOTS_GONE) {
                         self.clock.on_snapshot(r.tick, now, None, clock::TARGET_HEALTH as i8);
                     }
@@ -677,21 +643,11 @@ impl ClientCore {
             return;
         };
         let h = *r.header();
-        // A spectator's (on foot in the city, the suits inside the colony near the pilot): taken
-        // only there. With no input of the pilot's to answer for, it leaves the clock to the plaza.
-        let spectator = h.flags & header_flags::SPECTATOR != 0;
-        if spectator && !self.hangar.in_city() {
-            return;
-        }
         // Older than one taken (reordered, or repeated): everything in it is in newer ones.
         let verdict = self.acks.check(h.stream, h.seq, h.tick);
         if verdict == Verdict::Stale {
             self.stats.stale += 1;
             return;
-        }
-        // What's watched is the colony's inside, where the suits standing on its city ride it.
-        if spectator && !self.world.bodies.interior() {
-            self.world.bodies = std::mem::take(&mut self.world.bodies).inside(true);
         }
         // A datagram is taken whole or not at all: one that doesn't read to its end isn't acked, so
         // what it carried comes again.
@@ -782,18 +738,16 @@ impl ClientCore {
         }
         // The own suit where it was last drawn, from what it was drawn from, before this news.
         let drawn_at = self.drawn.recent(now);
-        let before = drawn_at.and_then(|(o, v)| self.own_source(o, v)).map(|(p, _)| p);
+        let before = drawn_at.and_then(|at| self.own_source(at)).map(|(p, _)| p);
         let life_before = self.world.own.map(|o| (o.slot, o.generation, o.alive));
-        if !spectator {
-            // A hold of 255 ms is saturated (the client sent nothing for that long), so the true
-            // hold is unknown and the sample would overstate the RTT.
-            let rtt = (h.time_echo_ms != 0 && h.echo_hold_ms < u8::MAX).then(|| {
-                let now_ms = (now * 1_000.0) as u64 as u16;
-                f64::from(now_ms.wrapping_sub(h.time_echo_ms)) / 1_000.0 - f64::from(h.echo_hold_ms) / 1_000.0
-            });
-            self.clock.on_snapshot(h.tick, now, rtt, h.input_health);
-            self.stats.last_own_snapshot_at = Some(now);
-        }
+        // A hold of 255 ms is saturated (the client sent nothing for that long), so the true hold is
+        // unknown and the sample would overstate the RTT.
+        let rtt = (h.time_echo_ms != 0 && h.echo_hold_ms < u8::MAX).then(|| {
+            let now_ms = (now * 1_000.0) as u64 as u16;
+            f64::from(now_ms.wrapping_sub(h.time_echo_ms)) / 1_000.0 - f64::from(h.echo_hold_ms) / 1_000.0
+        });
+        self.clock.on_snapshot(h.tick, now, rtt, h.input_health);
+        self.stats.last_own_snapshot_at = Some(now);
         let heard = self.world.own.filter(|o| o.alive).map(|o| (self.world.tick, o.vel));
         self.world.apply_missiles(h.tick, &missiles);
         self.world.apply(h.tick, own, orrery, &events, &ents);
@@ -825,7 +779,7 @@ impl ClientCore {
             self.predict.reconcile(h.tick, &own, &self.inputs);
             self.stats.prediction_error = self.predict.last_error;
             // Keep the suit where it was drawn, and blend what the news changed out.
-            let after = drawn_at.and_then(|(o, v)| self.own_source(o, v)).map(|(p, _)| p);
+            let after = drawn_at.and_then(|at| self.own_source(at)).map(|(p, _)| p);
             if new_life || drawn_at.is_none() {
                 self.drawn.cut();
             } else {
@@ -992,8 +946,6 @@ impl ClientCore {
         if u32::from(own.concussed) > since {
             dir = bc_sim::tuning::wobble(dir, cmd.tick, own.slot, 0);
         }
-        // It flies through the world as the pilot saw it, the view's lag behind its tick.
-        let judge = f64::from(cmd.tick) - f64::from(cmd.view_tick_q4) / 16.0;
         self.world.predict_beam(
             own.slot,
             w.kind,
@@ -1001,21 +953,21 @@ impl ClientCore {
             muzzle,
             s.vel + dir * w.speed,
             f64::from(cmd.tick),
-            judge.max(0.0),
         );
     }
 
-    /// What the own suit is drawn from at `t` (input-clock ticks), and whether it's alive: the
+    /// What the own suit is drawn from at `at`, and whether it's alive: the
     /// prediction, between the ticks it has flown; or, for the wreck and while the Orrery flies the suit
     /// (not the pilot's commands), the server's word carried on at its velocity and spin. On a
-    /// body, its place on the body then, on the body as drawn at `t_view` (view-clock ticks).
-    fn own_source(&self, t: f64, t_view: f64) -> Option<(OwnPose, bool)> {
+    /// body, its place on the body then, on the body as drawn.
+    fn own_source(&self, at: own::Moment) -> Option<(OwnPose, bool)> {
+        let t = at.own;
         let own = self.world.own?;
         let seized = own.orrery_mode == orrery_mode::SEIZED;
         if own.alive
             && !seized
             && self.predict.initialized
-            && let Some(p) = self.predict.pose_at_on(t, t_view)
+            && let Some(p) = self.predict.pose_at_on(t, &|b| at.of(b))
         {
             return Some((p, true));
         }
@@ -1043,7 +995,7 @@ impl ClientCore {
             && let Some(on) = sent.surface
             && let body = Body::from(on.body)
             && let (Some(p), Some(shape)) =
-                (self.world.bodies.pose_at(body, t_view), self.world.bodies.shape(body))
+                (self.world.bodies.pose_at(body, at.of(body)), self.world.bodies.shape(body))
         {
             let local = sent.pos + sent.vel * ahead;
             let probe = shape.probe(local);
@@ -1067,6 +1019,11 @@ impl ClientCore {
         self.drawn.view.as_ref()
     }
 
+    /// The time (ticks) the docking hub was drawn at last, with the bays on it.
+    pub fn hub_tick(&self, now: f64) -> f64 {
+        self.own_view().map_or_else(|| self.render_tick(now), |v| v.t_hub)
+    }
+
     /// Time (ticks) to render remote entities at.
     pub fn render_tick(&self, now: f64) -> f64 {
         self.clock.view_tick(now)
@@ -1080,13 +1037,15 @@ impl ClientCore {
         // A tick behind the input clock, between the last two ticks predicted; on a body, on the
         // body as it's drawn (with everyone else, at the view clock's time).
         let own_t = self.clock.own_tick(now) - 1.0;
-        let at = own::Moment { own: own_t, view: view_t, now };
-        match self.own_source(own_t, view_t) {
+        let launching = self.launch_watched || self.predict.bay().is_some();
+        let hub_t = self.hub.at(launching, own_t, view_t, frame_dt);
+        let at = own::Moment { own: own_t, view: view_t, hub: hub_t, now };
+        match self.own_source(at) {
             Some((src, alive)) => {
                 let rate = self.clock.own_rate(now) as f32;
                 let bodies = &self.world.bodies;
                 self.drawn.reframe(&src, at, &|b, t| bodies.pose_at(b, t));
-                let deck = src.on().and_then(|b| bodies.pose_at(b, view_t)).map(|p| p.rot);
+                let deck = src.on().and_then(|b| bodies.pose_at(b, at.of(b))).map(|p| p.rot);
                 self.drawn.draw(at, &src, alive, frame_dt, rate, deck);
             }
             None => self.drawn.view = None,
@@ -1223,8 +1182,8 @@ mod tests {
         core.on_control(&welcome(Faction::Colonies, 0));
         assert_eq!(core.phase, Phase::InGame);
         assert_eq!(core.world.faction, Faction::Colonies);
-        // Into the colony's inside: what was flown is forgotten, the side isn't.
-        core.on_control(&welcome(Faction::Colonies, welcome_flags::INTERIOR));
+        // Into another sector: what was flown is forgotten, the side isn't.
+        core.on_control(&welcome(Faction::Colonies, welcome_flags::SURVIVAL));
         assert_eq!(core.world.faction, Faction::Colonies);
         let Ok(Some((ControlMsg::Hello { faction, .. }, _))) = ControlMsg::decode(&core.hello()) else {
             panic!("a Hello");
@@ -1260,13 +1219,7 @@ mod tests {
         }));
         assert_eq!(core.world.law, Law::OpenSpace);
         let place = |place| {
-            let json = bc_econ::wire::encode(&Update::Place {
-                place,
-                bay: 3,
-                strip: None,
-                trainer: false,
-                wake: None,
-            });
+            let json = bc_econ::wire::encode(&Update::Place { place, bay: 3, wake: None });
             let mut out = vec![0u8; json.len() + 3];
             let n = bc_proto::control::encode_hangar(&json, &mut out).unwrap();
             out.truncate(n);

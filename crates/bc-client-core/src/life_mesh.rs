@@ -1,21 +1,18 @@
-//! The city's life as meshes (`bc_sim::colony::traffic`'s cars, `walkers`' people): the vehicles at
+//! The town's life as meshes (`bc_sim::colony::street`'s cars and people): the vehicles at
 //! two levels of detail, and the civilians as a bank of posed figures, a mesh for each frame of each
 //! gait, so a figure is posed by swapping its mesh (no skinning, no vertex shader).
 //!
 //! Every mesh faces +z with its feet or wheels on the ground (`y` 0), its middle at the origin: a
-//! vehicle inside its kind's footprint (`Kind::size`), a figure inside the walkers' radius. What a
+//! vehicle inside its kind's footprint, a figure inside the walkers' radius. What a
 //! vertex is rides in its colour, for `shaders/life.wgsl`: r its slot ([`slot`], over 255), g 1 on
 //! bevels, b a panel seed, a baked occlusion.
 
 use std::f32::consts::{PI, TAU};
 
-use bc_sim::colony::furniture::BENCH_HEIGHT;
-use bc_sim::colony::traffic::Kind;
-use bc_sim::colony::walkers::Pose;
+use bc_sim::colony::street::Kind;
 use glam::{Quat, Vec3};
 
 use crate::figure::{self, Piece};
-use crate::life::DECK;
 
 /// What a part is, for the material (`life_lib.wgsl` keeps the same numbers): a vehicle's below 16,
 /// a figure's from 16.
@@ -31,7 +28,7 @@ pub mod slot {
     pub const TAIL: u8 = 6;
     pub const BLINK_L: u8 = 7;
     pub const BLINK_R: u8 = 8;
-    /// The driver's shape on the glass, or a far scooter's rider (gone when it's parked).
+    /// The driver's shape on the glass (gone when it's parked).
     pub const DRIVER: u8 = 9;
     /// A taxi's roof sign.
     pub const SIGN: u8 = 10;
@@ -48,7 +45,7 @@ pub mod slot {
     ];
 }
 
-/// A mesh of the city's life, ready to become a Bevy `Mesh` (positions, normals, colours, indices).
+/// A mesh of the town's life, ready to become a Bevy `Mesh` (positions, normals, colours, indices).
 #[derive(Clone, Debug, Default)]
 pub struct LifeMesh {
     pub positions: Vec<[f32; 3]>,
@@ -307,12 +304,10 @@ pub enum Body {
     Taxi,
     /// A boxy panel van.
     Van,
-    /// The pilots' stand-up scooter.
-    Scooter,
 }
 
 impl Body {
-    pub const ALL: [Body; 5] = [Body::Runabout, Body::Hatch, Body::Taxi, Body::Van, Body::Scooter];
+    pub const ALL: [Body; 4] = [Body::Runabout, Body::Hatch, Body::Taxi, Body::Van];
 
     /// The traffic's kind it's drawn for.
     pub fn kind(self) -> Kind {
@@ -320,7 +315,6 @@ impl Body {
             Body::Runabout | Body::Hatch => Kind::Car,
             Body::Taxi => Kind::Taxi,
             Body::Van => Kind::Van,
-            Body::Scooter => Kind::Scooter,
         }
     }
 
@@ -333,8 +327,6 @@ impl Body {
 pub fn vehicle_mesh(body: Body, near: bool) -> LifeMesh {
     let mut m = LifeMesh::default();
     match (body, near) {
-        (Body::Scooter, true) => scooter(&mut m),
-        (Body::Scooter, false) => scooter_mid(&mut m),
         (Body::Van, true) => van(&mut m),
         (Body::Van, false) => van_mid(&mut m),
         (b, true) => car(&mut m, b),
@@ -615,40 +607,6 @@ fn van(m: &mut LifeMesh) {
     driver(m, &cab, hw, hw);
 }
 
-/// The stand-up scooter (near, its rider is a figure of their own, on its deck 0.4 m up:
-/// `life::Choice`).
-fn scooter(m: &mut LifeMesh) {
-    let paint = ink(slot::PAINT, 0.1);
-    let trim = ink(slot::TRIM, 0.7);
-    let none = [false; 6];
-    m.cuboid(
-        Vec3::new(-0.2, 0.25, -0.78),
-        Vec3::new(0.2, 0.4, 0.6),
-        [paint; 6],
-        [true, false, false, false, false, false],
-        body_ao,
-    );
-    m.cuboid(Vec3::new(-0.045, 0.3, 0.57), Vec3::new(0.045, 1.14, 0.67), [trim; 6], none, |_, _| 1.0);
-    m.cuboid(Vec3::new(-0.3, 1.12, 0.58), Vec3::new(0.3, 1.18, 0.66), [trim; 6], none, |_, _| 1.0);
-    m.face(
-        &[
-            Vec3::new(-0.16, 0.92, 0.68),
-            Vec3::new(0.16, 0.92, 0.68),
-            Vec3::new(0.16, 1.08, 0.7),
-            Vec3::new(-0.16, 1.08, 0.7),
-        ],
-        Vec3::new(0.0, 1.0, 0.6),
-        ink(slot::GLASS, 0.3),
-        |_, _| 1.0,
-    );
-    m.wheel(0.0, 0.72, 0.22, 0.12);
-    m.wheel(0.0, -0.72, 0.22, 0.12);
-    m.lamp(Vec3::new(0.0, 0.84, 0.674), (0.05, 0.04), 1.0, slot::HEAD);
-    m.lamp(Vec3::new(0.0, 0.33, -0.784), (0.12, 0.04), -1.0, slot::TAIL);
-    m.lamp(Vec3::new(0.27, 1.15, 0.664), (0.03, 0.025), 1.0, slot::BLINK_L);
-    m.lamp(Vec3::new(-0.27, 1.15, 0.664), (0.03, 0.025), 1.0, slot::BLINK_R);
-}
-
 /// Faces of a mid-level box: no bottom (and no top where `top` is false).
 fn mid_box(m: &mut LifeMesh, min: Vec3, max: Vec3, slot: u8, top: bool) {
     m.cuboid(min, max, [ink(slot, 0.2); 6], [true, !top, false, false, false, false], body_ao);
@@ -703,17 +661,6 @@ fn van_mid(m: &mut LifeMesh) {
     }
 }
 
-fn scooter_mid(m: &mut LifeMesh) {
-    mid_box(m, Vec3::new(-0.2, 0.0, -0.9), Vec3::new(0.2, DECK, 0.9), slot::PAINT, true);
-    mid_box(m, Vec3::new(-0.05, DECK, 0.56), Vec3::new(0.05, 1.18, 0.66), slot::TRIM, false);
-    // Its rider, as tall as a figure standing on the deck: a body and a head.
-    let top = DECK + mid_figure(Gait::Stand, 0.0).bounds().1.y;
-    mid_box(m, Vec3::new(-0.17, DECK, -0.1), Vec3::new(0.17, top - 0.22, 0.1), slot::DRIVER, false);
-    mid_box(m, Vec3::new(-0.09, top - 0.22, -0.09), Vec3::new(0.09, top, 0.1), slot::DRIVER, true);
-    m.lamp(Vec3::new(0.0, 0.84, 0.664), (0.05, 0.04), 1.0, slot::HEAD);
-    m.lamp(Vec3::new(0.0, 0.3, -0.904), (0.12, 0.04), -1.0, slot::TAIL);
-}
-
 // ---- Civilians ----------------------------------------------------------------------------------
 
 /// What a figure's doing, as baked.
@@ -722,24 +669,17 @@ pub enum Gait {
     Walk,
     Run,
     Stand,
+    /// At the kerb, an arm up for a ride.
+    Hail,
+    /// On a bench.
     Sit,
 }
 
 impl Gait {
-    pub const ALL: [Gait; 4] = [Gait::Walk, Gait::Run, Gait::Stand, Gait::Sit];
+    pub const ALL: [Gait; 5] = [Gait::Walk, Gait::Run, Gait::Stand, Gait::Hail, Gait::Sit];
 
     pub fn index(self) -> usize {
         Gait::ALL.iter().position(|g| *g == self).unwrap()
-    }
-
-    /// What's baked for one of the city's people doing `pose`.
-    pub fn of(pose: Pose) -> Gait {
-        match pose {
-            Pose::Walk => Gait::Walk,
-            Pose::Run => Gait::Run,
-            Pose::Stand => Gait::Stand,
-            Pose::Sit => Gait::Sit,
-        }
     }
 
     /// Its frames baked at each level.
@@ -749,6 +689,8 @@ impl Gait {
             (Gait::Walk, false) => 8,
             (Gait::Run, true) => 12,
             (Gait::Run, false) => 6,
+            (Gait::Hail, true) => 8,
+            (Gait::Hail, false) => 4,
             _ => 1,
         }
     }
@@ -760,16 +702,9 @@ impl Gait {
             Gait::Walk => (figure::walk(phase, figure::WALK_SWING, false), 0.0),
             Gait::Run => (figure::pose(phase, 4.0, 0.0, true, true), 0.0),
             Gait::Stand => (figure::pose(0.0, 0.0, 0.0, true, false), 0.0),
-            // The hips' underside on the bench's seat, leaning forward a little, hands on the knees.
-            Gait::Sit => {
-                let mut q = figure::seated(0.0);
-                let mut set = |p: Piece, r: Quat| q[Piece::ALL.iter().position(|x| *x == p).unwrap()] = r;
-                set(Piece::Chest, Quat::from_rotation_x(0.24));
-                // Elbows in, within the seat's width.
-                set(Piece::UpperArmL, Quat::from_rotation_x(-0.45) * Quat::from_rotation_z(0.02));
-                set(Piece::UpperArmR, Quat::from_rotation_x(-0.45) * Quat::from_rotation_z(-0.02));
-                (q, BENCH_HEIGHT + 0.1 - Piece::Hips.joint().y)
-            }
+            Gait::Hail => (figure::hail(phase), 0.0),
+            // (Up off a bench's slats by their own thighs, so their feet are on the ground.)
+            Gait::Sit => (figure::seated(0.1), 0.08 - figure::SEAT_DROP),
         }
     }
 }
@@ -808,7 +743,7 @@ pub fn bank(near: bool) -> Vec<(Gait, f32)> {
 /// A civilian piece's mesh, about its joint: `figure`'s pieces with a bare head and hair, no pack,
 /// shoes, and clothes (`cut` 0: trousers and long sleeves; 1: a skirt to the knee and short
 /// sleeves).
-fn civilian_piece(piece: Piece, cut: usize, seated: bool) -> LifeMesh {
+fn civilian_piece(piece: Piece, cut: usize) -> LifeMesh {
     let mut m = LifeMesh::default();
     let skirt = cut == 1;
     let none = [false; 6];
@@ -817,16 +752,7 @@ fn civilian_piece(piece: Piece, cut: usize, seated: bool) -> LifeMesh {
     match piece {
         Piece::Hips => {
             m.cuboid(Vec3::new(-0.15, -0.1, -0.1), Vec3::new(0.15, 0.1, 0.1), one(slot::BOTTOM), none, flat);
-            if skirt && seated {
-                // Over the lap, to the knees.
-                m.cuboid(
-                    Vec3::new(-0.19, -0.1, -0.11),
-                    Vec3::new(0.19, 0.03, 0.44),
-                    one(slot::BOTTOM),
-                    none,
-                    flat,
-                );
-            } else if skirt {
+            if skirt {
                 m.skirt(0.06, 0.17, -0.44, 0.25, 8, ink(slot::BOTTOM, 0.0));
             }
         }
@@ -884,7 +810,7 @@ pub fn civilian_mesh(cut: usize, g: Gait, u: f32) -> LifeMesh {
     let mut m = LifeMesh::default();
     for (i, p) in Piece::ALL.iter().enumerate() {
         let (o, r) = at[i];
-        m.append(&civilian_piece(*p, cut, g == Gait::Sit), o + Vec3::Y * lift, r);
+        m.append(&civilian_piece(*p, cut), o + Vec3::Y * lift, r);
     }
     m
 }
@@ -928,9 +854,18 @@ pub fn mid_figure(g: Gait, u: f32) -> LifeMesh {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bc_sim::colony::city::{Rect, Stage};
-    use bc_sim::colony::frame::STRIP_WIDTH;
-    use bc_sim::colony::walkers::{self, RADIUS};
+
+    /// How far round their middle one of the town's people reaches, m.
+    const RADIUS: f32 = 0.3;
+
+    /// How long, wide and tall a kind of car is, m.
+    fn size(k: Kind) -> (f32, f32, f32) {
+        match k {
+            Kind::Car => (4.4, 1.8, 1.5),
+            Kind::Taxi | Kind::Watch => (4.6, 1.8, 1.55),
+            Kind::Van => (5.2, 2.0, 2.1),
+        }
+    }
 
     fn all_vehicles() -> Vec<(Body, bool, LifeMesh)> {
         Body::ALL.iter().flat_map(|b| [true, false].map(|near| (*b, near, vehicle_mesh(*b, near)))).collect()
@@ -952,7 +887,7 @@ mod tests {
     #[test]
     fn vehicles_fit_their_footprints() {
         for (body, near, m) in all_vehicles() {
-            let (l, w, h) = body.kind().size();
+            let (l, w, h) = size(body.kind());
             let (lo, hi) = m.bounds();
             let e = 1e-3;
             assert!(
@@ -963,8 +898,6 @@ mod tests {
                 lo.z >= -0.5 * l - e && hi.z <= 0.5 * l + e,
                 "{body:?} {near}: {lo:?} {hi:?} in {l} long"
             );
-            // A far scooter carries its rider (a figure's height on its deck).
-            let h = if body == Body::Scooter && !near { DECK + 1.9 } else { h };
             assert!(hi.y <= h + e, "{body:?} {near}: {hi:?} under {h}");
             assert!(lo.y.abs() < e, "{body:?} {near}: wheels on the ground, {lo:?}");
         }
@@ -980,15 +913,15 @@ mod tests {
             let most = if name.ends_with("mid") { 80 } else { 800 };
             assert!(m.triangles() <= most, "{name}: {} triangles", m.triangles());
         }
-        assert_eq!(bank_frames(true), 30);
-        assert_eq!(bank_frames(false), 16);
-        assert_eq!(bank(true).len() * CUTS + bank(false).len(), 76);
+        assert_eq!(bank_frames(true), 38);
+        assert_eq!(bank_frames(false), 20);
+        assert_eq!(bank(true).len() * CUTS + bank(false).len(), 96);
     }
 
     #[test]
     fn lamps_face_their_ends() {
         for (body, near, m) in all_vehicles() {
-            let (l, _, _) = body.kind().size();
+            let (l, _, _) = size(body.kind());
             let mut heads = 0;
             for i in 0..m.positions.len() {
                 let (n, z) = (Vec3::from(m.normals[i]), m.positions[i][2]);
@@ -1053,7 +986,7 @@ mod tests {
     /// of the face or off the head.
     #[test]
     fn hair_sits_on_the_head() {
-        let head = civilian_piece(Piece::Head, 0, false);
+        let head = civilian_piece(Piece::Head, 0);
         let hair: Vec<Vec3> = (0..head.positions.len())
             .filter(|i| head.slot(*i) == slot::HAIR)
             .map(|i| Vec3::from(head.positions[i]))
@@ -1086,63 +1019,16 @@ mod tests {
     fn a_civilian_fits_the_walkers_radius() {
         // The widest build: as wide as baked, 8% taller (`life::build`).
         for (name, m) in all_figures() {
-            if name.starts_with("Sit") {
-                continue;
-            }
             let (lo, hi) = m.bounds();
-            assert!(lo.x > -RADIUS && hi.x < RADIUS, "{name}: {lo:?} {hi:?}");
+            // (Somebody on a bench walks nowhere: their elbows are out a little.)
+            let radius = if name.starts_with("Sit") { RADIUS + 0.02 } else { RADIUS };
+            assert!(lo.x > -radius && hi.x < radius, "{name}: {lo:?} {hi:?}");
             // A runner is off the ground a moment each step.
             let lift = if name.starts_with("Run") { 0.06 } else { 0.02 };
             assert!(lo.y > -0.08 && lo.y < lift, "{name}: feet on the ground, {lo:?}");
-            assert!(hi.y * 1.08 < 1.95, "{name}: {hi:?}");
-        }
-    }
-
-    #[test]
-    fn a_sitter_fits_the_walkers_boxes() {
-        // Somebody on one of the avenue's benches at noon.
-        let mid = STRIP_WIDTH * 0.5;
-        let area = Rect::new(mid + 20.0, mid + 30.0, -14_400.0, -13_600.0);
-        let mut sitter = None;
-        walkers::each_walker(0, &area, Stage(0), 14_400, 0.0, |w| {
-            if w.pose == Pose::Sit {
-                sitter = Some(*w);
-            }
-            sitter.is_some()
-        });
-        let w = sitter.expect("somebody sitting on the avenue at noon");
-        let boxes = walkers::sitting(&w);
-        let (sy, cy) = w.yaw.sin_cos();
-        // In the sitter's frame: along the bench (its +x) and forward (its +z), from the seat.
-        let frame = |s: f32, x: f32| ((s - w.s) * sy + (x - w.x) * cy, -(s - w.s) * cy + (x - w.x) * sy);
-        let (mut f0, mut f1) = (f32::MAX, f32::MIN);
-        for b in &boxes {
-            for (s, x) in [
-                (b.rect.s0, b.rect.x0),
-                (b.rect.s1, b.rect.x0),
-                (b.rect.s0, b.rect.x1),
-                (b.rect.s1, b.rect.x1),
-            ] {
-                let (_, f) = frame(s, x);
-                (f0, f1) = (f0.min(f), f1.max(f));
-            }
-        }
-        let top = boxes.iter().map(|b| b.h1).fold(f32::MIN, f32::max);
-        for cut in 0..CUTS {
-            for m in [civilian_mesh(cut, Gait::Sit, 0.0), mid_figure(Gait::Sit, 0.0)] {
-                for p in &m.positions {
-                    let (s, x, h) = (w.s + p[0] * sy - p[2] * cy, w.x + p[0] * cy + p[2] * sy, w.h + p[1]);
-                    let (along, ahead) = frame(s, x);
-                    // From the seat to the shins' box's far side, over and in front of the bench; along it,
-                    // within the walkers' radius (everybody's middle is twice that from anybody else's).
-                    assert!(
-                        ahead > f0 - 0.01 && ahead < f1 + 0.01,
-                        "cut {cut}: {ahead} m ahead, not in {f0}..{f1}"
-                    );
-                    assert!(along.abs() < RADIUS, "cut {cut}: {along} m along the bench");
-                    assert!(h > w.h - 0.06 && h < top, "cut {cut}: {} m up", h - w.h);
-                }
-            }
+            // (Somebody hailing has an arm up.)
+            let tall = if name.starts_with("Hail") { 2.3 } else { 1.95 };
+            assert!(hi.y * 1.08 < tall, "{name}: {hi:?}");
         }
     }
 }

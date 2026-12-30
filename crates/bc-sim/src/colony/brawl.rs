@@ -3,8 +3,7 @@
 //! lands, being knocked down and getting up, being knocked out, and healing.
 //!
 //! A closed form of the tick, like the Watch's heat ([`super::watch::Heat`]): the server keeps one
-//! [`Brawl`] for each pilot on foot (`bc-server`'s `brawl`), off the sector's tick for now and ready
-//! to move into the interior sector's once people on foot are its entities (`OPEN_CITY.md`, S1).
+//! [`Brawl`] for each pilot on foot (`bc-server`'s `brawl`), off the sector's tick.
 //! [`lands`] is one function for the client's prompt and the server's judgement, so the prompt never
 //! offers a blow the server refuses. Nothing here allocates or keeps a clock of its own, and its trig
 //! is libm's (`crate::math`).
@@ -22,7 +21,6 @@
 use bc_proto::presence::{BASE_DECK, PersonPose, RING_DECK};
 use glam::Vec3;
 
-use super::city::{self, Stage};
 use super::deck::{self, BASE, RING};
 use crate::TICK_HZ;
 use crate::math::{cos, hypot, sin};
@@ -68,10 +66,10 @@ pub const HEAL_TICKS: u32 = TICK_HZ;
 pub const HELP_TICKS: u32 = 6 * TICK_HZ;
 pub const HELP_REACH: f32 = 3.0;
 
-/// How `a` and `b` lie apart on their floor: across (or along, on a strip) and round it, m (round
+/// How `a` and `b` lie apart on their floor: across and round it, m (round
 /// the ring's floor the short way).
 fn apart(a: &PersonPose, b: &PersonPose) -> (f32, f32) {
-    let ds = match a.strip {
+    let ds = match a.floor {
         RING_DECK => deck::round_from(RING, a.s, b.s),
         BASE_DECK => deck::round_from(BASE, a.s, b.s),
         _ => b.s - a.s,
@@ -108,11 +106,11 @@ fn solid_along(p: &PersonPose, dx: f32, ds: f32, mut ks: impl Iterator<Item = u3
         let u = k as f32 / steps as f32;
         let (x, s) = (p.x + dx * u, p.s + ds * u);
         let (min, max) = (Vec3::new(x - e, lo, -s - e), Vec3::new(x + e, hi, -s + e));
-        match p.strip {
+        match p.floor {
             RING_DECK => deck::solid(RING, min, max),
             BASE_DECK => deck::solid(BASE, min, max),
-            // (As a person meets the city: a home's own walls inside it, and its furniture.)
-            strip => city::solid(strip, min, max, Stage(0)),
+            // (No other floor: a pose's says one of these.)
+            _ => true,
         }
     })
 }
@@ -123,7 +121,7 @@ fn solid_along(p: &PersonPose, dx: f32, ds: f32, mut ks: impl Iterator<Item = u3
 /// [`BLOW`]. What the client's prompt and the server's judgement both ask. Who may be struck at all
 /// (on foot, not newly arrived) is [`Brawl`]'s and the server's.
 pub fn lands(from: &PersonPose, on: &PersonPose) -> Option<u8> {
-    if from.strip != on.strip || (on.h - from.h).abs() > HEIGHT {
+    if from.floor != on.floor || (on.h - from.h).abs() > HEIGHT {
         return None;
     }
     let (dx, ds) = apart(from, on);
@@ -148,7 +146,7 @@ pub fn lands(from: &PersonPose, on: &PersonPose) -> Option<u8> {
 /// [`HELP_REACH`] (and [`HEIGHT`]).
 pub fn helps(from: &PersonPose, on: &PersonPose) -> bool {
     let (dx, ds) = apart(from, on);
-    from.strip == on.strip && (on.h - from.h).abs() <= HEIGHT && hypot(dx, ds) <= HELP_REACH
+    from.floor == on.floor && (on.h - from.h).abs() <= HEIGHT && hypot(dx, ds) <= HELP_REACH
 }
 
 /// Why a pilot's own blow can't be thrown.
@@ -196,7 +194,8 @@ impl Blows {
 /// being hit back). Asked before the blow lands.
 pub fn self_defence(striker: &Brawl, striker_id: u16, target: &Brawl, target_id: u16, tick: u32) -> bool {
     let Some(theirs) = striker.blows_from(target_id, tick) else { return false };
-    target.blows_from(striker_id, tick).is_none_or(|mine| theirs.first < mine.first)
+    // (Struck and struck back in one tick: whose came first is lost, so neither's later blows count.)
+    target.blows_from(striker_id, tick).is_none_or(|mine| theirs.first <= mine.first)
 }
 
 /// One pilot's health and their fight's state, on the tick's clock.
@@ -445,7 +444,7 @@ mod tests {
 
     /// On the ring's floor at `(x, s)`, facing `yaw`.
     fn at(x: f32, s: f32, yaw: f32) -> PersonPose {
-        PersonPose { strip: RING_DECK, x, s, yaw, grounded: true, ..PersonPose::default() }
+        PersonPose { floor: RING_DECK, x, s, yaw, grounded: true, ..PersonPose::default() }
     }
 
     /// Somewhere open on the ring's floor: in Hub Gate's square, a spot near its lift's door with
@@ -475,7 +474,7 @@ mod tests {
         assert_eq!(lands(&me, &at(x + 1.0, s + 1.2, 0.0)), None, "off to the side");
         assert_eq!(lands(&me, &at(x - 1.5, s, 0.0)), None, "behind them");
         assert_eq!(lands(&me, &PersonPose { h: 3.0, ..at(x + 1.5, s, 0.0) }), None);
-        assert_eq!(lands(&me, &PersonPose { strip: BASE_DECK, ..at(x + 1.5, s, 0.0) }), None);
+        assert_eq!(lands(&me, &PersonPose { floor: BASE_DECK, ..at(x + 1.5, s, 0.0) }), None);
         // Chest to chest, any way.
         assert!(lands(&me, &at(x - 0.2, s, 0.0)).is_some());
         // Round the ring's seam, the short way.
@@ -596,6 +595,11 @@ mod tests {
             d.hurt(1, 10 + k, 100 + u32::from(k));
         }
         assert!(d.provoked_by(10 + HURT_BY as u16 + 1, 200) && !d.provoked_by(10, 200));
+        // Hit back in the very tick they were hit: still hitting back, blow after blow.
+        let (mut d, mut e) = (Brawl::default(), Brawl::default());
+        d.hurt(BLOW, 9, 700);
+        e.hurt(BLOW, 8, 700);
+        assert!(self_defence(&d, 8, &e, 9, 720));
     }
 
     #[test]

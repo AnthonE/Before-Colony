@@ -389,7 +389,7 @@ pub fn read_input(
         }
     }
     // On a turning body the aim turns with it, so a still mouse holds its bearing on the deck.
-    let on = game.core.own_view().and_then(|v| Some((v.ground?.body, v.t_view)));
+    let on = game.core.own_view().and_then(|v| v.ground.map(|g| (g.body, v.time_of(g.body))));
     let now = on.and_then(|(b, t)| Some((b, game.core.world.bodies.pose_at(b, t)?.rot)));
     if let (Some((b, rot)), Some((was, before))) = (now, *deck)
         && b == was
@@ -659,17 +659,10 @@ pub fn read_input(
     if keys.just_pressed(KeyCode::KeyL) {
         controls.grip = !controls.grip;
         let on_body = mover.footing != Footing::Free;
-        // Flying inside the colony the grip is the fall's: armed, the suit falls and lands; off,
-        // flight assist holds it up.
-        let falling = !on_body && game.core.inside();
-        ui.toast(match (controls.grip, on_body, falling) {
-            (true, _, true) => {
-                "FALLING: the colony's pull takes you down, and you land on your feet (L: hover)"
-            }
-            (false, _, true) => "HOVER: flight assist holds you up; Space climbs, C or Ctrl sinks (L: drop)",
-            (true, _, false) => "GRIP ON: come in slow and close, and it lands you",
-            (false, true, false) => "GRIP OFF: letting go",
-            (false, false, false) => "GRIP OFF",
+        ui.toast(match (controls.grip, on_body) {
+            (true, _) => "GRIP ON: come in slow and close, and it lands you",
+            (false, true) => "GRIP OFF: letting go",
+            (false, false) => "GRIP OFF",
         });
     }
     let dead = game.core.world.own.is_some_and(|o| !o.alive);

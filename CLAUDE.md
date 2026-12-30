@@ -60,15 +60,15 @@ The e2e suites run nightly (`.github/workflows/e2e.yml`).
 
   | area | doc |
   |---|---|
-  | what comes next: the phases to 1.0, and what to take from Gates and oneshot | `PHASES.md` |
+  | what's being built now: the first hour, end to end | `NOW.md` |
+  | the phases to 1.0, and what to take from Gates and oneshot | `PHASES.md` |
   | a binding | `CONTROLS.md` |
   | the wire, replication, how sectors meet | `NETCODE.md`, `SCALE.md` |
   | a system players will compare with another game's | `PEERS.md`, `ROADMAP.md` |
   | in-game text | `STORY.md` (setting, voice and naming) |
-  | the ring, its town, people, police | `FREE_ROAM.md` (wins over `RING.md`), `RING.md` (wins over `COLONY.md` and `COLONY_LOOK.md`) |
+  | the ring, its town, people, police | `FREE_ROAM.md` (wins over `RING.md`), `RING.md` |
   | homes, crime, the street | `OPEN_CITY.md` |
-  | the Exchange floor, `/floor.json` | `FLOOR.md` |
-  | the colony's inside | `COLONY.md`, `SUITS_INSIDE.md`, `TRAINING.md`, `LIFE.md` |
+  | jobs and meals | `LIFE.md` |
   | a panel or readout | `UI.md` |
   | the lock-on | `LOCK.md` |
 - Edit `crates/fx`, `scripts/fxstrip.mjs` or `scripts/board.mjs`. They are
@@ -95,14 +95,13 @@ The e2e suites run nightly (`.github/workflows/e2e.yml`).
    (`--test determinism`).
 5. **The colony and the town are closed forms** of the tick and of where you
    ask: deterministic, allocation-free, never stored or sent. Their goldens
-   are `CITY_GOLDEN`, `TRAFFIC_GOLDEN`, `WALKERS_GOLDEN`, `HALL_GOLDEN`,
-   `TOWN_GOLDEN` and `STREET_GOLDEN` (the town's traffic and people,
-   `colony::street`). A layout change bumps `content::city::CITY_VERSION` or
-   `content::town::TOWN_VERSION` with the protocol. People cross only where
-   no car drives (`tests/life.rs`).
-6. **Shaders paint, they never re-implement the layout** (`bc::city`'s block
-   atlas). The numbers they keep are checked from Rust: `city_atlas.rs`,
-   `bc_client_core::station`, `bc_client_core::life`. **Derivatives are taken
+   are `DAY_GOLDEN`, `TOWN_GOLDEN`, `STREET_GOLDEN` (the town's traffic and
+   people, `colony::street`), `PARKED_GOLDEN`, `CENSUS_GOLDEN` and
+   `PIECES_GOLDEN` (the base). A layout change bumps
+   `content::town::TOWN_VERSION` or `content::base::BASE_VERSION` with the
+   protocol. People never step into a road.
+6. **Shaders paint, they never re-implement the layout.** The numbers they
+   keep are checked from Rust: `bc_client_core::station`, `town_mesh`, `life`. **Derivatives are taken
    at the top of `fragment()`**, before any branch on the surface; WebGPU
    rejects them under it and naga doesn't catch it, so the tests scan for it.
 7. **The page and the client agree.** `tests/page_contract.rs` reads
@@ -129,9 +128,8 @@ scripts/trailer/make.sh                            # the trailer and its cuts (s
 cargo run -q -p bc-model --example suit_json -- argo > argo.json   # a suit's design; scripts/suit-render.py renders it
 ```
 
-`dev.sh` and `pt up` take `BC_RULES=arcade`, `BC_FLIGHT=real`, `BC_DATA=dir`
-and `BC_COLONY=1` (the retired cylinder's inside; the ring is built without
-it).
+`dev.sh` and `pt up` take `BC_RULES=arcade`, `BC_FLIGHT=real` and
+`BC_DATA=dir`.
 
 ## Traps that already cost real time
 
@@ -144,8 +142,6 @@ it).
 - **The showcase's film hook sleeps the app** once its clock stands still.
   Wake it (`window.__bcWake`), or a waiting shooter hangs.
 - **`scripts/pt showcase` needs `scripts/pt up` first.**
-- **Some e2e suites pass `--colony`.** `hangar`, `colony`, `inside` and
-  `home` walk the retired cylinder; `base` and `town` run with it closed.
 - **The ring's town is reached from the bay:** Q at the airlock rides a
   spoke's lift down (`scripts/pt cmd '{"cmd":"hangar","req":{"t":"enter_town"}}'`,
   then `walk lift|boulevard|car`); `scripts/pt showcase town <1-8>` is its
@@ -174,10 +170,8 @@ it).
 - **The lock-on moves the suit about its target, never the aim.** What it
   decides travels in the command as `bc_proto::LockOn` (`LOCK.md`); the
   default shooter controls (`bc_client_core::upright`) ride the same `LockOn`.
-- **Nothing fires inside the colony,** except in the Blast Hall
-  (`colony::hall`, `HALL_GOLDEN`). The tick and the owner's prediction both
-  clear the weapons of a suit outside it; its rounds touch no suit and never
-  leave it.
+- **Suits are safe from each other within 5 km of the colony**
+  (`colony::reach`), and no suit flies inside it.
 - **The Corona's Ward stops hostile beams** where they cross its field
   (`sim::ward`, `MAX_WARDS`). The client stops a beam alike at a field its
   SPECIAL flag shows (`collide::sphere_entry`).

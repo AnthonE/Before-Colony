@@ -23,7 +23,7 @@ Overwatch, Más Bandwidth's "choosing the right network model"):
 - **Datagrams are never fragmented.** At 1% loss a 10-fragment packet is lost 9.5% of the time
   (Gaffer). Every datagram fits 1,100 B.
 - **A priority accumulator** fills each datagram, over what the client's sensors can see.
-- **The sim is deterministic** (libm, no fast-math, no `simd128`). Bodies, the city, its traffic
+- **The sim is deterministic** (libm, no fast-math, no `simd128`). Bodies, the town, its traffic
   and its people are closed forms of the tick and the seed, so they are never sent.
 
 ## The law: three classes
@@ -34,12 +34,12 @@ nothing rides the snapshot unless it moves.**
 | Class | What | Pipeline | Cost at rest |
 |---|---|---|---|
 | **D, dynamic** | suits awake, missiles, salvage in flight | unreliable datagrams: per-entity deltas against acked baselines, priority-filled, under a byte budget | per tick, bounded |
-| **S, structural** | homes, doors, furniture, parked suits, settled salvage, rocks' wear | versioned records, sent until acked (rocks and chunks today) or on the control stream (homes) | nothing between changes |
+| **S, structural** | what's taken out of the street, parked suits, settled salvage, rocks' wear | versioned records, sent until acked (rocks and chunks today) or on the control stream (the street's districts) | nothing between changes |
 | **G, global** | the clock, the colony's day, notices, `tidi_pct` | header bits and control frames | nearly nothing |
 
 Things change class: a suit parked in a hide spot is S until it wakes, a drifting chunk is a
-closed-form segment sent once. What is a closed form of the tick (the bodies, the city, the
-traffic, the walkers) is in no class at all: it costs nothing.
+closed-form segment sent once. What is a closed form of the tick (the bodies, the town, its
+traffic, its people) is in no class at all: it costs nothing.
 
 ## The wire's road
 
@@ -86,11 +86,10 @@ In order. Each step is measured with `cargo bench -p bc-sector --bench sector` b
   ownership sequences): the receiving sector takes the suit on a tick both agree on, with its state
   in body-local terms. In deep space a transfer orbit hides it; where a seam must not show,
   neighbours replicate a band either side to each other, read-only.
-- **The colony** is split along its 32 km into districts that keep one clock (`spawn_follower`
-  already does it for the inside). The city is one closed form, so neighbours can't disagree.
+- **The colony** is split round the ring into districts that keep one clock. The town is one closed form, so neighbours can't disagree.
 - **TiDi per sector** (EVE). Under overload the tick stretches and the header's `tidi_pct` slows the
   clients' clocks. Wall-clock timers (rent, a raid's window) never dilate.
-- **Shared state leaves the process.** Pilot records, homes and the Charter Board go to a database
+- **Shared state leaves the process.** Pilot records and the Charter Board go to a database
   with row writes (the `PilotStore` trait is the seam; New World writes 800k rows every 30 s); the
   exchange is one service with one book; the radio is a pub/sub.
 - **The record.** A sector logs each tick's quantized inputs, everything non-deterministic (joins,

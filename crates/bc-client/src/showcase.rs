@@ -82,17 +82,6 @@ pub enum Scene {
     /// 1), one kneeling asleep in its Aft Well (2), and one coming down on Hermit in its grip,
     /// landing in a puff of dust at 6.1 s of every 8 (3).
     Surface,
-    /// Inside the colony: the city, from Hub Gate down the avenue (1), from the cap lift high on the
-    /// end cap (2), at street level downtown (3), at a window bank (4), by the canal (5), and from
-    /// near the axis down the whole length (6). `?t=1900` is night.
-    City,
-    /// A Markab, the rocket car, in the Blast Hall on a 42 s loop (`showcase_markab`): in through
-    /// the blast doors, up the back wall (5.3-7.5 s) and on along the ceiling, braking upside down
-    /// and hanging there (8.6-14.4 s), back along it and down the wall tail first (22.5-25.5 s),
-    /// round, and out of the doors in a leap and a barrel roll (33-34.6 s), down on Hub Gate's
-    /// square 100 m out. Cameras: the chase camera (1), in from the doors (2), under the ceiling
-    /// (3), out on the square (4), beside the climb (5).
-    Markab,
     /// The Muster, the base in the hub's drum (`docs/RING.md`), its buildings from their pieces: the
     /// test hall from out on the deck (1), in at its doorway (2), from its gallery (3), the deck
     /// rising ahead and overhead (4), along Bay Row's airlocks (5), from high over the deck (6), and
@@ -105,13 +94,6 @@ pub enum Scene {
     /// over its trough, Earth rising through the glass at 10.6 s (3), towards the lifts by a pillar
     /// (4).
     Ring,
-    /// The Exchange floor as the store's trade page shows it (`docs/FLOOR.md`): the room, and the
-    /// people the game server says stand in it now, pilots and the store's traders, read by the
-    /// page (`web/floor.js`, `window.__bcFloor`) and drawn where they are
-    /// (`bc_client_core::floor`). Cameras: in from the door, across to the counter and the boards
-    /// (1), from the counter's end back to the door and the street (2), from high over the door (3),
-    /// among the traders at eye height (4, the store's).
-    Floor,
     /// The fx stage (`?fx=<name>`, `fx_stage.rs`): one effect alone in front of a dark card and a
     /// light card, fired on the clock's step 1, for `scripts/fx.sh`'s strips.
     Fx,
@@ -120,7 +102,8 @@ pub enum Scene {
     /// floor rising ahead (2), along a street by its parked cars (3), a pavement among its people
     /// (4), the canal from its quay (5), the lift's door (6), from a tower's height across the town
     /// (7), the boulevard's traffic from its median (8), and a crowded street to time (9: the
-    /// boulevard's pavement by the square, looking on round the ring; `?t=480` is noon). Held
+    /// boulevard's pavement by the square, looking on round the ring; `?t=480` is noon), and what a new
+    /// pilot wakes to (10). Held
     /// (`?hold=`), every cell in sight is built before the first frame; live, they stream in as
     /// the game streams them.
     Town,
@@ -142,11 +125,8 @@ impl Scene {
             "pair" | "prototypes" => Some(Self::Pair),
             "hangar" | "bay" => Some(Self::Hangar),
             "surface" | "landmarks" => Some(Self::Surface),
-            "city" | "inside" => Some(Self::City),
-            "markab" | "stunt" | "rocket" => Some(Self::Markab),
             "base" | "muster" => Some(Self::Base),
             "ring" | "station" | "deck" => Some(Self::Ring),
-            "floor" | "exchange" => Some(Self::Floor),
             "fx" => Some(Self::Fx),
             "town" | "freeroam" => Some(Self::Town),
             _ => None,
@@ -168,11 +148,8 @@ impl Scene {
             Self::Pair => "pair",
             Self::Hangar => "hangar",
             Self::Surface => "surface",
-            Self::City => "city",
-            Self::Markab => "markab",
             Self::Base => "base",
             Self::Ring => "ring",
-            Self::Floor => "floor",
             Self::Fx => "fx",
             Self::Town => "town",
         }
@@ -181,11 +158,8 @@ impl Scene {
     /// Camera presets 1..: orbit target, yaw, pitch (radians) and distance.
     fn presets(self) -> Vec<Orbit> {
         match self {
-            Self::City => city_cams(),
-            Self::Markab => markab_cams(),
             Self::Base => base_cams(),
             Self::Town => town_cams(),
-            Self::Floor => floor_cams(),
             // Framed by the effect it stages (`ShowcasePlugin::build`).
             Self::Fx => vec![orbit(crate::fx_stage::AT, 0.0, 0.0, 10.0)],
             Self::Ring => {
@@ -555,21 +529,6 @@ impl Plugin for ShowcasePlugin {
         if self.scene == Scene::Ring {
             app.add_systems(Update, ring_script.after(script).in_set(crate::view::Vis::Drive));
         }
-        if self.scene == Scene::City {
-            app.add_systems(Startup, city_script)
-                .add_systems(Update, city_crowd.after(script).in_set(crate::view::Vis::Drive));
-        }
-        if self.scene == Scene::Floor {
-            app.init_resource::<FloorFeed>()
-                .add_systems(Startup, city_script)
-                .add_systems(Update, floor_crowd.after(script).in_set(crate::view::Vis::Drive));
-        }
-        if self.scene == Scene::Markab {
-            app.init_resource::<StuntRun>()
-                .add_systems(Startup, city_script)
-                .add_systems(Update, markab_crowd.after(script).in_set(crate::view::Vis::Drive))
-                .add_systems(Update, place_markab_camera.in_set(crate::view::Vis::Camera));
-        }
         if self.scene == Scene::Chase {
             app.add_systems(
                 Update,
@@ -588,9 +547,7 @@ impl Plugin for ShowcasePlugin {
                     .chain()
                     .in_set(crate::view::Vis::Hud),
             );
-        } else if matches!(self.scene, Scene::City | Scene::Floor) {
-            app.add_systems(Update, place_city_camera.in_set(crate::view::Vis::Camera));
-        } else if self.scene != Scene::Markab {
+        } else {
             app.add_systems(Update, place_camera.in_set(crate::view::Vis::Camera));
         }
     }
@@ -660,7 +617,7 @@ fn cast(scene: Scene) -> Vec<(FrameId, Faction)> {
         Scene::Surface => {
             vec![(Argo, Faction::Colonies), (Argo, Faction::Colonies), (Argo, Faction::Alliance)]
         }
-        Scene::City | Scene::Markab | Scene::Base | Scene::Floor | Scene::Fx | Scene::Town => vec![],
+        Scene::Base | Scene::Fx | Scene::Town => vec![],
         Scene::Ring => vec![(Argo, Faction::Colonies), (Altair, Faction::Colonies)],
     }
 }
@@ -1193,6 +1150,7 @@ fn advance_clock(
     vis.dt = dt as f32;
     // The bodies (every landmark; the colony's spin) on the scene's clock, in ticks.
     bodies.t = vis.now * f64::from(TICK_HZ);
+    bodies.hub = bodies.t;
     show.frames += 1;
     dev.set("mode", "showcase");
     dev.set("scene", show.scene.name());
@@ -1382,191 +1340,6 @@ fn chase_view(show: Res<Show>, mut prefs: ResMut<ViewPrefs>) {
     }
 }
 
-/// The city scene's render origin: Hub Gate on the Charter strip, at the foot of the end cap.
-fn city_origin() -> bevy::math::DVec3 {
-    use bc_sim::colony::frame::{CityPos, STRIP_WIDTH};
-    crate::city::colony_point(CityPos::new(0, -15_700.0, STRIP_WIDTH * 0.5, 0.0))
-}
-
-/// A place in the city scene: strip, across, along, up, drawn relative to [`city_origin`].
-fn city_at(strip: u8, s: f32, x: f32, h: f32) -> Vec3 {
-    use bc_sim::colony::frame::CityPos;
-    (crate::city::colony_point(CityPos::new(strip, x, s, h)) - city_origin()).as_vec3()
-}
-
-/// Up (towards the axis) and across (the way `s` grows) on strip `strip` at `s`.
-fn city_axes(strip: u8, s: f32) -> (Vec3, Vec3) {
-    let q = bc_sim::colony::frame::local_frame(strip, s);
-    (q * Vec3::Y, -(q * Vec3::Z))
-}
-
-fn city_cams() -> Vec<Orbit> {
-    use bc_sim::colony::frame::STRIP_WIDTH;
-    let mid = STRIP_WIDTH * 0.5;
-    let (up, across) = city_axes(0, mid);
-    let (bank_up, bank_across) = city_axes(0, 60.0);
-    // The street-level eyes stand where nobody walks and no car drives (`showcase_city`'s tests).
-    let eyes = bc_client_core::showcase_city::street_eyes();
-    let eye = |i: usize| {
-        let (strip, s, x, h) = eyes[i];
-        city_at(strip, s, x, h)
-    };
-    vec![
-        // Over Hub Gate's offices, down the avenue to the far end: the city curving up either side.
-        look(city_at(0, mid - 90.0, -15_700.0, 170.0), (Vec3::X * 0.97 - up * 0.2).normalize()),
-        // From the cap lift, 700 m up the end cap.
-        look(city_at(0, mid, -15_990.0, 700.0), (Vec3::X * 0.94 - up * 0.34).normalize()),
-        // On the avenue's pavement downtown, at eye height.
-        look(eye(0), (Vec3::X + up * 0.05).normalize()),
-        // At the window bank, the glass and the strip beyond rising up past the railing.
-        look(eye(1), (-bank_across * 0.8 + bank_up * 0.45 + Vec3::X * 0.3).normalize()),
-        // Along the canal from its quay.
-        look(eye(2), (Vec3::X - across * 0.08).normalize()),
-        // Near the axis at the docking hub's end, down the whole 32 km.
-        look((bevy::math::DVec3::new(-15_600.0, 300.0, 300.0) - city_origin()).as_vec3(), Vec3::X),
-        // On a tram station's platform (the sixth, x −3,250), a train standing either side of it.
-        look(eye(3), (Vec3::X - across * 0.12 + up * 0.02).normalize()),
-        exchange_floor_cam(),
-    ]
-}
-
-/// On the Exchange floor, just in from its door: across the trading floor to its counter and the
-/// boards along the back wall, lit by the room's lamps (EV 8).
-fn exchange_floor_cam() -> Orbit {
-    use bc_sim::colony::city::{KERB, place, room};
-    let Some(room) = place("exchange_floor").and_then(|(i, _)| room(i)) else {
-        return look(Vec3::ZERO, Vec3::X);
-    };
-    let (_, (s, x)) = room.threshold();
-    let (ds, dx) = room.inward;
-    let (up, across) = city_axes(0, s);
-    look(
-        city_at(0, s - ds * 1.0 + dx * 4.0, x - dx * 1.0 + ds * 4.0, KERB + 1.7),
-        (across * ds + Vec3::X * dx + up * 0.12).normalize(),
-    )
-}
-
-/// A place in the Exchange floor's room, drawn relative to [`city_origin`]: `u` along its front
-/// from the door's middle, `v` in from its face, `h` up from its floor.
-fn floor_at(u: f32, v: f32, h: f32) -> Vec3 {
-    use bc_sim::colony::city::KERB;
-    let Some(room) = bc_client_core::floor::exchange_room() else { return Vec3::ZERO };
-    let (s, x) = room.front.point(u, v);
-    city_at(room.strip, s, x, KERB + h)
-}
-
-/// The floor scene's cameras: in from the door ([`exchange_floor_cam`]), from the counter's end
-/// back across the floor to the door and the street, from high over the door, and among the
-/// traders.
-fn floor_cams() -> Vec<Orbit> {
-    let Some(room) = bc_client_core::floor::exchange_room() else { return vec![exchange_floor_cam()] };
-    let (w, d) = (room.width() * 0.5, room.depth());
-    let toward = |from: Vec3, to: Vec3| look(from, (to - from).normalize());
-    vec![
-        exchange_floor_cam(),
-        toward(floor_at(-w + 3.0, d - 7.0, 2.6), floor_at(4.0, 3.0, 1.2)),
-        toward(floor_at(w - 4.0, 3.0, room.ceiling - 2.0), floor_at(-4.0, d * 0.62, 0.0)),
-        // Among the traders at eye height, across them to the boards and the screens over them.
-        toward(floor_at(6.0, 8.5, 1.65), floor_at(-4.0, d - 13.0, 2.6)),
-    ]
-}
-
-/// The floor scene's people: the last document the page read, and the one before it, each person
-/// gliding from where they were to where they are over [`FLOOR_GLIDE`] s.
-#[derive(Resource, Default)]
-struct FloorFeed {
-    seen: String,
-    from: Vec<(u16, String, bc_proto::presence::PersonPose)>,
-    to: Vec<(u16, String, bc_proto::presence::PersonPose)>,
-    since: f64,
-}
-
-const FLOOR_GLIDE: f64 = 1.8;
-
-/// The page's latest `/floor.json`, as text (`web/floor.js` keeps it in `window.__bcFloor`).
-fn floor_doc() -> Option<String> {
-    let w = web_sys::window()?;
-    js_sys::Reflect::get(&w, &wasm_bindgen::JsValue::from_str("__bcFloor")).ok()?.as_string()
-}
-
-/// The floor scene: who the page last read standing on the floor, gliding between reads, and the
-/// city's life outside its door on the showcase's clock.
-fn floor_crowd(
-    vis: Res<VisTime>,
-    mut feed: ResMut<FloorFeed>,
-    mut crowd: ResMut<crate::people::Crowd>,
-    mut trams: ResMut<crate::trams::TramClock>,
-    mut dev: ResMut<DevStatus>,
-) {
-    use bc_client_core::plaza::blend;
-    let (tick, frac) = bc_client_core::showcase_city::clock(vis.now);
-    *trams = crate::trams::TramClock(tick, frac);
-    let u = ((vis.now - feed.since) / FLOOR_GLIDE).clamp(0.0, 1.0) as f32;
-    let drawn = |feed: &FloorFeed, u: f32| -> Vec<(u16, String, bc_proto::presence::PersonPose)> {
-        feed.to
-            .iter()
-            .map(|(id, name, to)| {
-                let from = feed.from.iter().find(|f| f.1 == *name).map_or(*to, |f| f.2);
-                (*id, name.clone(), if u < 1.0 { blend(&from, to, u) } else { *to })
-            })
-            .collect()
-    };
-    if let Some(doc) = floor_doc().filter(|d| *d != feed.seen) {
-        let now = drawn(&feed, u);
-        feed.from = now;
-        feed.to = bc_client_core::floor::crowd(&doc);
-        feed.seen = doc;
-        feed.since = vis.now;
-        dev.set("floor_people", feed.to.len() as u32);
-    }
-    let u = ((vis.now - feed.since) / FLOOR_GLIDE).clamp(0.0, 1.0) as f32;
-    let people = drawn(&feed, u);
-    if crowd.0 != people {
-        crowd.0 = people;
-    }
-}
-
-/// The city scene: the view inside, built whole before the first frame shows.
-fn city_script(mut view: ResMut<crate::city::CityView>, mut origin: ResMut<crate::city::RenderOrigin>) {
-    *view = crate::city::CityView { active: true, sync: true };
-    origin.0 = city_origin();
-}
-
-/// The showcase's people and vehicles (`bc_client_core::showcase_city`): pilots who are some of the
-/// city's own people walking the avenue by the third view, given names (life leaves those out), a
-/// car and a scooter in the avenue's inner lanes; and the trams and the city's life on the
-/// showcase's clock.
-fn city_crowd(
-    vis: Res<VisTime>,
-    mut crowd: ResMut<crate::people::Crowd>,
-    mut trams: ResMut<crate::trams::TramClock>,
-    mut borrowed: ResMut<crate::life::LifeBorrowed>,
-) {
-    let (tick, frac) = bc_client_core::showcase_city::clock(vis.now);
-    *trams = crate::trams::TramClock(tick, frac);
-    let script = bc_client_core::showcase_city::crowd(vis.now);
-    crowd.0 = script.people;
-    borrowed.0 = script.borrowed;
-}
-
-/// The Markab scene's stunt, run on to the scene's clock.
-#[derive(Resource, Default)]
-struct StuntRun(bc_client_core::showcase_markab::Stunt);
-
-/// A place in the Blast Hall, drawn relative to [`city_origin`]: `u` along its front from the
-/// doors' middle, `v` in from its face, `h` up (`showcase_markab::in_hall`).
-fn hall_at(u: f32, v: f32, h: f32) -> Vec3 {
-    let w = bc_client_core::showcase_markab::in_hall(u, v, h);
-    walker_at(w)
-}
-
-/// A point of the Blast Hall's strip in the walker's frame, drawn relative to [`city_origin`].
-fn walker_at(w: Vec3) -> Vec3 {
-    use bc_sim::colony::frame::CityPos;
-    let strip = bc_sim::colony::hall::hall().strip;
-    (crate::city::colony_point(CityPos::from_walker(strip, w)) - city_origin()).as_vec3()
-}
-
 /// The base's cameras: round the test hall in its own frame (`content::base::TEST_HALL`: x along its
 /// front, z in from it, y up; its doorway in the front's second cell, facing Bay Row, a flight up its
 /// back right corner to the gallery over its back row), and out on the deck in its walker frame.
@@ -1596,6 +1369,19 @@ fn base_cams() -> Vec<Orbit> {
         // Bay 01's airlock from out on the walkway: its number, its lit frame, KEEP CLEAR.
         toward(world(bay_1 + Vec3::new(9.0, 2.2, 0.0)), world(bay_1 + Vec3::new(0.0, 3.4, 0.0))),
     ]
+}
+
+/// The view out of a new pilot's eyes as they wake (`bc_client_core::town::first_light`), by where the
+/// town's drawn (`at`: `x`, `t` and `h`).
+fn first_light(at: impl Fn(f32, f32, f32) -> Vec3) -> Orbit {
+    use bc_client_core::town as town_foot;
+    use bc_sim::colony::deck::{RING, round_from};
+    let w = town_foot::first_light();
+    let feet = town_foot::feet(&w);
+    // (Either side of the gate: `t` from it.)
+    let t = round_from(RING, bc_sim::colony::town::HUB_GATE_S, feet.s);
+    let (eye, on) = (at(feet.x, t, bc_sim::foot::EYE), 60.0);
+    look(eye, at(feet.x + on * w.yaw.sin(), t - on * w.yaw.cos(), bc_sim::foot::EYE) - eye)
 }
 
 /// The town's cameras, round Hub Gate's lift, in the frame the town is drawn in from its square
@@ -1630,83 +1416,9 @@ fn town_cams() -> Vec<Orbit> {
         // pavement by the square, its people about and the traffic beside, looking on round the
         // ring as far as the town is built.
         toward(at(-36.5, 24.0, 1.7), at(-14.0, 420.0, 5.0)),
+        // What a new pilot wakes to: the cabs, the boulevard rising, the First Argo.
+        first_light(at),
     ]
-}
-
-fn markab_cams() -> Vec<Orbit> {
-    use bc_client_core::showcase_markab::Stunt;
-    let toward = |from: Vec3, to: Vec3| look(from, (to - from).normalize());
-    // Where it rolls, half way through the roll.
-    let mut st = Stunt::new();
-    st.run_to(33.95);
-    let roll = walker_at(st.car.pos);
-    vec![
-        // The chase camera (`place_markab_camera`); this is only where it starts.
-        toward(hall_at(12.0, -32.0, 3.0), hall_at(12.0, 0.0, 1.0)),
-        // In from the blast doors: the floor, the back wall and the ceiling.
-        toward(hall_at(-24.0, 6.0, 3.0), hall_at(12.0, 72.0, 38.0)),
-        // Up under the ceiling, at it hanging there.
-        toward(hall_at(1.0, 14.0, 48.0), hall_at(12.0, 26.6, 59.5)),
-        // Out on the square: the doors, the leap and the roll.
-        toward(hall_at(-38.0, -62.0, 3.5), roll),
-        // Beside the climb, by the back wall.
-        toward(hall_at(-8.0, 66.0, 16.0), hall_at(12.0, 85.0, 30.0)),
-    ]
-}
-
-/// The Markab scene: its stunt on the scene's clock, its driver in the crowd, and the city's life
-/// on the clock.
-fn markab_crowd(
-    vis: Res<VisTime>,
-    mut stunt: ResMut<StuntRun>,
-    mut crowd: ResMut<crate::people::Crowd>,
-    mut trams: ResMut<crate::trams::TramClock>,
-    mut dev: ResMut<DevStatus>,
-) {
-    use bc_client_core::showcase_markab::DRIVER;
-    stunt.0.run_to(vis.now as f32);
-    let (tick, frac) = bc_client_core::showcase_city::clock(vis.now);
-    *trams = crate::trams::TramClock(tick, frac);
-    let pose = stunt.0.pose();
-    if crowd.0.len() != 1 || crowd.0[0].2 != pose {
-        crowd.0 = vec![(201, DRIVER.to_string(), pose)];
-    }
-    dev.set("markab_act", format!("{:?}", stunt.0.act).to_lowercase());
-    dev.set("markab_h", f64::from(stunt.0.car.pos.y));
-}
-
-/// The Markab scene's camera: behind the car (preset 1), or a preset's, upright to the colony.
-fn place_markab_camera(
-    show: Res<Show>,
-    stunt: Res<StuntRun>,
-    origin: Res<crate::city::RenderOrigin>,
-    mut cam: Query<&mut Transform, With<MainCamera>>,
-) {
-    let Ok(mut tf) = cam.single_mut() else { return };
-    if show.preset == 1 {
-        let m = &stunt.0.car;
-        let (eye, at, up) = stunt.0.chase.view(m);
-        let up = bc_sim::colony::frame::local_frame(m.strip, -m.pos.z) * up;
-        *tf = Transform::from_translation(walker_at(eye)).looking_at(walker_at(at), up);
-        return;
-    }
-    let eye = show.cam.eye();
-    let up = bc_sim::colony::frame::up_at((origin.0 + eye.as_dvec3()).as_vec3());
-    *tf = Transform::from_translation(eye).looking_at(show.cam.target, up);
-}
-
-/// The camera inside: its up is the colony's where it stands (towards the axis), not +Y.
-fn place_city_camera(
-    show: Res<Show>,
-    origin: Res<crate::city::RenderOrigin>,
-    mut cam: Query<&mut Transform, With<MainCamera>>,
-) {
-    if let Ok(mut tf) = cam.single_mut() {
-        let eye = show.cam.eye();
-        let at = origin.0 + eye.as_dvec3();
-        let up = bc_sim::colony::frame::up_at(at.as_vec3());
-        *tf = Transform::from_translation(eye).looking_at(show.cam.target, up);
-    }
 }
 
 fn place_camera(show: Res<Show>, mut cam: Query<&mut Transform, With<MainCamera>>) {
@@ -2457,9 +2169,8 @@ fn script(
                 events.0.push(FxEvent::RockBreak { pos: rock.pos, radius: rock.radius, ore });
             }
         }
-        // The bay is driven by `hangar_script`; the city by `city_script`; the Markab by
-        // `markab_crowd`; the base stands still.
-        Scene::Hangar | Scene::City | Scene::Markab | Scene::Base | Scene::Floor | Scene::Town => {}
+        // The bay is driven by `hangar_script`, the town by `town_script`; the base stands still.
+        Scene::Hangar | Scene::Base | Scene::Town => {}
         Scene::Fx => {
             if let Some(stage) = &stage {
                 crate::fx_stage::fire(stage, show.t0, show.step, show.prev, t, &mut events);
@@ -2748,13 +2459,13 @@ fn town_script(
     show: Res<Show>,
     vis: Res<VisTime>,
     mut view: ResMut<crate::town::TownView>,
-    mut trams: ResMut<crate::trams::TramClock>,
+    mut clock: ResMut<crate::town::TownClock>,
 ) {
     if !view.active {
         *view = crate::town::TownView { active: true, sync: show.hold > 0 };
     }
-    let (tick, frac) = bc_client_core::showcase_city::clock(vis.now);
-    *trams = crate::trams::TramClock(tick, frac);
+    let tick = vis.now.max(0.0) * f64::from(TICK_HZ);
+    *clock = crate::town::TownClock(tick.floor() as u32, tick.fract() as f32);
 }
 
 /// The hangar scene: the pilot's view indoors, the suit in its gantry, and the bay cycling.

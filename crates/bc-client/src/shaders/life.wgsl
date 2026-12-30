@@ -1,7 +1,7 @@
-// The city's cars and people (`LifeMaterial`, `life.rs`): a StandardMaterial whose colour comes from
+// The town's cars and people (`LifeMaterial`, `life.rs`): a StandardMaterial whose colour comes from
 // a 64-entry palette, picked per part by the vertex's slot (its colour's red) and the instance's
 // `MeshTag` (`bc::life`), so every car and person shares one material and identical meshes batch.
-// Lit as the city's walls are: the scene's light, its sky and the street's bounce (`bounce`).
+// Lit as the town's walls are: the scene's light, its sky and the street's bounce (`bounce`).
 // Lamps glow in nits; paint wears with the tag's wear, grimier where the occlusion is (low down);
 // a figure or car fading in or out (a door, a pilot passing through) is dithered.
 

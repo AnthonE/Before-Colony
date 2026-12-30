@@ -33,6 +33,32 @@ const EASE: f64 = 2.5;
 /// A drawn clock this far off its estimate (ticks) jumps to it.
 const EASE_SNAP: f64 = 4.0;
 
+/// How much slower than real time the drawn hub turns while it eases back to the view clock, of it.
+const HUB_EASE: f64 = 0.15;
+
+/// The docking hub's clock as drawn. It turns on the view clock with everything else, but for the pilot's
+/// own launch: their suit is thrown out of a door on it that moves 40 m/s round the axis, and the suit's
+/// drawn on the input clock, a good few ticks on. So the hub's drawn on that clock while the launch is
+/// watched (from before it's in sight), and eases back once it's over.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HubClock {
+    /// How far ahead of the view clock the hub is drawn, ticks.
+    ahead: f64,
+}
+
+impl HubClock {
+    /// The time the hub is drawn at this frame, `dt` s after the last, with the own suit drawn at `own`
+    /// and everyone else at `view` (ticks).
+    pub fn at(&mut self, launching: bool, own: f64, view: f64, dt: f32) -> f64 {
+        self.ahead = if launching {
+            (own - view).max(0.0)
+        } else {
+            (self.ahead - HUB_EASE * f64::from(dt) * HZ).max(0.0)
+        };
+        view + self.ahead
+    }
+}
+
 /// An offset (ticks) that follows its target on a critically damped spring instead of jumping,
 /// as a function of time: its pace changes smoothly too.
 #[derive(Clone, Copy, Debug, Default)]

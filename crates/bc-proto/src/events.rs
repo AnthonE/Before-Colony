@@ -12,7 +12,7 @@ use crate::{BitReader, BitWriter, CHUNK_BITS, DecodeError, MISSILE_BITS, ROCK_BI
 
 const KIND_BITS: u32 = 3;
 /// Kind 7 is an extension: a sub-kind follows (0 = rock break, 1 = missile burst, 2 = a system
-/// hit, 3 = a target hit in the Blast Hall, 4 = a suit doomed, 5 = an ejection, 6 = a reactor's
+/// hit, 4 = a suit doomed, 5 = an ejection, 6 = a reactor's
 /// blast; 7 = a second extension).
 const EXT_BITS: u32 = 3;
 /// The second extension's sub-kind (0 = a suit staggered; the rest reserved).
@@ -25,8 +25,6 @@ const DAMAGE_BITS: u32 = 10;
 /// A suit system's id (`bc_sim::content::systems`) and level (0 working, 1 damaged, 2 failed).
 pub const SYSTEM_BITS: u32 = 4;
 pub const LEVEL_BITS: u32 = 2;
-/// One of the Blast Hall's targets (`bc_sim::colony::hall`).
-pub const TARGET_BITS: u32 = 4;
 
 /// How a missile's flight ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,8 +109,6 @@ pub enum Event {
     MissileBurst { id: u16, tick: u32, missile: u16, pos: Vec3, cause: BurstCause },
     /// A blow got through `target`'s armour to one of its systems, which is now at `level`.
     SystemHit { id: u16, tick: u32, target: u16, system: u8, level: u8 },
-    /// A training round of `shooter`'s scored on the Blast Hall's target `target` (v21).
-    TargetHit { id: u16, tick: u32, target: u8, shooter: u16 },
     /// `suit`'s torso was breached: it's doomed (v23). It fights on until its reactor goes
     /// (`bc_sim::sim::DOOM_TICKS`, less what further blows take off), unless its pilot ejects first.
     Doomed { id: u16, tick: u32, suit: u16 },
@@ -139,7 +135,6 @@ impl Event {
             | Event::RockBreak { tick, .. }
             | Event::MissileBurst { tick, .. }
             | Event::SystemHit { tick, .. }
-            | Event::TargetHit { tick, .. }
             | Event::Doomed { tick, .. }
             | Event::Eject { tick, .. }
             | Event::Blast { tick, .. }
@@ -159,7 +154,6 @@ impl Event {
             | Event::RockBreak { id, .. }
             | Event::MissileBurst { id, .. }
             | Event::SystemHit { id, .. }
-            | Event::TargetHit { id, .. }
             | Event::Doomed { id, .. }
             | Event::Eject { id, .. }
             | Event::Blast { id, .. }
@@ -209,7 +203,6 @@ impl Event {
             Event::SystemHit { .. } => {
                 EXT_BITS as usize + 16 + SLOT_BITS as usize + (SYSTEM_BITS + LEVEL_BITS) as usize
             }
-            Event::TargetHit { .. } => EXT_BITS as usize + 16 + TARGET_BITS as usize + SLOT_BITS as usize,
             Event::Doomed { .. } => EXT_BITS as usize + 16 + SLOT_BITS as usize,
             Event::Eject { .. } => {
                 EXT_BITS as usize + 16 + SLOT_BITS as usize + 3 * (quant::POS_BITS + quant::VEL_BITS) as usize
@@ -309,14 +302,6 @@ impl Event {
                 slot(w, target);
                 w.write_bits(u32::from(system), SYSTEM_BITS);
                 w.write_bits(u32::from(level), LEVEL_BITS);
-            }
-            Event::TargetHit { id, target, shooter, .. } => {
-                w.write_bits(7, KIND_BITS);
-                w.write_u8(age as u8);
-                w.write_bits(3, EXT_BITS);
-                w.write_u16(id);
-                w.write_bits(u32::from(target), TARGET_BITS);
-                slot(w, shooter);
             }
             Event::Doomed { id, suit, .. } => {
                 w.write_bits(7, KIND_BITS);
@@ -429,11 +414,8 @@ impl Event {
                     let level = r.read_bits(LEVEL_BITS) as u8;
                     Event::SystemHit { id, tick, target, system, level }
                 }
-                3 => {
-                    let id = r.read_u16();
-                    let target = r.read_bits(TARGET_BITS) as u8;
-                    Event::TargetHit { id, tick, target, shooter: slot(r) }
-                }
+                // (3 was a target hit in the retired Blast Hall.)
+                3 => return Err(DecodeError::Invalid),
                 4 => {
                     let id = r.read_u16();
                     Event::Doomed { id, tick, suit: slot(r) }
@@ -514,7 +496,6 @@ mod tests {
             },
             Event::MissileBurst { id: 9, tick: 99, missile: 3, pos: Vec3::ZERO, cause: BurstCause::ShotDown },
             Event::SystemHit { id: 10, tick: 99, target: 1_000, system: 11, level: 2 },
-            Event::TargetHit { id: 11, tick: 99, target: 11, shooter: 1_000 },
             Event::Doomed { id: 12, tick: 99, suit: 1_000 },
             Event::Eject {
                 id: 13,

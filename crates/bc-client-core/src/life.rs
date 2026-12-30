@@ -1,15 +1,14 @@
-//! Drawing the city's life (`bc_sim::colony::traffic`, `walkers`), the parts with no Bevy in them:
-//! what each car and person looks like (its body, livery, wear, outfit and build, all from its seed
-//! and where it is), what a car has lit, the `MeshTag` that carries all of it to the shader
-//! (`shaders/life_lib.wgsl` keeps the same layout; a test reads it), who's drawn at which level of
-//! detail, and the keyed pools that keep an entity on the same car or person while they're drawn.
+//! Drawing the town's life (`bc_sim::colony::street`), the parts with no Bevy in them: what each car
+//! and person looks like (its body, livery, wear, outfit and build, all from its seed), what a car
+//! has lit, the `MeshTag` that carries all of it to the shader (`shaders/life_lib.wgsl` keeps the
+//! same layout; a test reads it), and the keyed pools that keep an entity on the same car or person
+//! while they're drawn.
 
 use std::collections::HashMap;
 
-use bc_sim::colony::city::{Stage, district_of, unit};
-use bc_sim::colony::traffic::{Blink, Car, Kind};
-use bc_sim::content::city::DistrictKind;
-use glam::Vec3;
+use bc_sim::colony::street::Kind;
+use bc_sim::colony::town::unit;
+use bc_sim::content::town::DistrictKind;
 
 use crate::life_mesh::Body;
 
@@ -160,29 +159,6 @@ pub fn beat(seconds: f64) -> f32 {
     (seconds * BLINK_HZ).rem_euclid(1.0) as f32
 }
 
-/// What's lit on `c`, with the city's lamps `lamps` lit (`time::Day::lamps`), `beat` through the
-/// indicators' beat ([`beat`]): its lamps as the city's come on, its brakes while it slows or
-/// stands (so a queue at the red glows red), its indicator on the first half of its own beat, a
-/// free taxi's sign; nothing at all parked.
-pub fn lights(c: &Car, lamps: f32, beat: f32) -> Lights {
-    if c.parked {
-        return Lights { parked: true, ..Lights::default() };
-    }
-    let on = (beat + (c.seed & 255) as f32 * 0.618).fract() < 0.5;
-    Lights {
-        lamps: lamps > 0.15,
-        brake: c.accel < -0.4 || c.speed < 0.2,
-        blink: match c.blink {
-            _ if !on => 0,
-            Blink::None => 0,
-            Blink::Left => 1,
-            Blink::Right => 2,
-        },
-        parked: false,
-        sign: c.kind == Kind::Taxi && unit(c.seed, 7) < 0.6,
-    }
-}
-
 /// A vehicle's look: its body, paints (palette indices) and wear (0..7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Livery {
@@ -192,28 +168,24 @@ pub struct Livery {
     pub wear: u8,
 }
 
-/// Strips 0, 1, 2: Charter, Canal, Gardens.
-const CANAL: u8 = 1;
-const GARDENS: u8 = 2;
-
-/// How `kind` with `seed` looks on strip `strip` in district `district`: a car is a clean
-/// runabout more often on Charter and in the offices, an old hatch more often on Canal and in the
-/// works; worn more on Canal, by the works and the port, and in older bodies.
-pub fn livery(kind: Kind, seed: u32, strip: u8, district: Option<DistrictKind>) -> Livery {
+/// How `kind` with `seed` looks in district `district`: a car is a clean runabout more often in the
+/// offices, an old hatch more often by the works; worn more by the works, and in older bodies. The
+/// Watch's own: white, a blue band, its roof's bar lit.
+pub fn livery(kind: Kind, seed: u32, district: DistrictKind) -> Livery {
     use DistrictKind as D;
     let (works, offices) = match district {
-        Some(D::Works | D::Port) => (true, false),
-        Some(D::Business | D::Civic) => (false, true),
+        D::Works | D::Site => (true, false),
+        D::Business | D::Civic => (false, true),
         _ => (false, false),
     };
     let body = match kind {
+        Kind::Watch => {
+            return Livery { body: Body::Taxi, paint: paint::RUNABOUT, paint2: paint::ACCENT, wear: 0 };
+        }
         Kind::Taxi => Body::Taxi,
         Kind::Van => Body::Van,
-        Kind::Scooter => Body::Scooter,
         Kind::Car => {
-            let share = [0.7, 0.35, 0.55][usize::from(strip % 3)]
-                + if works { -0.2 } else { 0.0 }
-                + if offices { 0.1 } else { 0.0 };
+            let share = 0.7 + if works { -0.2 } else { 0.0 } + if offices { 0.1 } else { 0.0 };
             if unit(seed, 11) < share { Body::Runabout } else { Body::Hatch }
         }
     };
@@ -238,32 +210,15 @@ pub fn livery(kind: Kind, seed: u32, strip: u8, district: Option<DistrictKind>) 
             let p = paint::VAN + pick(4, 0);
             (p, p)
         }
-        Body::Scooter => {
-            let p = if pick(2, 0) == 0 { paint::ACCENT + pick(3, 1) } else { paint::RUNABOUT + pick(8, 1) };
-            (p, p)
-        }
-    };
-    let by_strip = match strip % 3 {
-        CANAL => 4,
-        GARDENS => 2,
-        _ => 1,
     };
     let by_body = match body {
         Body::Runabout => -2,
-        Body::Taxi | Body::Scooter => -1,
+        Body::Taxi => -1,
         Body::Hatch | Body::Van => 1,
     };
     let jitter = pick(3, 9) as i32 - 1;
-    let wear =
-        (by_strip + if works { 2 } else { 0 } - i32::from(offices) + by_body + jitter).clamp(0, 7) as u8;
+    let wear = (1 + if works { 2 } else { 0 } - i32::from(offices) + by_body + jitter).clamp(0, 7) as u8;
     Livery { body, paint, paint2, wear }
-}
-
-/// Car `c`'s livery on strip `strip`, the same wherever it drives: its district is its home's
-/// (`Car::home`), not where it is.
-pub fn car_livery(c: &Car, strip: u8) -> Livery {
-    let district = c.home().and_then(|b| district_of(strip, b, Stage(0))).map(|d| d.1);
-    livery(c.kind, c.seed, strip, district)
 }
 
 /// A car's `MeshTag`: its livery, lights, fade (0..1) and seed.
@@ -281,14 +236,13 @@ pub fn car_tag(l: &Livery, lit: Lights, fade: f32, seed: u32) -> u32 {
 }
 
 /// How people dress in a district: 0 as they like, 1 for the office, 2 for work, 3 for leisure.
-pub fn dress(strip: u8, district: Option<DistrictKind>) -> u8 {
+pub fn dress(district: DistrictKind) -> u8 {
     use DistrictKind as D;
     match district {
-        Some(D::Business | D::Civic) => 1,
-        Some(D::Works | D::Port) => 2,
-        Some(D::Park | D::University) => 3,
-        _ if strip % 3 == GARDENS => 3,
-        _ => 0,
+        D::Business | D::Civic => 1,
+        D::Works | D::Site => 2,
+        D::Park | D::Residential => 3,
+        D::Midtown | D::OldTown => 0,
     }
 }
 
@@ -323,13 +277,6 @@ pub fn outfit(seed: u32, dress: u8) -> Outfit {
     }
 }
 
-/// What somebody out in the city wears on strip `strip`, the same wherever they walk: their strip's
-/// way of dressing, not their district's (the walkers' lines run on across districts, and nothing
-/// says which is theirs).
-pub fn person_outfit(p: &Person, strip: u8) -> Outfit {
-    outfit(p.w.seed, dress(strip, None))
-}
-
 /// A figure's `MeshTag`: its outfit, fade (0..1) and seed.
 pub fn figure_tag(o: &Outfit, fade: f32, seed: u32) -> u32 {
     ((o.top - PEOPLE) & 31) << tag::FIG_TOP
@@ -348,65 +295,6 @@ pub fn build(seed: u32) -> (f32, f32) {
 }
 
 // ---- Who's drawn ------------------------------------------------------------------------------
-
-/// Something that might be drawn: who, how far (squared, m²) and where from the eye, and
-/// how much it counts (its distance squared, sixteen times as much behind the view: four times as
-/// far), and whether a level has taken it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Seen {
-    pub id: u64,
-    /// What it is, for the caller (its index in its own list).
-    pub index: usize,
-    pub d2: f32,
-    pub rank: f32,
-    /// A ring's car (moving, or parked for the night) rather than one in a bay for good.
-    pub ring: bool,
-    pub taken: bool,
-}
-
-/// The view's cone, widened: anything outside it counts as four times as far.
-const CONE_COS: f32 = 0.2;
-/// Nothing within this of the eye is behind it (the camera turns, and a car beside you is near).
-const BESIDE: f32 = 12.0;
-
-impl Seen {
-    /// `offset` from the eye, which looks along `forward` (a unit vector).
-    pub fn new(id: u64, index: usize, offset: Vec3, forward: Vec3, ring: bool) -> Self {
-        let d2 = offset.length_squared();
-        let d = d2.sqrt();
-        let behind = d > BESIDE && offset.dot(forward) < CONE_COS * d;
-        Seen { id, index, d2, rank: if behind { 16.0 * d2 } else { d2 }, ring, taken: false }
-    }
-}
-
-/// Puts them in the order they're chosen in: by rank, then by id (so a showcase draws the same
-/// every run).
-pub fn rank(seen: &mut [Seen]) {
-    seen.sort_unstable_by(|a, b| a.rank.total_cmp(&b.rank).then(a.id.cmp(&b.id)));
-}
-
-/// One level's choice from `seen` (in [`rank`]'s order): those not yet taken, within `reach` and
-/// passing `which`, up to `cap`, first come first served; marks them taken and gives their places
-/// in `seen`.
-pub fn select(
-    seen: &mut [Seen],
-    cap: usize,
-    reach: f32,
-    which: impl Fn(&Seen) -> bool,
-    out: &mut Vec<usize>,
-) {
-    out.clear();
-    let r2 = reach * reach;
-    for (i, s) in seen.iter_mut().enumerate() {
-        if out.len() >= cap {
-            break;
-        }
-        if !s.taken && s.d2 <= r2 && which(s) {
-            s.taken = true;
-            out.push(i);
-        }
-    }
-}
 
 /// A pool's entities by who they show: an id chosen again keeps last frame's entity, a new one
 /// takes the lowest free, so a parked car's entity isn't touched while it stays drawn.
@@ -489,7 +377,7 @@ pub struct Level {
     pub reach: f32,
 }
 
-/// What a graphics tier draws of the city's life: the people asked for (half the side of the
+/// What a graphics tier draws of the town's life: the people asked for (half the side of the
 /// square round the eye, m), and each pool's level.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LifeTier {
@@ -499,8 +387,6 @@ pub struct LifeTier {
     pub near_cars: Level,
     /// The rings' cars past the near pool (two boxes and their lamps).
     pub mid_cars: Level,
-    /// The cars parked for good past the near pool.
-    pub bay_cars: Level,
 }
 
 const fn level(cap: usize, reach: f32) -> Level {
@@ -515,7 +401,6 @@ pub const TIERS: [LifeTier; 4] = [
         mid_people: level(40, 60.0),
         near_cars: level(12, 40.0),
         mid_cars: level(24, 150.0),
-        bay_cars: level(24, 50.0),
     },
     LifeTier {
         people: 90.0,
@@ -523,7 +408,6 @@ pub const TIERS: [LifeTier; 4] = [
         mid_people: level(96, 90.0),
         near_cars: level(24, 70.0),
         mid_cars: level(64, 250.0),
-        bay_cars: level(64, 110.0),
     },
     LifeTier {
         people: 130.0,
@@ -531,7 +415,6 @@ pub const TIERS: [LifeTier; 4] = [
         mid_people: level(192, 130.0),
         near_cars: level(40, 110.0),
         mid_cars: level(128, 400.0),
-        bay_cars: level(128, 200.0),
     },
     LifeTier {
         people: 180.0,
@@ -539,188 +422,12 @@ pub const TIERS: [LifeTier; 4] = [
         mid_people: level(288, 180.0),
         near_cars: level(64, 150.0),
         mid_cars: level(192, 600.0),
-        bay_cars: level(192, 300.0),
     },
 ];
-
-/// The pools, by index into [`Choice::picks`].
-pub const PEOPLE_NEAR: usize = 0;
-pub const PEOPLE_MID: usize = 1;
-pub const CARS_NEAR: usize = 2;
-pub const CARS_MID: usize = 3;
-pub const BAYS: usize = 4;
-
-impl LifeTier {
-    /// Each pool's level, by index.
-    pub fn levels(&self) -> [Level; 5] {
-        [self.near_people, self.mid_people, self.near_cars, self.mid_cars, self.bay_cars]
-    }
-}
-
-/// Where the eye is: its strip, `s`, `x` and height over the floor, and the way it looks in the
-/// strip's frame there (`x` along, `y` up, `z` = −s; a unit vector).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Eye {
-    pub strip: u8,
-    pub s: f32,
-    pub x: f32,
-    pub h: f32,
-    pub forward: Vec3,
-}
-
-/// Where nothing of life is drawn, or not wholly: round the suits standing on the city (`(s, x)`),
-/// under the pilots on foot (`(s, x)`: a civilian there dissolves), and the city's people the
-/// showcase has named (their ids).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Clears<'a> {
-    pub suits: &'a [(f32, f32)],
-    pub pilots: &'a [(f32, f32)],
-    pub borrowed: &'a [u32],
-}
-
-/// Nothing within this of a standing suit's ground point, m: its feet.
-pub const SUIT_CLEAR: f32 = 9.0;
-/// Nothing within this of the eye, m.
-const EYE_CLEAR: f32 = 1.0;
-/// A civilian dissolves under a pilot from this far to this near, m.
-const PILOT_FADE: (f32, f32) = (0.8, 0.4);
-/// A scooter's rider stands on its deck, this high.
-pub const DECK: f32 = 0.4;
-
-/// One of the people to draw: a walker, or a scooter's rider (who has the scooter's seed and
-/// stands on its deck).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Person {
-    pub id: u64,
-    pub w: bc_sim::colony::walkers::Walker,
-}
-
-/// A frame's choice: the cars and people near enough to the eye, and who each pool draws (indices
-/// into `cars` for the cars' pools, `people` for the people's, nearest first). Its buffers are kept
-/// from frame to frame.
-#[derive(Debug, Default)]
-pub struct Choice {
-    pub cars: Vec<Car>,
-    pub people: Vec<Person>,
-    pub picks: [Vec<usize>; 5],
-    car_seen: Vec<Seen>,
-    people_seen: Vec<Seen>,
-    taken: Vec<usize>,
-}
-
-impl Choice {
-    /// Works out what's drawn round `eye` at tick `t` plus `frac`: the cars by their distance from
-    /// the eye, the people only while it's within the people's reach of the ground, and the near
-    /// scooters' riders.
-    pub fn choose(&mut self, eye: &Eye, tier: &LifeTier, t: u32, frac: f32, clears: &Clears) {
-        use bc_sim::colony::city::{Rect, Stage};
-        use bc_sim::colony::traffic::{each_bay_car, each_ring_car};
-        use bc_sim::colony::walkers::{Pose, Walker, each_walker};
-        self.cars.clear();
-        self.people.clear();
-        let offset = |s: f32, x: f32, h: f32| Vec3::new(x - eye.x, h - eye.h, eye.s - s);
-        let clear = |s: f32, x: f32, h: f32| {
-            offset(s, x, h).length_squared() >= EYE_CLEAR * EYE_CLEAR
-                && clears
-                    .suits
-                    .iter()
-                    .all(|(ss, sx)| (s - ss).powi(2) + (x - sx).powi(2) >= SUIT_CLEAR * SUIT_CLEAR)
-        };
-        // How far round the eye's foot a reach goes, from up where it is.
-        let ground = |reach: f32| (reach * reach - eye.h * eye.h).max(0.0).sqrt();
-        let around = |r: f32| Rect::new(eye.s - r, eye.s + r, eye.x - r, eye.x + r);
-        let ring = ground(tier.mid_cars.reach.max(tier.near_cars.reach));
-        let rings = if ring > 0.0 {
-            let cars = &mut self.cars;
-            each_ring_car(eye.strip, &around(ring), Stage(0), t, frac, |c| {
-                if clear(c.s, c.x, 0.0) {
-                    cars.push(*c);
-                }
-                false
-            });
-            cars.len()
-        } else {
-            0
-        };
-        let bay = ground(tier.bay_cars.reach.max(tier.near_cars.reach));
-        if bay > 0.0 {
-            let cars = &mut self.cars;
-            each_bay_car(eye.strip, &around(bay), Stage(0), |c| {
-                if clear(c.s, c.x, 0.0) {
-                    cars.push(*c);
-                }
-                false
-            });
-        }
-        if eye.h < tier.mid_people.reach {
-            let people = &mut self.people;
-            each_walker(eye.strip, &around(tier.people), Stage(0), t, frac, |w| {
-                if !clears.borrowed.contains(&w.id) && clear(w.s, w.x, w.h) {
-                    // Dissolving under a pilot passing through.
-                    let near =
-                        clears.pilots.iter().map(|(s, x)| (w.s - s).hypot(w.x - x)).fold(f32::MAX, f32::min);
-                    let fade =
-                        w.fade * ((near - PILOT_FADE.1) / (PILOT_FADE.0 - PILOT_FADE.1)).clamp(0.0, 1.0);
-                    if fade > 0.0 {
-                        people.push(Person { id: u64::from(w.id), w: Walker { fade, ..*w } });
-                    }
-                }
-                false
-            });
-        }
-        self.car_seen.clear();
-        for (i, c) in self.cars.iter().enumerate() {
-            self.car_seen.push(Seen::new(c.id, i, offset(c.s, c.x, 0.0), eye.forward, i < rings));
-        }
-        rank(&mut self.car_seen);
-        let [pn, pm, cn, cm, bays] = &mut self.picks;
-        let taken = &mut self.taken;
-        let mut pick = |seen: &mut [Seen], l: Level, which: &dyn Fn(&Seen) -> bool, out: &mut Vec<usize>| {
-            select(seen, l.cap, l.reach, which, taken);
-            out.clear();
-            out.extend(taken.iter().map(|i| seen[*i].index));
-        };
-        let seen = &mut self.car_seen;
-        pick(seen, tier.near_cars, &|_| true, cn);
-        pick(seen, tier.mid_cars, &|s| s.ring, cm);
-        pick(seen, tier.bay_cars, &|s| !s.ring, bays);
-        // The near scooters' riders, figures of their own on the decks, first among the people near
-        // whatever their reach (a far scooter's mesh has its rider).
-        let walkers = self.people.len();
-        for c in cn.iter().map(|i| &self.cars[*i]).filter(|c| c.kind == Kind::Scooter && !c.parked) {
-            let w = Walker {
-                id: 0,
-                s: c.s,
-                x: c.x,
-                h: DECK,
-                yaw: c.yaw,
-                speed: 0.0,
-                pose: Pose::Stand,
-                stride: 0.0,
-                fade: 1.0,
-                seed: c.seed,
-            };
-            self.people.push(Person { id: 1 << 62 | (c.id & ((1 << 62) - 1)), w });
-        }
-        let riders = self.people.len() - walkers;
-        self.people_seen.clear();
-        for (i, p) in self.people[..walkers].iter().enumerate() {
-            self.people_seen.push(Seen::new(p.id, i, offset(p.w.s, p.w.x, p.w.h), eye.forward, true));
-        }
-        rank(&mut self.people_seen);
-        let seen = &mut self.people_seen;
-        let near = Level { cap: tier.near_people.cap.saturating_sub(riders), ..tier.near_people };
-        pick(seen, near, &|_| true, pn);
-        pn.splice(0..0, walkers..walkers + riders);
-        pick(seen, tier.mid_people, &|_| true, pm);
-    }
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bc_sim::colony::city::{Rect, Stage};
-    use bc_sim::colony::traffic::each_car;
 
     const LIB: &str = include_str!("../../bc-client/src/shaders/life_lib.wgsl");
 
@@ -731,16 +438,6 @@ mod tests {
             .unwrap_or_else(|| panic!("no {name} in life_lib.wgsl"));
         let v = line.split('=').nth(1).unwrap().trim().trim_end_matches(';').trim().trim_end_matches('u');
         v.parse().unwrap_or_else(|_| panic!("{name} = {v}"))
-    }
-
-    /// The street's bounce on cars and people is the one on the city's walls.
-    #[test]
-    fn the_bounce_is_the_walls_bounce() {
-        const SKY: &str = include_str!("../../bc-client/src/shaders/colony_sky.wgsl");
-        let albedo =
-            |src: &str| src.lines().find(|l| l.starts_with("const GROUND_ALBEDO:")).map(str::to_owned);
-        assert!(albedo(LIB).is_some(), "no GROUND_ALBEDO in life_lib.wgsl");
-        assert_eq!(albedo(LIB), albedo(SKY));
     }
 
     #[test]
@@ -801,10 +498,8 @@ mod tests {
     #[test]
     fn tags_round_trip() {
         for seed in [0u32, 1, 77, 255, 1 << 20, u32::MAX] {
-            for (kind, strip) in
-                [(Kind::Car, 0u8), (Kind::Car, 1), (Kind::Taxi, 2), (Kind::Van, 1), (Kind::Scooter, 0)]
-            {
-                let l = livery(kind, seed, strip, Some(DistrictKind::Works));
+            for kind in [Kind::Car, Kind::Taxi, Kind::Van] {
+                let l = livery(kind, seed, DistrictKind::Works);
                 assert_eq!(l.body.kind(), kind);
                 let lit = Lights {
                     lamps: true,
@@ -850,146 +545,6 @@ mod tests {
     }
 
     #[test]
-    fn lights_follow_the_traffic() {
-        // Downtown at the evening's rush: queues at the red brake, the moving don't, parked cars
-        // show nothing.
-        let mid = bc_sim::colony::frame::STRIP_WIDTH * 0.5;
-        let area = Rect::new(mid - 700.0, mid + 700.0, -9_000.0, -7_000.0);
-        let (mut queued, mut moving, mut parked, mut blinking) = (0, 0, 0, 0);
-        for t in (43_200..43_200 + 2_400).step_by(120) {
-            each_car(0, &area, Stage(0), t, 0.0, |c| {
-                let l = lights(c, 1.0, 0.3);
-                // The indicator on half its beat, off the other half.
-                if c.blink != Blink::None {
-                    let lit = (0..20).filter(|k| lights(c, 1.0, *k as f32 / 20.0).blink != 0).count();
-                    assert_eq!(lit, 10, "{c:?}");
-                    blinking += 1;
-                }
-                if c.parked {
-                    assert_eq!(l, Lights { parked: true, ..Lights::default() });
-                    parked += 1;
-                } else {
-                    assert!(l.lamps);
-                    if c.speed < 0.2 {
-                        assert!(l.brake);
-                        queued += 1;
-                    } else if c.accel >= 0.0 {
-                        assert!(!l.brake);
-                        moving += 1;
-                    }
-                }
-                false
-            });
-        }
-        assert!(
-            queued > 0 && moving > 0 && parked > 0 && blinking > 0,
-            "{queued} queued, {moving} moving, {parked} parked, {blinking} blinking"
-        );
-        assert_eq!(beat(0.5 / BLINK_HZ), 0.5);
-        assert!(beat(3_600.0 * 24.0 + 0.1 / BLINK_HZ) < 0.11, "a day on");
-    }
-
-    #[test]
-    fn liveries_read_as_each_strip() {
-        let share = |strip: u8| {
-            let n = 4_000;
-            let r =
-                (0..n).filter(|s| livery(Kind::Car, *s * 7_919, strip, None).body == Body::Runabout).count();
-            r as f32 / n as f32
-        };
-        let (charter, canal) = (share(0), share(1));
-        assert!(charter > 0.6 && canal < 0.45, "runabouts: {charter} on Charter, {canal} on Canal");
-        let worn = |strip: u8| {
-            (0..1_000u32).map(|s| u32::from(livery(Kind::Car, s * 31, strip, None).wear)).sum::<u32>()
-        };
-        assert!(worn(1) > worn(0));
-        for s in 0..2_000u32 {
-            let l = livery(Kind::Car, s, (s % 3) as u8, None);
-            assert!(l.paint < 32 && l.paint2 < 32 && l.wear <= 7);
-        }
-    }
-
-    #[test]
-    fn nobody_changes_their_look_crossing_a_district_line() {
-        // Strip 1's line from the port to the homes (bx 24), the evening's rush: every car and
-        // everybody drawn there keeps the look they had when first seen.
-        use bc_sim::colony::city::{block_index, grid_x};
-        use bc_sim::colony::frame::STRIP_WIDTH;
-        let mid = STRIP_WIDTH * 0.5;
-        let (mut cars, mut people, mut sides) = (HashMap::new(), HashMap::new(), [false; 2]);
-        for t in (43_200..43_200 + 3_600).step_by(6) {
-            for s in [30.0, mid - 600.0, mid - 200.0, mid + 200.0, mid + 600.0, STRIP_WIDTH - 30.0] {
-                let eye = Eye { strip: 1, s, x: grid_x(24), h: 1.65, forward: Vec3::X };
-                let mut c = Choice::default();
-                c.choose(&eye, &TIERS[3], t, 0.0, &Clears::default());
-                for car in &c.cars {
-                    sides[usize::from(block_index(car.x) < 24)] = true;
-                    let l = car_livery(car, 1);
-                    assert_eq!(*cars.entry(car.id).or_insert(l), l, "{car:?}");
-                }
-                for p in &c.people {
-                    let o = person_outfit(p, 1);
-                    assert_eq!(*people.entry(p.id).or_insert(o), o, "{p:?}");
-                }
-            }
-        }
-        let (n, m) = (cars.len(), people.len());
-        assert!(sides == [true; 2] && n > 500 && m > 500, "{n} cars, {m} people");
-    }
-
-    fn seen(id: u64, d: f32, behind: bool, ring: bool) -> Seen {
-        let forward = Vec3::Z;
-        let offset = if behind { -Vec3::Z * d } else { Vec3::Z * d };
-        Seen::new(id, id as usize, offset, forward, ring)
-    }
-
-    #[test]
-    fn select_takes_the_nearest_up_to_each_cap() {
-        let mut list: Vec<Seen> =
-            (0..50u64).map(|i| seen(i, 5.0 + (i * 37 % 50) as f32 * 4.0, i % 7 == 0, i % 2 == 0)).collect();
-        // Two at the same distance: the lower id first.
-        list.push(seen(1_000, 9.0, false, true));
-        list.push(seen(999, 9.0, false, true));
-        let run = |list: &[Seen]| {
-            let mut l = list.to_vec();
-            rank(&mut l);
-            let (mut near, mut mid, mut bay) = (Vec::new(), Vec::new(), Vec::new());
-            select(&mut l, 8, 60.0, |_| true, &mut near);
-            select(&mut l, 10, 150.0, |s| s.ring, &mut mid);
-            select(&mut l, 5, 120.0, |s| !s.ring, &mut bay);
-            let ids = |v: &[usize]| v.iter().map(|i| l[*i].id).collect::<Vec<_>>();
-            (ids(&near), ids(&mid), ids(&bay), l)
-        };
-        let (near, mid, bay, l) = run(&list);
-        assert_eq!(near.len(), 8);
-        assert!(mid.len() <= 10 && bay.len() <= 5);
-        let pos = |id: u64| near.iter().position(|x| *x == id);
-        assert!(pos(999).unwrap() < pos(1_000).unwrap(), "ties by id");
-        // The near level's are the nearest that rank first; nobody is in two levels.
-        let worst = near.iter().map(|id| l.iter().find(|s| s.id == *id).unwrap().rank).fold(0.0, f32::max);
-        for s in &l {
-            if !near.contains(&s.id) && s.d2 <= 3_600.0 {
-                assert!(s.rank >= worst, "{s:?} left out of the near level");
-            }
-        }
-        for id in &mid {
-            assert!(!near.contains(id) && !bay.contains(id));
-        }
-        for id in &bay {
-            assert!(!l.iter().find(|s| s.id == *id).unwrap().ring);
-        }
-        // Behind the view counts four times as far.
-        assert_eq!(seen(1, 20.0, true, true).rank, 6_400.0);
-        assert_eq!(seen(1, 20.0, false, true).rank, 400.0);
-        // But not right beside the eye.
-        assert_eq!(seen(1, 10.0, true, true).rank, 100.0);
-        assert_eq!(run(&list).0, near, "the same every time");
-        let mut shuffled = list.clone();
-        shuffled.reverse();
-        assert_eq!(run(&shuffled).0, near, "whatever order they're found in");
-    }
-
-    #[test]
     fn slots_are_stable_and_bounded() {
         let mut slots = Slots::new(4);
         let mut out = Vec::new();
@@ -1003,149 +558,5 @@ mod tests {
         assert_eq!(out, vec![1, 0, 2, 3], "the same set keeps its slots");
         slots.assign(&[], &mut out);
         assert!(out.is_empty() && (0..4).all(|i| slots.held(i).is_none()));
-    }
-
-    fn downtown() -> Eye {
-        let mid = bc_sim::colony::frame::STRIP_WIDTH * 0.5;
-        Eye { strip: 0, s: mid + 32.5, x: -8_000.0, h: 1.65, forward: Vec3::X }
-    }
-
-    #[test]
-    fn a_frame_keeps_to_its_tier_and_its_clears() {
-        let eye = downtown();
-        let t = 43_200;
-        let mut free = Choice::default();
-        free.choose(&eye, &TIERS[3], t, 0.0, &Clears::default());
-        // Borrow one walker, stand a pilot on another and a suit on the carriageway.
-        let walkers: Vec<&Person> = free.people.iter().filter(|p| p.id < 1 << 32).collect();
-        assert!(walkers.len() > 20, "{} people downtown", walkers.len());
-        let (lent, under) = (walkers[0].w, walkers[1].w);
-        let suit = (eye.s - 20.0, eye.x + 30.0);
-        let (suits, pilots, borrowed) = ([suit], [(under.s, under.x)], [lent.id]);
-        let clears = Clears { suits: &suits, pilots: &pilots, borrowed: &borrowed };
-        for tier in &TIERS {
-            let mut c = Choice::default();
-            c.choose(&eye, tier, t, 0.0, &clears);
-            let mut again = Choice::default();
-            again.choose(&eye, tier, t, 0.0, &clears);
-            assert_eq!(c.picks, again.picks, "the same every time");
-            for (k, l) in tier.levels().iter().enumerate() {
-                assert!(c.picks[k].len() <= l.cap, "pool {k}: {} over {}", c.picks[k].len(), l.cap);
-            }
-            // Every near scooter moving has its rider among the people near, and only those do (a
-            // far scooter's mesh has its own).
-            let near_scooters: Vec<u64> = c.picks[CARS_NEAR]
-                .iter()
-                .map(|i| c.cars[*i])
-                .filter(|car| car.kind == Kind::Scooter && !car.parked)
-                .map(|car| 1 << 62 | car.id)
-                .collect();
-            let riders: Vec<u64> =
-                c.picks[PEOPLE_NEAR].iter().map(|i| c.people[*i].id).filter(|id| *id >= 1 << 62).collect();
-            assert_eq!(riders, near_scooters);
-            assert!(tier.near_cars.cap <= tier.near_people.cap, "room for every near scooter's rider");
-            let mut ids = Vec::new();
-            for k in [PEOPLE_NEAR, PEOPLE_MID] {
-                for i in &c.picks[k] {
-                    let p = c.people[*i];
-                    let d = Vec3::new(p.w.x - eye.x, p.w.h - eye.h, p.w.s - eye.s).length();
-                    assert!(p.id >= 1 << 62 || d <= tier.levels()[k].reach + 1e-3);
-                    assert!(p.w.id != lent.id || p.id >= 1 << 32, "a borrowed walker drawn");
-                    assert!((p.w.s - under.s).hypot(p.w.x - under.x) > 0.4, "a civilian in a pilot");
-                    ids.push(p.id);
-                }
-            }
-            for k in [CARS_NEAR, CARS_MID, BAYS] {
-                for i in &c.picks[k] {
-                    let car = c.cars[*i];
-                    let d = Vec3::new(car.x - eye.x, -eye.h, car.s - eye.s).length();
-                    assert!(d <= tier.levels()[k].reach + 1e-3);
-                    assert!((car.s - suit.0).hypot(car.x - suit.1) >= SUIT_CLEAR, "a car in a suit's feet");
-                    ids.push(car.id);
-                }
-            }
-            let n = ids.len();
-            ids.sort();
-            ids.dedup();
-            assert_eq!(ids.len(), n, "something drawn twice");
-            assert!(!c.picks[CARS_NEAR].is_empty() && !c.picks[PEOPLE_NEAR].is_empty());
-        }
-    }
-
-    /// What each tier draws at the busiest places and from up the cap lift: entities, the meshes
-    /// they use (each a batch, at least) and triangles. `cargo test -p bc-client-core --release
-    /// how_many -- --ignored --nocapture`.
-    #[test]
-    #[ignore]
-    fn how_many() {
-        use crate::life_mesh::{Gait, bank_frame, civilian_mesh, mid_figure, vehicle_mesh};
-        let mid = bc_sim::colony::frame::STRIP_WIDTH * 0.5;
-        let places = [
-            ("Hub Gate, noon", Eye { strip: 0, s: mid, x: -15_700.0, h: 1.65, forward: Vec3::X }, 14_400),
-            (
-                "Hub Gate, the evening's rush",
-                Eye { strip: 0, s: mid, x: -15_700.0, h: 1.65, forward: Vec3::X },
-                43_200,
-            ),
-            ("downtown, the evening's rush", downtown(), 43_200),
-            (
-                "the cap lift, night",
-                Eye { strip: 0, s: mid, x: -15_990.0, h: 700.0, forward: Vec3::new(0.94, -0.34, 0.0) },
-                60_000,
-            ),
-            (
-                "Gardens' avenue, night",
-                Eye { strip: 2, s: mid + 30.0, x: 2_000.0, h: 1.65, forward: Vec3::X },
-                60_000,
-            ),
-        ];
-        let tris_v: Vec<[usize; 2]> = crate::life_mesh::Body::ALL
-            .iter()
-            .map(|b| [vehicle_mesh(*b, true).triangles(), vehicle_mesh(*b, false).triangles()])
-            .collect();
-        let tris_near =
-            civilian_mesh(0, Gait::Walk, 0.0).triangles().max(civilian_mesh(1, Gait::Walk, 0.0).triangles());
-        let tris_mid = mid_figure(Gait::Walk, 0.0).triangles();
-        for (name, eye, t) in places {
-            for (k, tier) in TIERS.iter().enumerate() {
-                let mut c = Choice::default();
-                c.choose(&eye, tier, t, 0.0, &Clears::default());
-                // A warm frame's cost, natively (wasm is two or three times this).
-                let start = std::time::Instant::now();
-                for k in 0..10 {
-                    c.choose(&eye, tier, t + k, 0.0, &Clears::default());
-                }
-                let us = start.elapsed().as_micros() / 10;
-                c.choose(&eye, tier, t, 0.0, &Clears::default());
-                let (mut meshes, mut tris) = (std::collections::HashSet::new(), 0);
-                for (pool, near) in [(PEOPLE_NEAR, true), (PEOPLE_MID, false)] {
-                    for i in &c.picks[pool] {
-                        let p = &c.people[*i];
-                        let g = Gait::of(p.w.pose);
-                        let cut = if near { person_outfit(p, eye.strip).cut } else { 9 };
-                        meshes.insert((near, cut, bank_frame(g, near, p.w.stride)));
-                        tris += if near { tris_near } else { tris_mid };
-                    }
-                }
-                for (pool, near) in [(CARS_NEAR, true), (CARS_MID, false), (BAYS, false)] {
-                    for i in &c.picks[pool] {
-                        let car = &c.cars[*i];
-                        let b = car_livery(car, eye.strip).body;
-                        meshes.insert((near, 100 + b.index(), 0));
-                        tris += tris_v[b.index()][usize::from(!near)];
-                    }
-                }
-                let n: Vec<usize> = c.picks.iter().map(Vec::len).collect();
-                println!(
-                    "{name}, tier {k}: {} people and {} cars found; drawn {:?} (people near, mid; cars near, mid, bays): {} entities, {} meshes, {} triangles; {us} µs",
-                    c.people.len(),
-                    c.cars.len(),
-                    n,
-                    n.iter().sum::<usize>(),
-                    meshes.len(),
-                    tris
-                );
-            }
-        }
     }
 }

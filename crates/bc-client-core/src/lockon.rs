@@ -206,7 +206,7 @@ pub fn shape(cmd: InputCmd, lock: &mut Lock, ctx: &InputContext) -> InputCmd {
     let seized = own.orrery_mode == orrery_mode::SEIZED;
     let bird = p.form.frame == FrameId::Aquila;
     let landing = cmd.pressed(bc_proto::buttons::GRIP) && surface_hint(&p.bodies(ctx.tick), &s).is_some();
-    if !free || !cmd.pressed(FLIGHT_ASSIST) || seized || bird || landing || p.interior() {
+    if !free || !cmd.pressed(FLIGHT_ASSIST) || seized || bird || landing {
         return out;
     }
     let spec = frame(p.form.frame);

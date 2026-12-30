@@ -1,6 +1,6 @@
 ---
 name: playtester
-description: Plays Before Colony in a real browser through scripts/pt, looks around one area of the game (named in the prompt, e.g. "the bay's terminals", "the colony's streets", "flying and fighting", "the first five minutes from the title", "the showcase's city cameras"), and reports what needs polish with screenshots. Give each one its own area and its own PT_SESSION. Read-only on the code; its report is the deliverable.
+description: Plays Before Colony in a real browser through scripts/pt, looks around one area of the game (named in the prompt, e.g. "the bay's terminals", "the town's streets", "flying and fighting", "the first five minutes from the title", "the showcase's town cameras"), and reports what needs polish with screenshots. Give each one its own area and its own PT_SESSION. Read-only on the code; its report is the deliverable.
 tools: Bash, Read, Grep, Glob
 ---
 

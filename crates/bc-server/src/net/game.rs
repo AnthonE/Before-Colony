@@ -31,7 +31,6 @@ use crate::market::Market;
 use crate::pilots::{
     self, Claim, Fate, FileStore, MemoryStore, ParkNews, PilotRecord, PilotStore, Pilots, Sleeper,
 };
-use crate::proving::Proving;
 use crate::{Config, Flight, OracleKind, Ruleset};
 
 /// Commands for the egress thread.
@@ -127,18 +126,6 @@ pub struct HangarEntry {
     pub stores_pieces: u64,
 }
 
-/// The colony's inside (survival with `--colony`): a second sector, `sector-1`, in the colony's own
-/// frame (`bc_sim::colony::interior`), with its own slots, rings and egress. Pilots launch into it
-/// from their bays through the inner gate, and dock back out of it.
-#[derive(Clone)]
-pub struct Inside {
-    pub sector: Arc<SectorShared>,
-    pub(super) egress: Arc<ArrayQueue<EgressCmd>>,
-    pub(super) egress_thread: thread::Thread,
-    /// Its sector's thread (space's wakes it after each tick, to keep in step).
-    thread: thread::Thread,
-}
-
 /// What each session task needs to reach the sector.
 #[derive(Clone)]
 pub struct GameShared {
@@ -154,8 +141,6 @@ pub struct GameShared {
     pub(super) idle: Duration,
     /// Survival rules (else arcade).
     pub survival: bool,
-    /// The colony is open: pilots may go down into its city, and fly their suits inside it.
-    pub colony: bool,
     /// A new pilot wakes in the ring's town, not their bay (survival; `config::Start`).
     pub town_start: bool,
     /// The town's people knocked down (`crate::street`).
@@ -168,9 +153,7 @@ pub struct GameShared {
     pub dispatch: Arc<crate::dispatch::Dispatch>,
     /// The dev hooks are on (`Config::dev_hooks`): the dev HTTP's `/dev/incident`.
     pub dev_hooks: bool,
-    /// The colony's inside, if it's open.
-    pub inside: Option<Inside>,
-    /// The people in the colony's city (`plaza`).
+    /// The people on foot (`plaza`).
     pub plaza: Arc<crate::plaza::Plaza>,
     /// Anime flight rules (else the simulator's).
     pub anime: bool,
@@ -180,9 +163,7 @@ pub struct GameShared {
     pub market: Arc<Market>,
     /// The Charter Board: contracts and the colony's great works.
     pub charter: Arc<Charter>,
-    /// The Proving Ground's board: the day's best times round its course and through its drill.
-    pub proving: Arc<Proving>,
-    /// The colony's register of homes: who holds which flat or house (`docs/OPEN_CITY.md`).
+    /// What the colony owes for the retired cylinder's homes (`crate::homes`).
     pub homes: Arc<crate::homes::HomeRegister>,
     pub econ: bc_econ::Rules,
     /// Pilots' hangars, by session, for `/status`.
@@ -215,17 +196,6 @@ impl GameShared {
     /// A nonce for an Elo Pros pass (`/nonce`), when this server takes passes.
     pub fn pass_nonce(&self) -> Option<String> {
         self.sign_in.pass_key.map(|_| self.sign_in.nonces.issue())
-    }
-
-    /// `/floor.json`: who stands on the Exchange floor and what its boards show (`crate::floor`).
-    pub fn floor_json(&self) -> serde_json::Value {
-        let agents: Vec<u16> = self
-            .roster
-            .read()
-            .map(|r| r.values().filter(|e| e.pilot == PilotKind::Agent).map(|e| e.session).collect())
-            .unwrap_or_default();
-        let plaza = self.colony.then_some(&*self.plaza);
-        self.market.with(|ex| crate::floor::json(plaza, Some(ex), |id| agents.contains(&id)))
     }
 
     /// Survival, at boot, before anyone can connect: puts the suits pilots left in landmarks'
@@ -357,7 +327,6 @@ pub struct StatusView {
     roster: Arc<RwLock<HashMap<u16, RosterEntry>>>,
     oracle: &'static str,
     survival: bool,
-    colony: bool,
     town_start: bool,
     plaza: Arc<crate::plaza::Plaza>,
     street: Arc<crate::street::Street>,
@@ -368,11 +337,9 @@ pub struct StatusView {
     pvp: bool,
     market: Arc<Market>,
     charter: Arc<Charter>,
-    proving: Arc<Proving>,
     homes: Arc<crate::homes::HomeRegister>,
     hangars: Arc<RwLock<HashMap<u16, HangarEntry>>>,
     sessions: Arc<super::sessions::Sessions>,
-    inside: Option<Arc<SectorShared>>,
     radio: Arc<crate::radio::Radio>,
     voice: Arc<crate::voice::Relay>,
 }
@@ -381,8 +348,6 @@ pub struct StatusView {
 pub struct GameRuntime {
     sector: Option<SectorThread>,
     egress: Option<thread::JoinHandle<()>>,
-    /// The colony's inside: its sector and egress threads.
-    inside: Option<(SectorThread, thread::JoinHandle<()>)>,
     egress_stop: Arc<AtomicBool>,
     shared: GameShared,
     oracle: &'static str,
@@ -430,8 +395,7 @@ impl GameRuntime {
                 max_sleepers: cfg.max_sleepers,
                 survival,
                 flight: cfg.flight.rules(),
-                // Past the colony's reach, pilots against pilots (`colony::reach`); the colony's
-                // inside harms nobody anyway.
+                // Past the colony's reach, pilots against pilots (`colony::reach`).
                 law: if cfg.pvp_on() { Law::OpenSpace } else { Law::Sides },
                 ..SimConfig::default()
             },
@@ -448,48 +412,7 @@ impl GameRuntime {
         let stop = Arc::new(AtomicBool::new(false));
         let egress = spawn_egress(egress_ends, queue.clone(), stats.clone(), stop.clone(), "egress-0")?;
         let egress_thread = egress.thread().clone();
-        // The colony's inside: a second sector in its own frame, no drones, no field, no landmarks.
-        // It keeps this sector's tick (`bc_sector::spawn_follower`): the colony has one clock, so its
-        // day, its trams and its people are the same moment for a pilot on foot and one in a suit.
-        let (inside, inside_threads) = if survival && cfg.colony {
-            let inside_cfg = SectorConfig {
-                sim: SimConfig {
-                    target_drones: 0,
-                    seed: cfg.seed ^ 0x1_51DE,
-                    field_rocks: 0,
-                    landmarks: 0,
-                    max_sleepers: 0,
-                    survival: true,
-                    flight: cfg.flight.rules(),
-                    world: bc_sim::colony::interior::WorldKind::Interior,
-                    ..SimConfig::default()
-                },
-                // Its pilots, and as many on foot in the city watching its suits.
-                max_clients: cfg.max_clients * 2,
-                deltas: true,
-                rate: bc_sector::RATE,
-                max_parts: 3,
-                id: 1,
-                oracle: false,
-                hot_guard: Some(bc_alloc::set_hot),
-            };
-            let (sector, inside_shared, egress_ends, _oracle) = bc_sector::build(inside_cfg);
-            let queue = Arc::new(ArrayQueue::new(1_024));
-            let egress = spawn_egress(egress_ends, queue.clone(), stats.clone(), stop.clone(), "egress-1")?;
-            let egress_thread = egress.thread().clone();
-            let thread =
-                bc_sector::spawn_follower(sector, Some(egress_thread.clone()), "sector-1", shared.clone())?;
-            tracing::info!("the colony's inside is open: sector-1");
-            (
-                Some(Inside { sector: inside_shared, egress: queue, egress_thread, thread: thread.thread() }),
-                Some((thread, egress)),
-            )
-        } else {
-            (None, None)
-        };
-        let mut wake = vec![egress_thread.clone()];
-        wake.extend(inside.as_ref().map(|i| i.thread.clone()));
-        let sector_thread = bc_sector::spawn_waking(sector, wake, "sector-0")?;
+        let sector_thread = bc_sector::spawn(sector, Some(egress_thread.clone()))?;
         let oracle_worker = match jev_key.filter(|_| use_jev) {
             Some(key) => {
                 let jev = match &cfg.jev_url {
@@ -520,7 +443,6 @@ impl GameRuntime {
         };
         let market = Arc::new(Market::open(cfg.data_dir.as_ref().map(|d| d.join("exchange.json"))));
         let charter = Arc::new(Charter::open(cfg.data_dir.as_ref().map(|d| d.join("charter.json"))));
-        let proving = Arc::new(Proving::open(cfg.data_dir.as_ref().map(|d| d.join("proving.json"))));
         let homes =
             Arc::new(crate::homes::HomeRegister::open(cfg.data_dir.as_ref().map(|d| d.join("homes.json"))));
         let watch = Arc::new(crate::watch::Watch::default());
@@ -569,22 +491,17 @@ impl GameRuntime {
             reporter,
             idle: cfg.idle_timeout,
             survival,
-            colony: survival && cfg.colony,
             town_start: survival && cfg.start == crate::config::Start::Town,
             street: Arc::new(crate::street::Street::default()),
             watch: watch.clone(),
             brawl: brawl.clone(),
             dispatch: Arc::new(crate::dispatch::Dispatch::default()),
             dev_hooks: cfg.dev_hooks,
-            inside,
-            plaza: Arc::new(
-                crate::plaza::Plaza::with_homes(homes.clone()).with_watch(watch).with_brawl(brawl),
-            ),
+            plaza: Arc::new(crate::plaza::Plaza::default().with_watch(watch).with_brawl(brawl)),
             anime: cfg.flight == Flight::Anime,
             pvp: cfg.pvp_on(),
             market,
             charter,
-            proving,
             homes,
             econ: bc_econ::Rules { craft_speed: cfg.craft_speed, ..bc_econ::Rules::default() },
             hangars: Arc::new(RwLock::new(HashMap::new())),
@@ -594,15 +511,11 @@ impl GameRuntime {
             voice: Arc::new(crate::voice::Relay::new(cfg.voice, cfg.voice_agents)),
             restore_over: Arc::new(AtomicBool::new(false)),
         };
-        // The exchange's, the Charter Board's, the Proving Ground's and the register of homes'
-        // clocks, and their files.
+        // The exchange's and the Charter Board's clocks, and their files.
         if survival {
             let market = game.market.clone();
             let charter = game.charter.clone();
-            let proving = game.proving.clone();
-            let homes = game.homes.clone();
             let sector = game.sector.clone();
-            let open = game.colony;
             tokio::spawn(async move {
                 let mut every = tokio::time::interval(Duration::from_secs(1));
                 let mut n = 0u64;
@@ -610,25 +523,14 @@ impl GameRuntime {
                     every.tick().await;
                     market.tick(1.0);
                     charter.tick(crate::pilots::unix_now(), &market);
-                    proving.tick(crate::pilots::unix_now());
-                    // Nobody reaches a home while the inside is closed: its rent is held.
-                    if open {
-                        homes.tick(crate::pilots::unix_now());
-                    } else {
-                        homes.hold(crate::pilots::unix_now());
-                    }
                     n += 1;
                     if n.is_multiple_of(60) {
                         market.save().await;
                         charter.save().await;
-                        proving.save().await;
-                        homes.save().await;
                     }
                 }
                 market.save().await;
                 charter.save().await;
-                proving.save().await;
-                homes.save().await;
             });
         }
         // What became of sleepers: news for their pilots; and the Almagest's ace: a few times a second.
@@ -661,7 +563,6 @@ impl GameRuntime {
         Ok(Self {
             sector: Some(sector_thread),
             egress: Some(egress),
-            inside: inside_threads,
             egress_stop: stop,
             shared: game,
             oracle,
@@ -681,7 +582,6 @@ impl GameRuntime {
             roster: self.shared.roster.clone(),
             oracle: self.oracle,
             survival: self.shared.survival,
-            colony: self.shared.colony,
             town_start: self.shared.town_start,
             plaza: self.shared.plaza.clone(),
             street: self.shared.street.clone(),
@@ -692,11 +592,9 @@ impl GameRuntime {
             pvp: self.shared.pvp,
             market: self.shared.market.clone(),
             charter: self.shared.charter.clone(),
-            proving: self.shared.proving.clone(),
             homes: self.shared.homes.clone(),
             hangars: self.shared.hangars.clone(),
             sessions: self.shared.sessions.clone(),
-            inside: self.shared.inside.as_ref().map(|i| i.sector.clone()),
             radio: self.shared.radio.clone(),
             voice: self.shared.voice.clone(),
         }
@@ -711,29 +609,17 @@ impl GameRuntime {
         if let Some(s) = self.sector.take() {
             s.stop();
         }
-        let inside_egress = self.inside.take().map(|(s, e)| {
-            s.stop();
-            e
-        });
         // The exchange's last word goes to its file.
         let market = self.shared.market.clone();
         let charter = self.shared.charter.clone();
-        let proving = self.shared.proving.clone();
-        let homes = self.shared.homes.clone();
         if let Ok(rt) = tokio::runtime::Handle::try_current() {
             tasks.push(rt.spawn(async move {
                 market.save().await;
                 charter.save().await;
-                proving.save().await;
-                homes.save().await;
             }));
         }
         self.egress_stop.store(true, Ordering::Release);
         if let Some(e) = self.egress.take() {
-            e.thread().unpark();
-            let _ = e.join();
-        }
-        if let Some(e) = inside_egress {
             e.thread().unpark();
             let _ = e.join();
         }
@@ -835,7 +721,7 @@ impl StatusView {
             .collect();
         let hangars: Vec<HangarEntry> =
             self.hangars.read().map(|h| h.values().cloned().collect()).unwrap_or_default();
-        let city = self.plaza.counts();
+        let (base, refused_poses) = self.plaza.counts();
         let exchange = self.market.with(|ex| {
             let (escrow, goods) = ex.escrowed();
             serde_json::json!({
@@ -872,20 +758,6 @@ impl StatusView {
                 "works": works,
             })
         });
-        // The day's best on the Proving Ground's board: callsigns and times (as on the hall's
-        // wall), never who's behind them.
-        let proving = self.proving.with(|b| {
-            let v = b.view("", pilots::unix_now());
-            let rows = |rows: &[bc_econ::proving::Row]| {
-                rows.iter().map(|r| serde_json::json!({ "name": r.name, "ms": r.ms })).collect::<Vec<_>>()
-            };
-            serde_json::json!({
-                "course": rows(&v.course),
-                "drill": rows(&v.drill),
-                "course_record_ms": v.course_record.map(|r| r.ms),
-                "drill_record_ms": v.drill_record.map(|r| r.ms),
-            })
-        });
         // Sessions live (in the bay, on foot or flying), and room for them; suits flying in space
         // are `clients`, and the flight slots no session holds are free.
         let sessions = serde_json::json!({
@@ -919,17 +791,13 @@ impl StatusView {
             "tick_hz": bc_sim::TICK_HZ,
             "oracle": self.oracle,
             "rules": if self.survival { "survival" } else { "arcade" },
-            // Pilots may go down into the colony's city from their bays; how many are down there
-            // (never where), and how many of their poses weren't passed on. And how many are out on
-            // the base's deck.
-            "colony": self.colony,
             // Where a new pilot wakes: the ring's town (at Hub Gate's lift), or their bay.
             "start": if self.town_start { "town" } else { "bay" },
-            "base": { "people": city.3 },
-            "city": {
-                "people": city.0,
-                "by_strip": city.1,
-                "refused_poses": city.2,
+            // How many are out on the base's deck (never where), and how many poses of anyone on foot
+            // weren't passed on, by why.
+            "base": { "people": base },
+            "poses": {
+                "refused": refused_poses,
                 "refused_by": self
                     .plaza
                     .refused_by()
@@ -945,24 +813,8 @@ impl StatusView {
             "hangars": hangars,
             "exchange": exchange,
             "charter": charter,
-            "proving": proving,
-            // The register of homes: how many are held, how many are asleep in them, and its ledger
-            // (never whose).
-            "homes": self.homes.with(|h| serde_json::json!({
-                "held": h.all().count(),
-                "asleep": h.all().map(|(_, held)| held.asleep.len()).sum::<usize>(),
-                "rent_taken": h.rent_taken,
-                "sold_for": h.sold_for,
-                "paid_back": h.paid_back,
-            })),
-            // The colony's inside (with `--colony`): its sector's suits, and its tick.
-            "inside": self.inside.as_ref().map(|i| serde_json::json!({
-                "suits": l(&i.metrics.suits_alive),
-                // Pilots on foot in the city watching its suits.
-                "watchers": l(&i.metrics.watchers),
-                "tick": i.tick.load(Ordering::Acquire),
-                "tick_us_p99": i.metrics.tick_quantile_us(0.99),
-            })),
+            // Pilots still owed for a home in the retired cylinder.
+            "homes_owed": self.homes.with(|h| h.waiting()),
             "clients": l(&m.clients),
             "suits_alive": l(&m.suits_alive),
             // Suits on a body: on their feet (the parked among them), and in its grip in the air.

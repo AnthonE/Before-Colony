@@ -1,5 +1,10 @@
 # Peers: what the nearest games teach us
 
+> **The old city is gone** (2026-12-29, `DECISIONS.md`): what this page says of the cylinder's city (its trams,
+> homes, Markab, Blast Hall and course, desks and Exchange floor) is the record of what was built and learnt
+> there, and the docs it names for it (`COLONY.md`, `TRAINING.md`, `SUITS_INSIDE.md`) are in git before then.
+> What's being built now is `NOW.md`.
+
 A survey (October 2026) of the games that each have a piece of Before Colony's fantasy: live in a
 working colony city, walk to the hangar, and launch a suit into space. It says what each has
 and lacks, what we take from it and where that lands in our code, and ends with a list, most
@@ -509,8 +514,8 @@ How each is built (where it lands, the wire, the tests) is `ROADMAP.md`.
    Board's rifle, and only then flies out; later, the Most Wanted at The Arrival, an ace, a new
    Lodestar on the test range and siderium. Flying, the HUD keeps to what's done in space; on foot,
    to the chain's order (and back to the Charter Board's desk while it holds something for the
-   pilot), and each how-line starts with the way there. Still open: a marker on the door in the
-   city view itself (the map has one).
+   pilot), and each how-line starts with the way there. On foot the next door is
+   marked in the view, in the town, the bay and on Bay Row.
 4. **The Arrival does something.** Seats out front (`COLONY.md`, 2.6), sat on and seen sat on,
    and it's where chat is easiest to find: what's said on the radio shows over the heads of those
    near you. Built; and at its counter, the Almagest's Most Wanted pinned up behind the bar, where a

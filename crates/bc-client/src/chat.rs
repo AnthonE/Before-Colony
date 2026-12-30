@@ -15,7 +15,7 @@ use crate::page::{Ui, UiCmd, UiCmds};
 /// The page keeps this many of the latest lines.
 pub const SHOWN: usize = 6;
 
-/// What each callsign last said, and when (the page's clock): in the city it's shown over their
+/// What each callsign last said, and when (the page's clock): on foot it's shown over their
 /// head (`people::name_tags`).
 #[derive(Resource, Default)]
 pub struct Spoken(pub std::collections::HashMap<String, (String, f64)>);

@@ -11,11 +11,11 @@ use bc_proto::control::RejectReason;
 pub const DIAL_TIMEOUT: f64 = 10.0;
 /// How long the server may take to answer Hello, s.
 pub const HANDSHAKE_TIMEOUT: f64 = 10.0;
-/// The fewest frames a dial or a handshake is given, however long they took, before either is
-/// given up. The network's answer is let in between two frames, and a page that draws a frame
-/// every few seconds (a weak machine, or a browser drawing in software as it builds the bay) would
-/// otherwise call time on the frame after the dial began, before its answer could come in.
-pub const MIN_WAIT_FRAMES: u32 = 4;
+/// The most of a frame that counts towards either, s. The network's answer is let in between two
+/// frames, so a page that stood still (a weak machine building its shaders on the first, or a browser
+/// drawing in software) wasn't waiting for it: time isn't called for that, but only once the page has
+/// been there to hear. (So one that never draws quicker gives up on its fourth frame.)
+pub const LONGEST_FRAME: f64 = 3.4;
 /// How long the wallet may take to sign (people read what they sign), s.
 pub const SIGN_TIMEOUT: f64 = 60.0;
 /// Waits between automatic redials after a link that was in game drops, s. One entry per attempt.
@@ -151,8 +151,9 @@ pub struct Link {
     pub reconnects: u32,
     /// The last error, kept after a successful redial (for the dev hooks).
     pub last_error: Option<LinkError>,
-    /// The dial (0) or the handshake (1) under way, by when it began, and the frames it has had.
-    waited: Option<(u8, f64, u32)>,
+    /// The dial (0) or the handshake (1) under way, by when it began; when the last frame was, and
+    /// how long the page has waited ([`LONGEST_FRAME`]).
+    waited: Option<(u8, f64, f64, f64)>,
 }
 
 impl Default for Link {
@@ -287,15 +288,17 @@ impl Link {
             _ => None,
         };
         self.waited = waiting.map(|(what, since)| match self.waited {
-            Some((w, s, frames)) if (w, s) == (what, since) => (what, since, frames + 1),
-            _ => (what, since, 1),
+            Some((w, s, last, waited)) if (w, s) == (what, since) => {
+                (what, since, now, waited + (now - last).clamp(0.0, LONGEST_FRAME))
+            }
+            _ => (what, since, now, 0.0),
         });
-        let given = self.waited.is_some_and(|(_, _, frames)| frames >= MIN_WAIT_FRAMES);
+        let waited = self.waited.map_or(0.0, |(.., waited)| waited);
         match self.state.clone() {
-            LinkState::Dialing { since, .. } if now - since > DIAL_TIMEOUT && given => {
+            LinkState::Dialing { .. } if waited > DIAL_TIMEOUT => {
                 Some(self.down(now, LinkError::DialTimeout))
             }
-            LinkState::Handshake { since, .. } if now - since > HANDSHAKE_TIMEOUT && given => {
+            LinkState::Handshake { .. } if waited > HANDSHAKE_TIMEOUT => {
                 Some(self.down(now, LinkError::HandshakeTimeout))
             }
             LinkState::Signing { since, .. } if now - since > SIGN_TIMEOUT => {
@@ -443,17 +446,32 @@ mod tests {
             }
             frame += 1;
         };
-        assert_eq!((out, frame + 1), (LinkAction::Close, MIN_WAIT_FRAMES));
+        assert_eq!((out, frame + 1), (LinkAction::Close, 4));
         assert_eq!(link.state, LinkState::Failed(LinkError::DialTimeout));
         // As is a handshake.
         let mut link = Link::default();
         link.play(0.0);
         link.dialed(1.0);
-        for k in 1..MIN_WAIT_FRAMES {
+        for k in 1..4 {
             assert_eq!(link.tick(1.0 + 12.0 * f64::from(k)), None);
         }
         assert_eq!(link.tick(60.0), Some(LinkAction::Close));
         assert_eq!(link.state, LinkState::Failed(LinkError::HandshakeTimeout));
+    }
+
+    #[test]
+    fn a_page_that_stood_still_a_while_still_waits_for_its_answer() {
+        // Ten seconds on one frame, the shaders building, then quick ones: the answer has seconds to
+        // come in yet.
+        let mut link = Link::default();
+        link.play(0.0);
+        assert_eq!(link.tick(0.0), None);
+        for k in 0..60 {
+            assert_eq!(link.tick(10.5 + 0.1 * f64::from(k)), None, "frame {k}");
+        }
+        link.dialed(16.5);
+        link.welcomed(16.6);
+        assert!(link.in_game());
     }
 
     #[test]

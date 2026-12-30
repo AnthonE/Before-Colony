@@ -141,7 +141,7 @@ impl Body {
     }
 }
 
-/// The staff's counter at The Arrival: `dish`, paid for from `hangar`'s credits, at `now`. Refused
+/// The staff's kitchen: `dish`, paid for from `hangar`'s credits, at `now`. Refused
 /// when short of the price, or when the pilot couldn't eat another bite; paid only when eaten. The
 /// price leaves the economy (the staff's seat's wage is nothing).
 pub fn eat_at_counter(body: &mut Body, hangar: &mut Hangar, dish: Dish, now: u64) -> Done {

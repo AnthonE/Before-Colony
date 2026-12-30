@@ -27,7 +27,7 @@ struct Entry {
 /// only what they're at.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Status {
-    /// On foot anywhere: the bay, Bay Row, the town, the city.
+    /// On foot anywhere: the bay, Bay Row, the town.
     #[default]
     InTheColony,
     /// In a suit's cockpit, out in space or inside the colony.

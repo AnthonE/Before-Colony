@@ -241,9 +241,6 @@ pub struct FlightMods {
     pub lockon: Option<LockOnAssist>,
     /// Anime rules: the tank is a boost gauge ([`BoostGauge`]). None: every newton burns.
     pub gauge: Option<BoostGauge>,
-    /// Inside the colony, in its own frame (`colony::interior`): the spin's pull, Coriolis and the
-    /// air act on the suit, and flight assist holds against them.
-    pub interior: bool,
     /// The ion drive's power, of its full output ([`ion_thrust`]): 0 without one, or with the
     /// reactor scrammed.
     pub ion: f32,
@@ -284,7 +281,6 @@ impl Default for FlightMods {
             hop: None,
             lockon: None,
             gauge: None,
-            interior: false,
             ion: 0.0,
             staggered: false,
             agility: 1.0,
@@ -316,12 +312,6 @@ pub struct HopAssist {
     pub cruise: f32,
     /// Speed along the normal at full up or down stick, m/s.
     pub climb: f32,
-    /// Falling free inside the colony with the grip armed (`crate::ground`): flight assist
-    /// doesn't hold the suit up against the colony's pull, but brakes a fall to this, m/s, and
-    /// holds against the pull only to keep a climb or a descent the pilot asks for (or to brake).
-    /// Across, it still holds against Coriolis and the air. None: in a body's grip (whose pull it
-    /// leaves alone).
-    pub sink: Option<f32>,
 }
 
 /// Flight assist locked on to a target (`bc_proto::LockOn`, built by `crate::ground::lockon_assist`):
@@ -464,11 +454,6 @@ pub fn integrate(
     let authority = if s.blackout { 0.25 } else { 1.0 };
     // Staggered, its attitude control does nothing: it tumbles as the blow left it.
     let attitude = if mods.staggered { 0.0 } else { authority };
-    // Inside the colony: what the spin and the air do to it this tick, and the air's part of it.
-    let ext = mods.interior.then(|| {
-        let drag = crate::colony::interior::drag(s.vel, mass);
-        (crate::colony::interior::pull(s.pos, s.vel) + drag, drag)
-    });
 
     // --- Attitude: chase the aim direction, plus commanded roll (or roll-level). ---
     let fwd = s.rot * Vec3::Z;
@@ -546,24 +531,13 @@ pub fn integrate(
     let mut f_local = if assisted {
         let cruise = fa_cruise(spec, mods, cmd, s.propellant);
         let v_local = s.rot.conjugate() * s.vel;
-        // Inside the colony, falling with the grip armed: whether it holds against the pull down
-        // (only to keep what the pilot asks for, or to brake a fall at its limit).
-        let mut fall_free = false;
         let gap = match (mods.hop, mods.lockon) {
             (Some(h), _) => {
                 // Along the surface, the stick's speed; along the normal, the climb asked for, or
-                // else the speed it has (so no force at all that way), a fall braked at its limit.
+                // else the speed it has (so no force at all that way).
                 let (s_n, v_n) = (stick.dot(h.up), v_local.dot(h.up));
                 let s_t = stick - h.up * s_n;
-                let mut t_n = if cmd.thrust[1] == 0 { v_n } else { s_n * h.climb };
-                if let Some(cap) = h.sink {
-                    // Let go of the stick, a climb is checked and then it falls.
-                    if cmd.thrust[1] == 0 {
-                        t_n = v_n.min(0.0);
-                    }
-                    fall_free = cmd.thrust[1] == 0 && v_n > -cap;
-                    t_n = t_n.max(-cap);
-                }
+                let t_n = if cmd.thrust[1] == 0 { v_n } else { s_n * h.climb };
                 s_t * h.cruise + h.up * t_n - v_local
             }
             // Locked on: the stick's velocity in the fight's axes, on top of the target's.
@@ -577,17 +551,7 @@ pub fn integrate(
         hard = brake && !settled;
         boosting |= hard && boostable;
         let response = if mods.g_immune || hard || settled { dt } else { FA_RESPONSE.max(dt) };
-        let mut f_req = gap * (mass / response);
-        // Holding a velocity inside the colony means holding against its pull too (falling free,
-        // all but its pull down).
-        if let Some((e, _)) = ext {
-            let e_local = s.rot.conjugate() * e;
-            let hold = match mods.hop {
-                Some(h) if fall_free => e_local - h.up * e_local.dot(h.up),
-                _ => e_local,
-            };
-            f_req -= hold * mass;
-        }
+        let f_req = gap * (mass / response);
         let t = thrusters(spec, mods, boosting);
         Vec3::new(
             clamp_axis(f_req.x, t.side, t.side),
@@ -665,19 +629,10 @@ pub fn integrate(
     let throttle = f_local / Vec3::new(healthy.side, healthy.side, axial).max(Vec3::ONE);
     let accel = (s.rot * f_local) / mass;
     s.vel += accel * dt;
-    if let Some((e, _)) = ext {
-        s.vel += e * dt;
-    }
     s.pos += s.vel * dt;
 
     // --- Pilot G: what pushes the suit, in its own axes. ---
-    // The thrust, and inside the colony the air's drag; not the spin's pull nor Coriolis, which
-    // are a free fall's (weightless, whatever pulls it).
-    let mut felt = f_local / mass;
-    if let Some((_, drag)) = ext {
-        felt += s.rot.conjugate() * drag;
-    }
-    pilot_g(s, felt, mods, dt);
+    pilot_g(s, f_local / mass, mods, dt);
     // A step is seen as boost is (its plumes, its heat on sensors).
     FlightOut { boosting: boosting || burst.is_some(), accel, throttle, g_limited, ion }
 }
@@ -967,26 +922,6 @@ mod tests {
         let mut s = FlightState { vel: Vec3::Z * 300.0, ..state() };
         crash(&mut s, Vec3::Z * 300.0, &human);
         assert_eq!(s.g_strain, 0.0);
-    }
-
-    /// Inside the colony a free suit feels the air but not the spin: at rest it falls weightless,
-    /// and coasting fast down the colony the drag presses it.
-    #[test]
-    fn inside_the_colony_the_air_is_felt_and_the_spin_isnt() {
-        use crate::colony::frame::CityPos;
-        use crate::colony::interior::drag;
-        let spec = frame(FrameId::Argo);
-        let mods = FlightMods { interior: true, ..FlightMods::default() };
-        let coast = InputCmd { aim: Vec3::X, ..InputCmd::default() };
-        let low = CityPos::new(0, 0.0, 1_000.0, 50.0).to_colony();
-        let mut s = FlightState { pos: low, rot: crate::math::look_rotation(Vec3::X, Vec3::Y), ..state() };
-        integrate(&mut s, &coast, spec, &mods, DT);
-        assert!(s.vel.length() > 0.3 && s.g_load == 0.0, "falling at {}: {} g", s.vel, s.g_load);
-        // Down the colony's axis at 200 m/s, where Coriolis doesn't turn it: about 3.8 g of drag.
-        s.vel = Vec3::X * 200.0;
-        let felt = length(drag(s.vel, spec.mass(s.propellant))) / G0;
-        integrate(&mut s, &coast, spec, &mods, DT);
-        assert!(felt > 3.5 && (s.g_load - felt).abs() < 1e-3, "{} g, want {felt}", s.g_load);
     }
 
     /// The flight model as it stood in protocol v8, verbatim: what the refactor into [`integrate`],
@@ -1289,7 +1224,7 @@ mod tests {
             let up = random_vec(&mut rng, 1.0).normalize_or(Vec3::Y);
             let (mut c, mut d) = (s0, s0);
             step(&mut c, &cmd, spec, &FlightMods { roll_level: Some(up), ..mods }, DT);
-            let hop = HopAssist { up, cruise: 8.0, climb: 20.0, sink: None };
+            let hop = HopAssist { up, cruise: 8.0, climb: 20.0 };
             step(&mut d, &cmd, spec, &FlightMods { hop: Some(hop), ..mods }, DT);
             let fwd = (s0.rot * Vec3::Z - up * (s0.rot * Vec3::Z).dot(up))
                 .normalize_or(up.any_orthonormal_vector());
@@ -1369,7 +1304,7 @@ mod tests {
     #[test]
     fn hop_assist_never_holds_altitude_and_climbs_when_asked() {
         let spec = frame(FrameId::Argo);
-        let hop = HopAssist { up: Vec3::Y, cruise: 8.0, climb: 20.0, sink: None };
+        let hop = HopAssist { up: Vec3::Y, cruise: 8.0, climb: 20.0 };
         let fly = |thrust: [i8; 3], hop: Option<HopAssist>| {
             let mut s = FlightState { vel: Vec3::new(0.0, -5.0, 0.0), ..state() };
             let cmd = InputCmd { aim: Vec3::Z, thrust, buttons: FLIGHT_ASSIST, ..InputCmd::default() };

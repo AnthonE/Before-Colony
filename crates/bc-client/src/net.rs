@@ -95,10 +95,9 @@ pub struct Game {
     /// The auto-nav, while it's flying the pilot's course (`chart.rs`): it holds the stick every
     /// tick, and the pilot's buttons (but boost, brake and the grip) still count.
     pub nav: Option<AutoNav>,
-    /// A dev hook's errand inside the colony (`fly_to`): flight assist flies the suit to this point
-    /// of the colony's frame (or, `fly_out`, of space's: the dock), and lets go once it's there.
+    /// A dev hook's errand (`fly_to`): flight assist flies the suit to this point (the dock), and
+    /// lets go once it's there.
     pub fly_to: Option<Vec3>,
-    pub fly_out: bool,
     /// Launching from the bay (`onfoot`): while the suit rides its bay's catapult cradle, hold on
     /// (flight assist and the grip, hands off) until the catapult fires, whoever flies it.
     pub bay_hold: bool,
@@ -131,7 +130,6 @@ impl Game {
             controls_for: None,
             nav: None,
             fly_to: None,
-            fly_out: false,
             bay_hold: false,
         }
     }
@@ -339,7 +337,7 @@ fn pump(g: &mut Game, t: &Transport, now: f64) {
     for p in &packets {
         t.send_datagram(p);
     }
-    // (On foot in the colony, where the pilot stands is sent by `onfoot`, the frame it's taken.)
+    // (On foot, where the pilot stands is sent by `onfoot`, the frame it's taken.)
 }
 
 /// The command flying a suit (on flight assist) toward `to` in its sector's frame: a velocity there,
@@ -358,20 +356,9 @@ fn fly_toward(ctx: &bc_client_core::InputContext, fa_speed: f32, to: Vec3) -> In
     }
 }
 
-/// Where a `fly_to` errand goes, in the colony's frame: `up` metres over a place's door (by its
-/// slug), `ahead` metres out from it; or the inner gate (`inner_gate`), `ahead` metres down the
-/// colony from it. Out in space (the sector's frame): the dock off the hub's mouth (`dock`), `up`
-/// metres over its middle.
-fn fly_target(slug: &str, up: f32, ahead: f32) -> Option<Vec3> {
-    if slug == "inner_gate" {
-        return Some(bc_sim::colony::interior::INNER_GATE + Vec3::X * ahead);
-    }
-    if slug == "dock" {
-        return Some(bc_sim::content::salvage::DOCK_CENTER + Vec3::Y * up);
-    }
-    let (_, p) = bc_sim::colony::city::place(slug)?;
-    let ((s, x), (ds, dx)) = bc_sim::colony::city::place_door(p);
-    Some(bc_sim::colony::frame::CityPos::new(p.strip, x - dx * ahead, s - ds * ahead, up).to_colony())
+/// Where a `fly_to` errand goes: the dock off the hub's mouth (`dock`), `up` metres over its middle.
+fn fly_target(slug: &str, up: f32) -> Option<Vec3> {
+    (slug == "dock").then(|| bc_sim::content::salvage::DOCK_CENTER + Vec3::Y * up)
 }
 
 /// Per rendered frame: publishes the pilot's controls, runs the network loop once, and advances
@@ -389,16 +376,14 @@ pub fn drive(
     let now = now_s();
     let mut g = game.borrow_mut();
     for cmd in &cmds.0 {
-        if let crate::page::UiCmd::FlyTo { spot, up, ahead } = cmd {
-            // An empty spot stops.
-            g.fly_to = Some(spot).filter(|s| !s.is_empty()).and_then(|s| fly_target(s, *up, *ahead));
-            g.fly_out = spot == "dock";
+        if let crate::page::UiCmd::FlyTo { spot, up } = cmd {
+            // (An empty spot stops.)
+            g.fly_to = fly_target(spot, *up);
         }
     }
-    // The errand's done once the suit is there (or gone, or out of the colony, or into it).
+    // The errand's done once the suit is there (or gone).
     let here = g.core.own_view().filter(|v| v.alive).map(|v| v.pos);
-    let astray = g.core.inside() == g.fly_out;
-    if g.fly_to.is_some_and(|to| astray || here.is_none_or(|p| p.distance(to) < 8.0)) {
+    if g.fly_to.is_some_and(|to| here.is_none_or(|p| p.distance(to) < 8.0)) {
         g.fly_to = None;
     }
     dev.set("flying_to", g.fly_to.is_some());

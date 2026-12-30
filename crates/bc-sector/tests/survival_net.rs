@@ -37,7 +37,7 @@ fn join(slot: u16, launch: Option<Loadout>) -> Control {
         faction: Faction::Colonies,
         max_datagram: MAX_DATAGRAM as u16,
         comeback: Comeback::default(),
-        launch: launch.map(|loadout| bc_sector::Launch { loadout, bay: bay_of_slot(slot) }),
+        launch: launch.map(|loadout| bc_sector::Launch { loadout, bay: bay_of_slot(slot), first: false }),
     }
 }
 
@@ -243,7 +243,7 @@ fn a_shared_bay_waits_for_its_cradle() {
         faction: Faction::Colonies,
         max_datagram: MAX_DATAGRAM as u16,
         comeback: Comeback::default(),
-        launch: Some(bc_sector::Launch { loadout: Loadout::full(FrameId::Argo), bay }),
+        launch: Some(bc_sector::Launch { loadout: Loadout::full(FrameId::Argo), bay, first: false }),
     };
     // Both from bay 7, in the same tick: the first is in its cradle, the second waits.
     shared.control.push(join_bay(a.slot, 7)).unwrap();

@@ -15,11 +15,10 @@
 
 use std::collections::HashMap;
 
-use bc_sim::car::RING_FLOOR;
 use bc_sim::colony::deck::{self, DeckPos, RING};
 use bc_sim::colony::{street, town};
 
-use crate::vehicle::{Kind, Vehicle};
+use crate::vehicle::Vehicle;
 
 /// Something in a lane's way: where its middle is (`x` across the ring, `s` round it) and half how
 /// much of the lane it takes up, across and along, m.
@@ -55,7 +54,7 @@ pub struct Shown {
 impl Shown {
     /// As a car to drive: where it stands, its nose the way it was going.
     pub fn vehicle(&self) -> Vehicle {
-        Vehicle::new(Kind::Car, RING_FLOOR, self.s, self.car.x, self.car.yaw)
+        Vehicle::new(self.s, self.car.x, self.car.yaw)
     }
 }
 
@@ -348,11 +347,10 @@ mod tests {
     fn a_car_left_in_a_lane_holds_it_and_the_lane_beside_it_runs() {
         let (at, c) = ahead_of_a_car(900);
         // Square across, it takes up more of the road than along it.
-        let across =
-            InTheWay::car(&Vehicle::new(Kind::Car, RING_FLOOR, at.s, at.x, std::f32::consts::FRAC_PI_2));
+        let across = InTheWay::car(&Vehicle::new(at.s, at.x, std::f32::consts::FRAC_PI_2));
         assert!(across.half.0 > 2.0 && across.half.1 < 1.0, "{across:?}");
         // Left in the lane, nose the way the lane runs.
-        let way = [InTheWay::car(&Vehicle::new(Kind::Car, RING_FLOOR, at.s, at.x, c.yaw))];
+        let way = [InTheWay::car(&Vehicle::new(at.s, at.x, c.yaw))];
         let mut tr = Traffic::default();
         let mut slowest_beside = f32::MAX;
         let mut tick = 900;

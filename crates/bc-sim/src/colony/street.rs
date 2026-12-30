@@ -1,6 +1,5 @@
 //! The town's street life (`docs/FREE_ROAM.md`, P1, the ambient tier): its traffic and its people on
-//! foot as closed forms of the tick and of where you ask, as the cylinder's `traffic` and `walkers`
-//! were. Every client works out the same cars and the same people from the tick; nothing about them
+//! foot as closed forms of the tick and of where you ask. Every client works out the same cars and the same people from the tick; nothing about them
 //! is stored or sent, and nothing here allocates.
 //!
 //! **Traffic** runs round the ring and never across it: every lane ([`lane`]) is a loop the whole way
@@ -11,8 +10,12 @@
 //! where a car is depends only on the tick within its lane's lap.
 //!
 //! **People** walk round their own block ([`each_person`]): inside its kerb, clear of its buildings,
-//! a lap of it a whole number of ticks; some stand about in the lifts' squares; and strollers go
-//! round the ring along the rim walks. Nobody steps into a road.
+//! a lap of it a whole number of ticks; some stand about in the lifts' squares, and a few of those
+//! wait at the boulevard's kerb with an arm up for a ride ([`rider`]); and strollers go round the ring
+//! along the rim walks. Nobody steps into a road.
+//!
+//! **Cabs** stand in a rank at the kerb by every lift ([`cab`]), in the boulevard's kerb lane, which the
+//! traffic leaves clear: the colony's own, anyone's to drive.
 //!
 //! Positions are the town's own: `x` across the ring, `t` round it from Hub Gate (given in the turn
 //! of the ring they were asked in, so a span astride Hub Gate comes back whole). Headings are the
@@ -20,9 +23,10 @@
 
 use core::f32::consts::{FRAC_PI_2, PI};
 
+use super::square;
 use super::town::{
-    self, BOULEVARD_HALF, BlockId, BlockUse, CELL, CELLS, COLUMNS, MEDIAN_HALF, RIM_ROAD, RIM_WALK, ROUND,
-    STREET,
+    self, BOULEVARD_COLUMNS, BOULEVARD_HALF, BlockId, BlockUse, CELL, CELLS, CELLS_PER_DISTRICT, COLUMNS,
+    LIFTS, MEDIAN_HALF, PAVEMENT, RIM_ROAD, RIM_WALK, ROUND, STREET,
 };
 use crate::TICK_HZ;
 use crate::content::town::DistrictKind;
@@ -220,6 +224,10 @@ pub fn car(id: u32, tick: u32) -> Option<Car> {
 pub enum Pose {
     Walk,
     Stand,
+    /// At the kerb by a lift, an arm up for a ride ([`rider`]).
+    Hail,
+    /// On a bench of a lift's square (`square::about`).
+    Sit,
 }
 
 /// One of the town's people on foot, where the tick has them.
@@ -252,12 +260,85 @@ const STROLL_OFF: f32 = 9.0;
 const STROLL_PITCH: f32 = 26.0;
 const STROLL_SPEED: f32 = 1.25;
 
+/// How many of those standing about in each block of a lift's square wait at the boulevard's kerb for
+/// a ride, how far in from the kerb, how far from the lift's middle the first stands (past the rank of
+/// [`cab`]s, the way the traffic runs; on the other side, short of the lift) and how far apart, m.
+pub const RIDERS: u32 = 2;
+const RIDER_IN: f32 = 1.6;
+const RIDER_PAST: f32 = 62.0;
+const RIDER_SHORT: f32 = 36.0;
+const RIDER_PITCH: f32 = 9.0;
+/// A hail's wave, ticks.
+const WAVE: u32 = 48;
+
+/// Where the `j`th of block `id`'s people waiting for a ride stands, if it's a block of a lift's square:
+/// `x`, `t` (round from the block's cell's start, so either side of Hub Gate) and their heading, looking
+/// back up the road at what's coming.
+fn rider_spot(id: BlockId, j: u32) -> Option<(f32, f32, f32)> {
+    if !town::is_square(id) || j >= RIDERS {
+        return None;
+    }
+    let fore = id.column == BOULEVARD_COLUMNS.0;
+    // The lift is at the block's cell's start, or its end.
+    let past_lift = id.cell.is_multiple_of(CELLS_PER_DISTRICT);
+    // Aft of the median the traffic runs the way `t` grows; fore of it, back.
+    let from = if past_lift == fore { RIDER_SHORT } else { RIDER_PAST } + RIDER_PITCH * j as f32;
+    let t0 = CELL * f32::from(id.cell);
+    let t = if past_lift { t0 + from } else { t0 + CELL - from };
+    let (side, yaw) = if fore { (-1.0, 0.75 * PI) } else { (1.0, 1.75 * PI) };
+    Some((side * (BOULEVARD_HALF + RIDER_IN), t, yaw))
+}
+
+/// Somebody waiting for a ride by a lift, who the crowd's [`each_person`] has at the kerb with an arm up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rider {
+    /// Who they are ([`Person::id`]).
+    pub id: u32,
+    pub x: f32,
+    /// Within the ring's round.
+    pub t: f32,
+    /// The lift whose square they wait in.
+    pub lift: u16,
+    /// The way their side of the road runs: 1 the way `t` grows, −1 back.
+    pub dir: f32,
+}
+
+/// The person `id` names, if they're one of those waiting for a ride by a lift.
+pub fn rider(id: u32) -> Option<Rider> {
+    let (block, j) = (id >> 4, (id & 15).checked_sub(8)?);
+    if block >= u32::from(CELLS) * u32::from(COLUMNS) {
+        return None;
+    }
+    let at = BlockId::new((block / u32::from(COLUMNS)) as u16, (block % u32::from(COLUMNS)) as u8);
+    let (x, t, _) = rider_spot(at, j)?;
+    // (A lift is at each even district's start.)
+    let district = at.cell / CELLS_PER_DISTRICT;
+    let lift = district.div_ceil(2) % LIFTS;
+    Some(Rider { id, x, t: town::wrap(t), lift, dir: if x > 0.0 { 1.0 } else { -1.0 } })
+}
+
+/// Everybody waiting for a ride by lift `k`.
+pub fn each_rider(k: u16, f: &mut impl FnMut(&Rider)) {
+    let start = (k % LIFTS) * 2 * CELLS_PER_DISTRICT;
+    for cell in [(start + CELLS - 1) % CELLS, start] {
+        for column in [BOULEVARD_COLUMNS.0, BOULEVARD_COLUMNS.1] {
+            let block = u32::from(cell) * u32::from(COLUMNS) + u32::from(column);
+            for j in 0..RIDERS {
+                if let Some(r) = rider(block << 4 | (8 + j)) {
+                    f(&r);
+                }
+            }
+        }
+    }
+}
+
 /// How many walk round block `id`, and how many stand about in it.
 pub fn people_on(id: BlockId) -> (u32, u32) {
     let h = town::mix(u32::from(id.cell), u32::from(id.column), 0x9E0);
     let extra = h % 3;
     match town::block_use(id) {
-        BlockUse::Square => (5 + extra, 4 + (h >> 4) % 5),
+        // (Those about it each have their place: `square::about`.)
+        BlockUse::Square => (5 + extra, MAX_STANDING),
         BlockUse::Park => (2 + extra, (h >> 4) % 3),
         BlockUse::Place(_) => (2 + extra, 0),
         BlockUse::Frames => (h % 2, 0),
@@ -347,20 +428,33 @@ pub fn each_person(x0: f32, x1: f32, t0: f32, t1: f32, tick: u32, frac: f32, f: 
             }
             for j in 0..standing.min(MAX_STANDING) {
                 let seed = town::mix(block, j, 0x57A9D);
-                let inner = r.inset(6.0);
-                let x = inner.x0 + (inner.x1 - inner.x0) * town::unit(seed, 1);
-                let t = inner.t0 + (inner.t1 - inner.t0) * town::unit(seed, 2) + turn;
+                let waiting = rider_spot(id, j);
+                let about = j.checked_sub(RIDERS).and_then(|k| square::about(id, k));
+                let placed = waiting.or(about.map(|(x, t, yaw, _)| (x, t, yaw)));
+                let (x, t, yaw) = placed.unwrap_or_else(|| {
+                    let inner = r.inset(6.0);
+                    let x = inner.x0 + (inner.x1 - inner.x0) * town::unit(seed, 1);
+                    let t = inner.t0 + (inner.t1 - inner.t0) * town::unit(seed, 2);
+                    (x, t, town::unit(seed, 3) * 2.0 * PI)
+                });
+                let t = t + turn;
                 if x < x0 || x > x1 || t < t0 || t > t1 {
                     continue;
                 }
+                // (Waving: where they are in it, each in their own time.)
+                let wave = ((tick % WAVE) as f32 + frac) / WAVE as f32 + town::unit(seed, 4);
                 f(&Person {
                     id: block << 4 | (8 + j),
                     x,
                     t,
-                    yaw: town::unit(seed, 3) * 2.0 * PI,
+                    yaw,
                     speed: 0.0,
-                    stride: 0.0,
-                    pose: Pose::Stand,
+                    stride: if waiting.is_some() { wave - floor(wave) } else { 0.0 },
+                    pose: match about {
+                        _ if waiting.is_some() => Pose::Hail,
+                        Some((.., square::About::Sitting)) => Pose::Sit,
+                        _ => Pose::Stand,
+                    },
                     seed,
                 });
             }
@@ -433,7 +527,8 @@ pub fn person(id: u32, tick: u32) -> Option<Person> {
             return None;
         }
         let r = town::block_rect(BlockId::new(cell as u16, column));
-        look(r.x0 - 1.0, r.x1 + 1.0, r.t0 - 1.0, r.t1 + 1.0);
+        // (Out to its kerbs, where those waiting for a ride stand.)
+        look(r.x0 - PAVEMENT, r.x1 + PAVEMENT, r.t0 - 1.0, r.t1 + 1.0);
     }
     found.map(|p| Person { t: town::wrap(p.t), ..p })
 }
@@ -451,7 +546,34 @@ pub const BAYS: u32 = CELLS as u32 * BAYS_PER_CELL as u32;
 /// How far in from a street's kerb a parked car's middle is, m.
 pub const BAY_IN: f32 = 1.5;
 
-/// A car parked at a kerb of the streets between the town's columns of blocks.
+/// The cabs in each rank, one rank each side of the boulevard by every lift: how many, how far from the
+/// lift's middle the first stands, and how far apart, m.
+pub const CABS: u32 = 3;
+const CAB_FROM: f32 = 26.0;
+const CAB_PITCH: f32 = 9.0;
+/// The ranks' column in a [`kerb`]'s id: past the last of the blocks'.
+const RANK: u8 = COLUMNS;
+
+/// Whether bay `kerb` ([`kerb`]) is a cab's, in a rank by a lift: the colony's, anyone's to take.
+pub const fn is_cab(kerb: u32) -> bool {
+    kerb >> 17 == RANK as u32
+}
+
+/// Cab `k` (of a side's, a lift's [`CABS`] after another) of the ranks aft of the boulevard's median, or
+/// fore of it: nose the way its side is driven, past the lift.
+pub fn cab(aft: bool, k: u32) -> Option<Parked> {
+    if k >= u32::from(LIFTS) * CABS {
+        return None;
+    }
+    let side = if aft { 1.0 } else { -1.0 };
+    let from = CAB_FROM + CAB_PITCH * (k % CABS) as f32;
+    let t = town::wrap(town::lift_t((k / CABS) as u16) + side * from);
+    let kerb = kerb(RANK, aft, k);
+    let x = side * (BOULEVARD_HALF - BAY_IN);
+    Some(Parked { kerb, x, t, yaw: if aft { PI } else { 0.0 }, seed: town::mix(kerb, 0, 0xCAB) })
+}
+
+/// A car parked at a kerb of the streets between the town's columns of blocks, or a [`cab`] in its rank.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Parked {
     /// Its kerb's bay ([`kerb`]): the same car, and the same bay, for everyone.
@@ -487,8 +609,23 @@ fn parked_in(column: u8, aft: bool, bay: u32) -> Option<u32> {
 /// Every car parked at the kerbs of the streets between the town's columns within `x0..x1` across
 /// the ring and `t0..t1` round it (any `t`, either side of Hub Gate): a closed form of the place, the
 /// same on every screen. One bay in three or so has a car in it, nose the way its side of the street
-/// is driven (traffic keeps right). By street, fore to aft, then round the ring.
+/// is driven (traffic keeps right). The cabs in their ranks, then by street, fore to aft, then round the
+/// ring.
 pub fn each_parked(x0: f32, x1: f32, t0: f32, t1: f32, f: &mut impl FnMut(&Parked)) {
+    for aft in [false, true] {
+        for p in (0..u32::from(LIFTS) * CABS).filter_map(|k| cab(aft, k)) {
+            if p.x < x0 || p.x > x1 {
+                continue;
+            }
+            // (In the turn of the ring asked about, whichever that is.)
+            for turn in floor(t0 / ROUND) as i32..=floor(t1 / ROUND) as i32 {
+                let t = p.t + turn as f32 * ROUND;
+                if (t0..=t1).contains(&t) {
+                    f(&Parked { t, ..p });
+                }
+            }
+        }
+    }
     let half = STREET * 0.5;
     for c in 0..COLUMNS {
         let Some(sx) = street_x(c) else { continue };
@@ -516,6 +653,9 @@ pub fn each_parked(x0: f32, x1: f32, t0: f32, t1: f32, f: &mut impl FnMut(&Parke
 /// The car parked in bay `kerb` ([`kerb`]), if one is: where it stands (`t` within the ring's round).
 pub fn parked(kerb: u32) -> Option<Parked> {
     let (column, aft, bay) = (kerb >> 17, kerb >> 16 & 1 == 1, kerb & 0xFFFF);
+    if is_cab(kerb) {
+        return cab(aft, bay);
+    }
     if column >= u32::from(COLUMNS) {
         return None;
     }
@@ -534,6 +674,13 @@ pub fn parked(kerb: u32) -> Option<Parked> {
 /// length and a metre of where a parked car stands), car or none.
 pub fn kerb_at(x: f32, t: f32) -> Option<u32> {
     let bay = (floor(town::wrap(t) / BAY) as u32).min(BAYS - 1);
+    // A rank's, by the boulevard's kerb.
+    if (x.abs() - (BOULEVARD_HALF - BAY_IN)).abs() <= 1.0 {
+        return (0..u32::from(LIFTS) * CABS).filter_map(|k| cab(x > 0.0, k)).find_map(|p| {
+            let off = town::wrap(t - p.t + 0.5 * ROUND) - 0.5 * ROUND;
+            (off.abs() <= 0.5 * BAY).then_some(p.kerb)
+        });
+    }
     (0..COLUMNS).find_map(|c| {
         let sx = street_x(c)?;
         let aft = x > sx;
@@ -664,6 +811,9 @@ mod tests {
             let mut clear = true;
             town::each_box(q.x0, q.x1, q.t0, q.t1, &mut |b| clear &= !b.overlaps(&q));
             assert!(clear, "{p:?} is in a wall");
+            if is_cab(p.kerb) {
+                continue;
+            }
             let street = (0..COLUMNS).filter_map(street_x).find(|x| (p.x - x).abs() < STREET * 0.5);
             let sx = street.unwrap_or_else(|| panic!("{p:?} isn't in a street"));
             assert!(((p.x - sx).abs() - (STREET * 0.5 - BAY_IN)).abs() < 1e-3, "{p:?}");
@@ -703,11 +853,15 @@ mod tests {
             assert!(all.len() > 150, "{} people in 500 m of the ring", all.len());
             for p in &all {
                 let g = ground_at(p.x, p.t);
-                assert!(matches!(g, Ground::Block(_) | Ground::RimWalk), "{p:?} is on {g:?}");
+                let kerbside = p.pose == Pose::Hail && g == Ground::Pavement;
+                assert!(kerbside || matches!(g, Ground::Block(_) | Ground::RimWalk), "{p:?} is on {g:?}");
                 let q = TownBox::new(p.x - 0.3, p.x + 0.3, p.t - 0.3, p.t + 0.3, 0.1, 1.8);
                 let mut clear = true;
                 town::each_box(q.x0, q.x1, q.t0, q.t1, &mut |b| clear &= !b.overlaps(&q));
-                assert!(clear, "{p:?} is in a wall");
+                // (Those about a square are each in their place: on a bench, behind a counter.)
+                let placed = p.pose != Pose::Walk
+                    && matches!(g, Ground::Block(id) if town::block_use(id) == BlockUse::Square);
+                assert!(clear || placed, "{p:?} is in a wall");
                 assert!((0.0..1.0).contains(&p.stride) && (t0..=t0 + 500.0).contains(&p.t));
                 n += 1;
             }
@@ -727,7 +881,7 @@ mod tests {
             let Some(q) = b.iter().find(|q| q.id == p.id) else { continue };
             let d = libm::hypotf(q.x - p.x, q.t - p.t);
             match p.pose {
-                Pose::Stand => assert!(d < 1e-3),
+                Pose::Stand | Pose::Hail | Pose::Sit => assert!(d < 1e-3),
                 Pose::Walk => {
                     // (Less across a corner of their block.)
                     assert!(d <= p.speed + 0.05 && d > p.speed * 0.6, "{p:?} went {d} m in a second");
@@ -740,5 +894,47 @@ mod tests {
         let (x, t) = town::out_of_the_lift(0);
         let near = people(x - 120.0, x + 120.0, t - 120.0, t + 120.0, 0, 0.0);
         assert!(near.iter().filter(|p| p.pose == Pose::Stand).count() >= 4, "round Hub Gate's lift");
+    }
+
+    /// By every lift: a rank of cabs at the kerb on each side of the boulevard, clear of the traffic, and
+    /// people at the kerb past it with an arm up, each a car's width from where one would stop for them.
+    #[test]
+    fn cabs_stand_by_every_lift_and_people_hail_past_them() {
+        for k in 0..LIFTS {
+            let lift = town::lift_t(k);
+            let (mut riders, mut cabs) = (Vec::new(), Vec::new());
+            each_rider(k, &mut |r| riders.push(*r));
+            each_parked(-BOULEVARD_HALF, BOULEVARD_HALF, lift - 60.0, lift + 60.0, &mut |p| cabs.push(*p));
+            assert_eq!((riders.len(), cabs.len()), (4 * RIDERS as usize, 2 * CABS as usize), "lift {k}");
+            for r in &riders {
+                assert_eq!((rider(r.id), r.lift), (Some(*r), k));
+                // As the crowd has them, near as wide as asked for.
+                let t = lift + town::wrap(r.t - lift + 0.5 * ROUND) - 0.5 * ROUND;
+                let seen = people(r.x - 1.0, r.x + 1.0, t - 1.0, t + 1.0, 77, 0.0);
+                let p = seen.iter().find(|p| p.id == r.id).expect("they're in the crowd");
+                assert!(p.pose == Pose::Hail && (p.x - r.x).abs() < 1e-3 && (p.t - t).abs() < 2e-2, "{p:?}");
+                assert_eq!(ground_at(r.x, r.t), Ground::Pavement);
+                assert!(r.x.abs() - BOULEVARD_HALF < 2.0);
+            }
+            for c in &cabs {
+                assert!(is_cab(c.kerb) && ground_at(c.x, c.t) == Ground::Road, "{c:?}");
+                assert_eq!(kerb_at(c.x, c.t), Some(c.kerb));
+                let p = parked(c.kerb).unwrap();
+                assert!(p.x == c.x && p.seed == c.seed);
+                // Clear of the lane beside it, and nose towards the riders past it.
+                let lane = MEDIAN_HALF + 15.0;
+                assert!(c.x.abs() - lane > 2.5 && (c.x > 0.0) == (c.yaw == PI));
+                assert!(riders.iter().any(|r| {
+                    (r.x > 0.0) == (c.x > 0.0)
+                        && (12.0..50.0)
+                            .contains(&(r.dir * (town::wrap(r.t - c.t + 0.5 * ROUND) - 0.5 * ROUND)))
+                }));
+            }
+        }
+        assert!(
+            rider(3).is_none()
+                && rider(0xF000_0008).is_none()
+                && cab(true, u32::from(LIFTS) * CABS).is_none()
+        );
     }
 }

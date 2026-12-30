@@ -36,19 +36,14 @@ impl TerminalLog {
     }
 }
 
-/// What the page was last sent: the hangar's version, the log's, and the home whose door or panel
-/// is open (and whether the pilot's in it).
-type Sent = (u64, u64, Option<(u32, bool)>);
-
 /// Last thing each frame (survival rules): the catalogue once the page can take it, then the
 /// hangar whenever the server's word on it, or the log, moved.
 pub fn publish_terminal(
     game: NonSend<GameClient>,
     log: Res<TerminalLog>,
-    ui: Res<crate::page::Ui>,
-    me: Res<crate::onfoot::OnFoot>,
     mut catalogued: Local<bool>,
-    mut sent: Local<Option<Sent>>,
+    // (What the page was last sent: the hangar's version, and the log's.)
+    mut sent: Local<Option<(u64, u64)>>,
 ) {
     let g = game.borrow();
     let h = &g.core.hangar;
@@ -63,25 +58,12 @@ pub fn publish_terminal(
         *catalogued = true;
         call_ui("catalogue", &JsValue::from_str(&catalogue().to_string()));
     }
-    // A home's door or panel: which, and whether the pilot's in the home.
-    let home = match ui.panel {
-        crate::page::Panel::Home(id) => {
-            let inside = me.city.as_ref().is_some_and(|c| {
-                let at = c.feet();
-                bc_sim::colony::homes::home_at(at.strip, at.s, at.x, at.h + 1.0)
-                    == Some(bc_sim::colony::homes::HomeId(id))
-            });
-            Some((id, inside))
-        }
-        _ => None,
-    };
-    let now = (h.version, log.seq, home);
+    let now = (h.version, log.seq);
     if *sent == Some(now) {
         return;
     }
     *sent = Some(now);
-    let colony = g.core.welcome.is_some_and(|w| w.colony);
     // The side they fly for, the server's word (the Welcome's).
     let side = g.core.cfg.faction;
-    call_ui("hangar", &JsValue::from_str(&hangar_json(h, &log.lines, colony, home, side).to_string()));
+    call_ui("hangar", &JsValue::from_str(&hangar_json(h, &log.lines, side).to_string()));
 }

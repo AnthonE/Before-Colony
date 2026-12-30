@@ -8,7 +8,7 @@ This is the plan of record for the whole game: the order the big pieces come in,
 has to clear before the next starts, and what we take from the sibling games instead of building
 it again. The area plans stay the plans of their areas and are cited, not repeated: `FREE_ROAM.md`
 (the town), `RING.md` (the ring and the base), `OPEN_CITY.md` (homes, the street, the Watch),
-`LIFE.md` (jobs and meals), `TRAINING.md`, `SCALE.md` (what stops the world growing), and
+`LIFE.md` (jobs and meals), `SCALE.md` (what stops the world growing), and
 `ROADMAP.md` with `PEERS.md` (the ranked list of what the nearest games teach). Where this document
 orders things differently from one of them, this one wins.
 
@@ -54,7 +54,7 @@ that (0.9 and 0.10 in October; 61 merges in four weeks, by its own count).
 |---|---|---|
 | Flight and combat | Newtonian 6DOF, two flight rules, free aim, lock-on, beams, missiles, melee, stagger, doom and ejecting, specials, aces, a debrief (`DESIGN.md`; `ROADMAP.md` 15–27) | Crews (28); suits drawn with animation, not mesh swaps; a second faction's prototypes |
 | Survival and the economy | The bay on foot, fabricating, the Exchange, wear, the Charter Board, contracts begun (`DESIGN.md`, Milestones 3–4) | Contracts beyond supply and patrols; liveries; sinks and faucets measured |
-| The ring and its town | The ring at 3 km, the town's plan, the painted look, traffic, a crowd that reacts, the Watch, fares, a start on foot (`FREE_ROAM.md`) | The floating origin; the base's buildings (`RING.md` R4); homes on the ring; the Watch's patrols; the crowd in the tick |
+| The ring and its town | The ring at 3 km, the town's plan, the painted look, traffic, a crowd that reacts, the Watch, fares, a start on foot (`FREE_ROAM.md`) | The base's buildings (`RING.md` R4); homes on the ring; the Watch's patrols; the crowd in the tick |
 | Space | One sector at L1: the field, rocks, landmarks, salvage, mining, the Almagest's drones | Traffic in the lanes; drone offensives; more sectors (`SCALE.md` D) |
 | People together | The colony's radio | Crews and guilds, friends, a crew's hangar, voice; where PvP lives in space (`PEERS.md` 10) |
 | Accounts and persistence | Guests, wallets (SIWE, Solana), Elo Pros passes; pilots and stores in files (`pilots::FileStore`) | A database; backups; account recovery; a never-lose-progress guarantee |
@@ -77,7 +77,7 @@ car, carry a fare, ride the spoke up to their bay, put a rifle on the Argo, laun
 door, kill their first drone, come home and get paid, and every step of it is staged, readable and
 quick.
 
-- **Built from:** `FREE_ROAM.md`'s V1 rest (the floating origin) and O1 (the street's objectives);
+- **Built from:** `FREE_ROAM.md`'s V1 and O1 (the town and the street's objectives: built);
   `RING.md` R4's first buildings on the Muster's deck; `PEERS.md`'s still-open P0 item (a marker on
   the door in the view itself); the hints and the boot that says when it's stuck; `UI.md`'s rules on
   every screen the first hour shows; sound for everything on foot (the town and the bay are silent
@@ -93,6 +93,9 @@ quick.
 - **Size:** a few weeks.
 
 ### 0.3 · Reasons to Stay
+
+*Waits on 0.2 (the owner, 2026-12-29). Built already, ahead of it: liveries, pilots fighting pilots, and
+proximity voice.*
 
 **There's always a next thing, and people to do it with.** `PEERS.md`'s lesson: "reasons to cross
 the chain again and again, and people to cross it with".
@@ -183,7 +186,8 @@ what it asks of a game it lists, read from that repository and the live store in
   listing (`GATES.md`, the alpha rule). The live server was still on protocol 44 when main was on 48.
 - **What the store reads from us, built:** sign-in (a wallet's text on chain 4663 and its Solana form,
   and the Elo Pros pass: `bc-auth`), `/status.json` (who's on), `/online.json` (whose playtime: it
-  drives card drops, the Pill's ten minutes and free trials), `/floor.json`, the Pill decal on the
+  drives card drops, the Pill's ten minutes and free trials), `/floor.json` (the Exchange floor, shut since
+  the old city went), the Pill decal on the
   shoulder for a wallet that holds it.
 - **What it makes money from:** the copy at listing (a ticket on Robinhood Chain); cosmetic items
   (for us, Solana items, one collection for the title, bought on the store or earned in play, and
@@ -256,7 +260,7 @@ From oneshot:
 | Cheat flags, decoys and an aim model trained on players; a `SECURITY.md` of promises and a bounty by severity; anticheat staged by how many play | oneshot `room/src/watch.rs`, `decoy.rs`, `tools/aim`, `SECURITY.md`, `docs/ANTICHEAT.md` | idea, then port: our lock-on changes what an aimbot is | 0.4 |
 | A leak gate (a test that no client is sent what it mustn't know) and an impaired-network gate | oneshot `room/tests/leaks.rs`, `client-net/tests/loopback.rs` | idea | 0.4 |
 | The `wtransport` pin both siblings use (crates.io 0.7.1 has a remote panic) | oneshot `docs/RIP.md` §1 | done: 0.7.2 had that fix but not upstream's remote connection leak fix, so we pin upstream past both (`Cargo.toml`), with a leak test | 0.2 |
-| Ranked queues, playlists that open by who's online, cups, parties; ratings and signed results through Elo Pros | oneshot `server/src/queue.rs`, `playlist.rs`, `party.rs`, `eloqueue.rs`, `elo.rs` | port, for the Proving Ground's board and arena fights | 0.3 |
+| Ranked queues, playlists that open by who's online, cups, parties; ratings and signed results through Elo Pros | oneshot `server/src/queue.rs`, `playlist.rs`, `party.rs`, `eloqueue.rs`, `elo.rs` | port, for arena fights | 0.3 |
 | Content as data compiled to checked-in Rust with a `--check`, and a design template a place is written in | oneshot `tools/maps/compile.mjs`, `docs/maps/cloudbreak.md` | idea | 0.3: the base's buildings, places |
 | A load tool of bot clients | oneshot `tools/load` | port beside `bc-bot` | 0.4 |
 | Reports that audit how it feels against the game it's measured by, with ranked causes | oneshot `reports/`, `research_notes/` | idea | every phase's look check |

@@ -1,8 +1,8 @@
-//! Living in the colony over real WebTransport (survival, the colony open; `docs/LIFE.md`): the
-//! pilot's body is on their record and runs on the wall clock, a quarter as fast while they're
-//! away. The Arrival's counter feeds them from the bay's credits (the bay's terminal points there),
-//! never more than they can eat; and sleep never starves anyone. How fed they are reaches the suit
-//! they fly, in either sector: a starving pilot bears a G less, and a meal puts it right.
+//! Living in the colony over real WebTransport (survival; `docs/LIFE.md`): the pilot's body is on
+//! their record and runs on the wall clock, a quarter as fast while they're away. The kitchen feeds
+//! them in the bay from its credits, never more than they can eat; and sleep never starves anyone.
+//! How fed they are reaches the suit they fly: a starving pilot bears a G less, and a meal puts it
+//! right.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -12,20 +12,16 @@ use bc_bot::{BotClient, BotConfig};
 use bc_econ::body::{ARRIVAL_FOOD_S, FULL_S};
 use bc_econ::food::{Dish, HOUR};
 use bc_econ::wire::Request;
-use bc_proto::buttons::FLIGHT_ASSIST;
+use bc_proto::buttons::{FLIGHT_ASSIST, GRIP};
 use bc_proto::{Faction, FrameId, InputCmd};
 use bc_server::{Config, Mode, Ruleset};
-use bc_sim::colony::interior::{INNER_GATE, INNER_GATE_RADIUS};
 use bc_sim::content::body::{Fed, STARVING_G};
-use bc_sim::content::city::{PLACES, PlaceKind};
 use bc_sim::tuning::own_tuning;
-use glam::Vec3;
 
 fn config(data_dir: Option<PathBuf>) -> anyhow::Result<Config> {
     Ok(Config {
         mode: Mode::Game,
         rules: Ruleset::Survival,
-        colony: true,
         wt_port: 0,
         http_addr: "127.0.0.1:0".parse()?,
         drones: 0,
@@ -43,11 +39,6 @@ fn wallet(k: u8) -> LocalWallet {
     let mut secret = [0u8; 32];
     secret[31] = k;
     LocalWallet::from_secret(&secret).expect("a valid key")
-}
-
-/// Key place `kind`'s index in `PLACES`.
-fn place(kind: PlaceKind) -> usize {
-    PLACES.iter().position(|p| p.kind == kind).expect("a key place")
 }
 
 fn data_dir(test: &str) -> PathBuf {
@@ -121,7 +112,7 @@ async fn go(server: bc_server::ServerHandle, b: BotClient) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_pilot_eats_at_the_arrival_and_wakes_peckish() -> anyhow::Result<()> {
+async fn a_pilot_eats_in_the_bay_and_wakes_peckish() -> anyhow::Result<()> {
     let dir = data_dir("eats");
     let w = wallet(92);
     let (server, mut b) = come_in(&dir, &w).await?;
@@ -130,12 +121,7 @@ async fn a_pilot_eats_at_the_arrival_and_wakes_peckish() -> anyhow::Result<()> {
     assert_eq!(body.fed, Fed::Fed);
     assert!(body.food_s <= ARRIVAL_FOOD_S && body.food_s + 10 >= ARRIVAL_FOOD_S, "{body:?}");
 
-    // The bay's terminal points at The Arrival's counter.
-    refused(&mut b, Request::Eat { dish: Dish::Noodles }, "the arrival's counter").await?;
-
-    // At the counter: a noodle bowl, paid for, fills them to the most they hold.
-    b.enter_city(0).await?;
-    b.walk_to_place(place(PlaceKind::Bar), 360.0).await?;
+    // At the bay's terminal: a noodle bowl, paid for, fills them to the most they hold.
     let before = credits(&b);
     b.core.hangar.body = None;
     let text = done(&mut b, Request::Eat { dish: Dish::Noodles }).await?;
@@ -190,32 +176,18 @@ async fn sleep_never_starves_anyone() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Inside the colony: back to the inner gate on flight assist, to rest in its ring, and docked.
-async fn dock_at_the_inner_gate(b: &mut BotClient) -> anyhow::Result<()> {
-    for _ in 0..30 * 30 {
-        let own = b.world().own.expect("own suit");
-        let to = INNER_GATE - own.pos;
-        if to.length() < INNER_GATE_RADIUS * 0.5 && own.vel.length() < 3.0 {
-            break;
+/// Boards the suit in the bay and holds on in its cradle (the grip held), out in the sector: how fed
+/// the pilot flies, and the G they bear.
+async fn board(b: &mut BotClient) -> anyhow::Result<(Fed, f32)> {
+    b.request(&Request::Launch).await?;
+    for _ in 0..300 {
+        b.step(&mut |_| InputCmd { buttons: GRIP | FLIGHT_ASSIST, ..InputCmd::default() }).await?;
+        let own = b.world().own.filter(|o| o.alive);
+        if let Some(own) = own.filter(|_| b.place() == Some(bc_econ::wire::Place::Space)) {
+            return Ok((Fed::from_index(own.fed).expect("a condition"), own_tuning(&own).g_tolerance));
         }
-        let speed = (to.length() * 0.3).min(40.0);
-        let want = to.normalize_or_zero() * speed;
-        let local = own.rot.conjugate() * (want - own.vel);
-        let q = |v: f32| (v * 6.0).clamp(-127.0, 127.0) as i8;
-        b.step(&mut |_| InputCmd {
-            buttons: FLIGHT_ASSIST,
-            thrust: [q(local.x), q(local.y), q(local.z)],
-            aim: Vec3::X,
-            ..InputCmd::default()
-        })
-        .await?;
     }
-    for _ in 0..60 {
-        b.step(&mut |_| InputCmd { buttons: FLIGHT_ASSIST, aim: Vec3::X, ..InputCmd::default() }).await?;
-    }
-    b.dock().await?;
-    b.wait_until(5.0, "the bay", |c| c.hangar.in_hangar() && c.welcome.is_some_and(|w| !w.interior)).await?;
-    Ok(())
+    anyhow::bail!("never launched: {:?}", b.core.hangar.notes.last())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -232,27 +204,19 @@ async fn a_hungry_pilot_flies_short_of_g_and_a_meal_puts_it_right() -> anyhow::R
     let (server, mut b) = come_in(&dir, &w).await?;
     assert_eq!(b.core.hangar.fed(), Some(Fed::Starving));
 
-    // Into the colony through the inner gate: the inside's sector has the pilot starving.
-    b.launch_inside().await?;
-    b.wait_until(5.0, "starving in the cockpit", |c| {
-        c.world.own.is_some_and(|o| o.fed == Fed::Starving as u8)
-    })
-    .await?;
-    let starving = own_tuning(&b.world().own.expect("own suit")).g_tolerance;
-    dock_at_the_inner_gate(&mut b).await?;
+    // In the cockpit in the bay's cradle: the sector has the pilot starving. Back in from it.
+    let (how, starving) = board(&mut b).await?;
+    assert_eq!(how, Fed::Starving);
+    b.dock().await?;
 
-    // Down to The Arrival for a fish supper, and back up.
-    b.enter_city(0).await?;
-    b.walk_to_place(place(PlaceKind::Bar), 360.0).await?;
+    // A fish supper at the bay's terminal.
     let text = done(&mut b, Request::Eat { dish: Dish::FishSupper }).await?;
     assert_eq!(text, "CANAL FISH SUPPER · 40 CR · FED");
     b.wait_until(5.0, "fed", |c| c.hangar.fed() == Some(Fed::Fed)).await?;
-    b.leave_city().await?;
 
-    // Out into space: fed, and the G back.
-    b.launch().await?;
-    b.wait_until(5.0, "fed in the cockpit", |c| c.world.own.is_some_and(|o| o.fed == Fed::Fed as u8)).await?;
-    let fed = own_tuning(&b.world().own.expect("own suit")).g_tolerance;
+    // Out again: fed, and the G back.
+    let (how, fed) = board(&mut b).await?;
+    assert_eq!(how, Fed::Fed);
     assert!((fed + STARVING_G - starving).abs() < 1e-5, "starving {starving} g, fed {fed} g");
     assert_eq!(server.status()["game"]["hot_path_allocations"], 0);
     go(server, b).await;

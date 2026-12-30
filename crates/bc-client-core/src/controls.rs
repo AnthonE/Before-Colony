@@ -10,10 +10,6 @@ pub enum Group {
     OnFoot,
     /// In the ring's town: on foot and at the wheel.
     Town,
-    /// On foot in the colony's city.
-    Colony,
-    /// At the wheel in the colony's city (or on a scooter).
-    Driving,
     Flight,
     /// On a body: standing on it, or in the air in its grip.
     Surface,
@@ -25,11 +21,9 @@ pub enum Group {
 }
 
 impl Group {
-    pub const ALL: [Group; 10] = [
+    pub const ALL: [Group; 8] = [
         Group::OnFoot,
         Group::Town,
-        Group::Colony,
-        Group::Driving,
         Group::Flight,
         Group::Surface,
         Group::Weapons,
@@ -38,17 +32,10 @@ impl Group {
         Group::System,
     ];
 
-    /// Only inside the colony's city: the sheet hides it while the inside is closed.
-    pub fn inside(self) -> bool {
-        matches!(self, Group::Colony | Group::Driving)
-    }
-
     pub fn title(self) -> &'static str {
         match self {
             Group::OnFoot => "IN THE HANGAR",
             Group::Town => "IN THE TOWN",
-            Group::Colony => "IN THE COLONY",
-            Group::Driving => "DRIVING",
             Group::Flight => "FLIGHT",
             Group::Surface => "ON A SURFACE",
             Group::Weapons => "COMBAT",
@@ -78,16 +65,15 @@ pub const BINDINGS: &[Binding] = &[
     b(Group::OnFoot, "W / A / S / D", "Walk"),
     b(Group::OnFoot, "Shift", "Run"),
     b(Group::OnFoot, "Space", "Jump"),
-    b(Group::OnFoot, "Q (at the cockpit)", "With the colony open: launch into it, by the inner gate"),
     b(
         Group::OnFoot,
         "Q (at the airlock)",
-        "The spoke's lift down to the ring's town, out at Hub Gate's square (with the colony open instead: the next strip's cap lift, 1 Charter, 2 Canal, 3 Gardens, and E rides it down)",
+        "The spoke's lift down to the ring's town, out at Hub Gate's square",
     ),
     b(
         Group::OnFoot,
         "E",
-        "Use: the fabricator, the stores, the exchange, the suit's console, the cockpit, the airlock (out onto Bay Row, the base's deck; with the colony open, the cap lift down into it: the Charter strip's, unless Q chose another)",
+        "Use: the fabricator, the stores, the exchange, the suit's console, the cockpit, the airlock (out onto Bay Row, the base's deck)",
     ),
     b(Group::OnFoot, "E (on Bay Row)", "At your own airlock's door: back into your bay"),
     b(Group::OnFoot, "F (on Bay Row)", "Strike whoever stands before you in reach, as in the town"),
@@ -121,50 +107,12 @@ pub const BINDINGS: &[Binding] = &[
     b(
         Group::Town,
         "F (at the wheel)",
-        "A fare: stopped by someone waiting in a lift's square, take them where they're going for the fare; F again sets them down unpaid",
+        "A fare: stopped by someone hailing at the kerb by a lift, take them where they're going for the fare; F again sets them down unpaid",
     ),
     b(
         Group::Town,
         "The Watch",
-        "Knocks, driving where people walk and running someone down raise its heat (◆). Its cars come: stopped with one near, you're fined and the car goes. Out of their sight, it cools",
-    ),
-    b(Group::Colony, "W / A / S / D", "Walk the streets (Shift runs, Space jumps, as in the bay)"),
-    b(
-        Group::Colony,
-        "E",
-        "Use a place at its counter, in through its door: the Exchange floor, the Charter Board, The Arrival; at Hub Gate's door, the cap lift up to your bay; at a motor pool, take a car",
-    ),
-    b(Group::Colony, "Q", "At a motor pool (Hub Gate's, or by a tram station): take a scooter"),
-    b(
-        Group::Colony,
-        "R",
-        "At a motor pool: take a Markab, the rocket car (its fan holds it to walls and ceilings; its jets fly it)",
-    ),
-    b(Group::Colony, "E (by a seat)", "Sit outside The Arrival; E again, or a step, stands you up"),
-    b(Group::Colony, "Space", "On the cap lift: skip the ride down"),
-    b(Group::Colony, "M / Esc", "The map, open or closed: your strip end to end, and the streets round you"),
-    b(Group::Colony, "G", "Walk me there: to the objective's place (its ◆ over the door), on your strip"),
-    b(
-        Group::Colony,
-        "Walk in",
-        "Trams: in through a standing train's open doors, out the same way at any station",
-    ),
-    b(Group::Driving, "W / S", "Throttle / brake (held at a stop: reverse)"),
-    b(Group::Driving, "A / D", "Steer"),
-    b(Group::Driving, "Space", "Handbrake"),
-    b(Group::Driving, "Tab", "Camera: behind the car, or from the driver's seat"),
-    b(Group::Driving, "E", "Get out (slow to a walk first; a Markab: on a floor)"),
-    b(
-        Group::Driving,
-        "F (a Markab)",
-        "The fan on/off: on, it holds the car to whatever its wheels are on, so it drives up walls and along ceilings",
-    ),
-    b(Group::Driving, "Space (a Markab)", "Lift jets: a leap off whatever it's on; held, a climb"),
-    b(Group::Driving, "Shift (a Markab)", "Tail jets: boost, 0 to 100 km/h in a second"),
-    b(
-        Group::Driving,
-        "In the air (a Markab)",
-        "W / S pitch, A / D yaw, Q / E roll (a barrel roll is a second and a bit); X is its handbrake on the ground",
+        "Knocks, driving where people walk and running someone down raise its heat (◆). Its cars come: stopped with one near, you're fined, and past the first ◆ the car goes. Out of their sight, it cools",
     ),
     b(
         Group::Flight,
@@ -200,7 +148,7 @@ pub const BINDINGS: &[Binding] = &[
     b(
         Group::Flight,
         "Enter",
-        "Survival: dock where the HUD's marker says ENTER. Into your bay: at rest inside the dock's ring of lights (the colony's -X end), or standing on the docking hub's deck hatch; inside the colony, at rest in the inner gate's ring; in a trainer, at rest on the Blast Hall's gantry. Anywhere else, the radio",
+        "Survival: dock where the HUD's marker says ENTER. Into your bay: at rest inside the dock's ring of lights (the colony's -X end), or standing on the docking hub's deck hatch. Anywhere else, the radio",
     ),
     b(Group::Surface, "L", "Grip off: let go (pushes off)"),
     b(Group::Surface, "W / A / S / D", "Walk"),
@@ -357,7 +305,7 @@ mod tests {
         let enter: Vec<&Binding> = BINDINGS.iter().filter(|b| b.keys == "Enter").collect();
         assert_eq!(enter.len(), 1, "one row for Enter outside the chart");
         assert_eq!(enter[0].group, Group::Flight);
-        for place in ["dock's ring of lights", "deck hatch", "inner gate", "gantry", "radio"] {
+        for place in ["dock's ring of lights", "deck hatch", "radio"] {
             assert!(enter[0].action.contains(place), "{place}: {}", enter[0].action);
         }
         let radio = BINDINGS.iter().find(|b| b.group == Group::System && b.keys.starts_with('/')).unwrap();

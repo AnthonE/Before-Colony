@@ -7,7 +7,7 @@
 //!   material made once at start-up and never changed. They're painted as the hull's are
 //!   (`bc::anime`) unless the look is plain (`?look=plain`).
 //! - **The signs** ([`SignAtlas`]): a camera of its own lays every letter out once in a texture with
-//!   the UI (the page's Chakra Petch), as the Proving Ground's board is drawn, and measures each; a
+//!   the UI (the page's Chakra Petch) and measures each; a
 //!   sign is its letters' quads on its face (`station::lay_out`), every sign of an ink one mesh.
 //! - **The deck's glass** looks out and down, onto the sky itself (the deck is on the world's layer,
 //!   far from anything in it), turning as the colony turns and dimmed to the deck's exposure
@@ -16,6 +16,7 @@
 //! The deck is built the first time it's shown ([`Indoors`] on the [`IndoorSet::Deck`]); the game
 //! never shows it.
 
+use bc_client_core::piece_mesh::PieceMesh;
 use bc_client_core::ring_deck::{self, DECK_ORIGIN, Layout};
 use bc_client_core::station::{GLYPHS, PAINT, PAINTS, Scale, Sign, lay_out};
 use bc_sim::TICK_HZ;
@@ -30,7 +31,6 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, ShaderType, TextureFormat};
 use bevy::shader::ShaderRef;
 
-use crate::city::to_mesh;
 use crate::gfx::Gfx;
 use crate::hangar::{Flood, IndoorSet, Indoors};
 use crate::hud::UiFont;
@@ -65,6 +65,16 @@ const LAYER: usize = 7;
 const DRAW_FRAMES: u32 = 4;
 /// How far a sign stands off its face, m.
 const OFF: f32 = 0.03;
+
+/// A piece's mesh (`bc_client_core::piece_mesh`) as Bevy's.
+pub(crate) fn to_mesh(m: PieceMesh) -> Mesh {
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, m.positions)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, m.normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, m.uvs)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, m.colors)
+        .with_inserted_indices(Indices::U32(m.indices))
+}
 
 pub type StationMaterial = ExtendedMaterial<StandardMaterial, StationExt>;
 
@@ -169,7 +179,7 @@ impl SignAtlas {
         self.hang_on(signs, parent, None, commands, meshes, standard);
     }
 
-    /// [`SignAtlas::hang`], on render layer `layer` (the ring's town's: the city's).
+    /// [`SignAtlas::hang`], on render layer `layer` (the ring's town's own).
     pub fn hang_on(
         &mut self,
         signs: &[Sign],

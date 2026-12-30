@@ -196,8 +196,6 @@ pub struct SuitStats {
     pub specials: u32,
     /// Missiles launched.
     pub missiles: u32,
-    /// Training rounds scored on the Blast Hall's targets (`colony::hall`).
-    pub targets: u32,
     /// Hostile beams its ward stopped (`sim::ward`).
     pub warded: u32,
 }
@@ -295,9 +293,6 @@ pub struct Suits {
     /// Suits out in open space, past the colony's reach (`colony::reach`), as of this tick's
     /// flight: who a pilot may harm under `Law::OpenSpace` (`Sim::party`).
     pub open: BitSet,
-    /// The Charter Board's trainers, boarded at the Blast Hall's gantry (`sim::launch`): they dock
-    /// back there, not at the inner gate.
-    pub trainer: BitSet,
     /// Doomed suits: ticks until the reactor goes, and who breached the torso (`sim::doom`).
     pub doom: Box<[crate::sim::Doom]>,
     /// Wrecks blown apart by their own reactors (a self-destruct): nothing is left to see.
@@ -368,7 +363,6 @@ impl Suits {
             parkable: boxed(cap, Body::None),
             still: BitSet::new(cap),
             open: BitSet::new(cap),
-            trainer: BitSet::new(cap),
             doom: boxed(cap, crate::sim::Doom::NONE),
             blown: BitSet::new(cap),
             impact: boxed(cap, 0.0f32),
@@ -402,7 +396,6 @@ impl Suits {
         self.ai[idx] = AiState::default();
         self.credits[idx] = 0;
         self.sleeping.set(idx, false);
-        self.trainer.set(idx, false);
         self.doom[idx] = crate::sim::Doom::NONE;
         self.blown.set(idx, false);
         self.reset_ground(idx);

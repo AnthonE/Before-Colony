@@ -118,13 +118,13 @@ impl Sim {
 
     /// The pilot of suit `id` leaves it: they eject (`destruct` false), or, doomed, blow its
     /// reactor with themselves aboard. `None` if they can't: no such suit alive, nobody awake aboard,
-    /// inside the colony (nothing strikes a suit there), or a self-destruct not doomed.
+    /// or a self-destruct not doomed.
     pub fn eject(&mut self, id: SuitId, destruct: bool) -> Option<Ejected> {
         if !self.suits.valid(id) {
             return None;
         }
         let i = id.idx();
-        if !self.suits.alive.get(i) || !self.doomable(i) || self.interior() {
+        if !self.suits.alive.get(i) || !self.doomable(i) {
             return None;
         }
         let t = self.tick;

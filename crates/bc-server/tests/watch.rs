@@ -44,7 +44,7 @@ async fn down(http: &str, name: &str) -> anyhow::Result<BotClient> {
 fn standing(dx: f32, ds: f32) -> PersonPose {
     let (x, t) = town::out_of_the_lift(0);
     PersonPose {
-        strip: RING_DECK,
+        floor: RING_DECK,
         x: x + dx,
         s: town::deck_s(t) + ds,
         grounded: true,

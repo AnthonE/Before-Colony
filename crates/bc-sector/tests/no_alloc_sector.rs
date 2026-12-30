@@ -297,6 +297,7 @@ fn survival_launches_docks_and_losses_never_allocate() {
         launch: Some(bc_sector::Launch {
             loadout: loadout(slot),
             bay: bc_sim::colony::hub::bay_of_slot(slot),
+            first: false,
         }),
     };
     let mut leases = Vec::new();
@@ -422,8 +423,7 @@ fn survival_launches_docks_and_losses_never_allocate() {
                 match r {
                     Report::Home(_) => docked += 1,
                     Report::Lost { .. } => lost += 1,
-                    // (In space there's no Proving Ground to time.)
-                    Report::DockRefused | Report::Course { .. } | Report::Drill { .. } => {}
+                    Report::DockRefused => {}
                     Report::Towed { .. } => {}
                     // Its wreck, for the tugs (the session's to ask, on its terms).
                     Report::AceDown { ace, hulk, generation } => {

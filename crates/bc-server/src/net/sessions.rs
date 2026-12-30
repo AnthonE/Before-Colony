@@ -4,15 +4,14 @@
 //! A session is not a sector slot. It leases one of those only while its pilot flies in space;
 //! what names it the rest of the time (the plaza, the Welcome, `/status`) is its id here. Ids go
 //! round a counter that skips the live ones, so one comes back only after 65,000 others: a name on
-//! a client's screen never sticks to someone else for long. They stay under the Exchange floor's
-//! traders' (`bc_proto::presence::VISITOR_BASE`). The bays (99 round the colony's ring)
+//! a client's screen never sticks to someone else for long. They stay under 65,535 (a
+//! client's own, on its screen). The bays (99 round the colony's ring)
 //! are shared out to the least-used, lowest first; a launch from a bay whose cradle holds a suit
 //! waits for it (`bc_sector::Outcome::BayBusy`).
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
-use bc_proto::presence::VISITOR_BASE;
 use bc_sim::colony::hub::BAYS;
 
 /// The id no session has: the roster's "flown by no session" and the client's own place in the
@@ -42,6 +41,9 @@ pub struct Admitted {
     sessions: Arc<Sessions>,
 }
 
+/// Nobody's id: a client's own person, on its screen.
+const NOBODY: u16 = u16::MAX;
+
 impl Sessions {
     /// Room for `max` at once (at most [`MAX_SESSIONS`]).
     pub fn new(max: usize) -> Arc<Self> {
@@ -58,8 +60,8 @@ impl Sessions {
             return None;
         }
         let mut id = t.next;
-        while id == 0 || id >= VISITOR_BASE || t.live.contains(&id) {
-            id = if id >= VISITOR_BASE { 1 } else { id + 1 };
+        while id == 0 || id == NOBODY || t.live.contains(&id) {
+            id = if id == NOBODY { 1 } else { id + 1 };
         }
         t.next = id + 1;
         t.live.insert(id);
@@ -113,10 +115,10 @@ mod tests {
         let s = Sessions::new(10);
         let keep = s.admit().unwrap();
         assert_eq!(keep.id, 1);
-        s.table.lock().unwrap().next = VISITOR_BASE - 1;
+        s.table.lock().unwrap().next = NOBODY - 1;
         let (a, b) = (s.admit().unwrap(), s.admit().unwrap());
         // 65,502, then not a trader's id, nor 0, nor the live 1: 2.
-        assert_eq!((a.id, b.id), (VISITOR_BASE - 1, 2));
+        assert_eq!((a.id, b.id), (NOBODY - 1, 2));
     }
 
     #[test]

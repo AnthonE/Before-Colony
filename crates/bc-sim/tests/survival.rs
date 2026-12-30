@@ -137,12 +137,8 @@ fn a_suit_rides_its_bay_until_its_pilot_lets_go_and_is_thrown_out_of_the_door() 
     assert!(sim.suits.flight[i].pos.x < door.pos.x + BAY_RIDE_LOCAL.x - 1.0 && !sim.docked(i));
     // A bay the ring doesn't have launches nothing.
     let argo = Loadout::full(FrameId::Argo);
-    use bc_sim::sim::LaunchAt;
     for bad in [0, 100] {
-        assert!(
-            sim.launch_at(FrameId::Argo, Faction::Colonies, PilotKind::Human, &argo, LaunchAt::Bay(bad))
-                .is_none()
-        );
+        assert!(sim.launch_from(FrameId::Argo, Faction::Colonies, PilotKind::Human, &argo, bad).is_none());
     }
     // Flight assist brakes the spin's speed off, in time.
     for _ in 0..(30 * 20) {

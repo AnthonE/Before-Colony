@@ -7,8 +7,8 @@
 //!   ([`TownAt`]): the floor level underfoot, rising ahead and behind until the ceiling hides it.
 //!   Each cell's mesh is in its own frame and is turned round the ring to the view's
 //!   (`town_mesh::seen_from`), so nothing is ever far from the origin, however far round the pilot
-//!   has gone. It's on the city's render layer: while the view is in the town the camera sees that
-//!   layer and nothing of space.
+//!   has gone. It's on a render layer of its own ([`TOWN_LAYER`]): while the view is in the town the
+//!   camera sees that layer and nothing of space.
 //! - **Streamed, at three distances.** The cells within sight (3.3 km: where the rising floor meets
 //!   the ceiling) are built within the frame's budget a part at a time (`town_mesh::CellBuild`), the
 //!   nearest first: those near in full, each its own mesh; past them a face a quad, merged four
@@ -17,7 +17,7 @@
 //!   while one tier gives way to the next; pieces are kept a while once out of sight, and a wall of
 //!   haze closes the tunnel where the built cells end. What it costs is [`TownStats`] (`?perf=1`,
 //!   `window.__bc`'s `town_*`).
-//! - **Lit by the colony's hour** ([`ColonyDay`], `city_hour`'s colour script): the light from the
+//! - **Lit by the colony's hour** ([`ColonyDay`], `hour`'s colour script): the light from the
 //!   louvres overhead, leaning along the ring by the hour; the sky's light in the ceiling's glass;
 //!   and the haze, which the town's shader lays down in painted layers.
 //! - **Its life** ([`draw_life`]): the traffic and the people `bc_sim::colony::street` has on its
@@ -31,7 +31,7 @@ use std::ops::Range;
 
 use bc_client_core::crowd;
 use bc_client_core::life::{self as plan, Lights, Livery, Slots};
-use bc_client_core::life_mesh::{self, Body, Gait};
+use bc_client_core::life_mesh::{self, Gait};
 use bc_client_core::station::{PAINT, PAINTS};
 use bc_client_core::town as town_foot;
 use bc_client_core::town_mesh::{self, CellBuild, Detail, seen_from};
@@ -39,13 +39,12 @@ use bc_client_core::vehicle::Vehicle;
 use bc_sim::colony::deck::{RING, round_from};
 use bc_sim::colony::street;
 use bc_sim::colony::town;
-use bc_sim::content::town::DistrictKind;
-use bevy::asset::{RenderAssetUsages, embedded_asset};
+use bevy::asset::embedded_asset;
 use bevy::camera::Exposure;
 use bevy::camera::visibility::RenderLayers;
 use bevy::light::cluster::ClusterConfig;
 use bevy::light::{CascadeShadowConfigBuilder, EnvironmentMapLight, NotShadowCaster, NotShadowReceiver};
-use bevy::mesh::{Indices, MeshTag, PrimitiveTopology};
+use bevy::mesh::MeshTag;
 use bevy::pbr::{DistanceFog, ExtendedMaterial, FogFalloff, MaterialExtension, MaterialPlugin};
 use bevy::platform::time::Instant;
 use bevy::post_process::bloom::Bloom;
@@ -55,12 +54,16 @@ use bevy::render::view::ColorGrading;
 use bevy::shader::ShaderRef;
 
 use crate::camera::MainCamera;
-use crate::city::CITY_LAYER;
-use crate::city_hour;
 use crate::colony::ColonyDay;
 use crate::gfx::{Gfx, GfxTier};
+use crate::hour;
 use crate::sky::Sun;
+use crate::station::to_mesh;
 use crate::view::VisTime;
+
+/// The render layer the town is on (0 is space, the bay and the base's deck; 1 the cockpit; 2 its
+/// screens).
+pub const TOWN_LAYER: usize = 3;
 
 /// How many cells either side of the view's are built in full, how many a face a quad before the
 /// haze's boxes (8: past a kilometre), and how many at all (High; fewer on the lower tiers): 26
@@ -73,11 +76,9 @@ const QUAD: u16 = 4;
 /// How many cells a district at the end of sight may run on past it and still be drawn whole
 /// (behind the haze's wall there), not as quads.
 const SLACK: i32 = 4;
-/// The haze's density against the hour's (`city_hour`'s is the cylinder's, 6 km across): the town's
-/// far end is lost in it.
+/// The haze's density against the colour script's (`hour`): the town's far end is lost in it.
 const HAZE: f32 = 3.3;
-/// The sky's fill against the colour script's (`city_hour`'s is the cylinder's, where the far
-/// strips overhead fill the shade).
+/// The sky's fill against the colour script's: the ceiling is close overhead, lit all along.
 const SKY_FILL: f32 = 2.6;
 /// Nobody of the town's own is drawn this near the eye on foot, m: the pilot walks through nobody.
 const CLEAR: f32 = 0.9;
@@ -94,21 +95,29 @@ impl Plugin for TownPlugin {
             .init_resource::<Streamer>()
             .init_resource::<TownLife>()
             .init_resource::<TownStats>()
+            .init_resource::<TownClock>()
             .add_systems(
                 Update,
-                (stream_town, draw_life, light_town, publish_stats).chain().in_set(crate::view::Vis::Fx),
+                (switch_view, stream_town, draw_life, light_town, publish_stats)
+                    .chain()
+                    .in_set(crate::view::Vis::Fx),
             );
     }
 }
 
 /// Whether the view is in the ring's town (it has its own light: `sky.rs` stands aside, as for the
-/// city and the base), and whether to build every cell in sight before showing any (a showcase's
+/// base), and whether to build every cell in sight before showing any (a showcase's
 /// screenshots).
 #[derive(Resource, Default, Clone, Copy, PartialEq, Debug)]
 pub struct TownView {
     pub active: bool,
     pub sync: bool,
 }
+
+/// When the town's life is drawn: the sector's tick and the fraction of the next (game mode: the
+/// colony's clock, `ClientCore::colony_tick`; a showcase: its own).
+#[derive(Resource, Default, Clone, Copy, Debug)]
+pub struct TownClock(pub u32, pub f32);
 
 /// Where the view stands on the ring's floor: round it (the deck's `s`, m) and across it. The town
 /// is drawn upright there.
@@ -156,7 +165,20 @@ pub struct TownCars {
 /// The seed a parked car's look comes from.
 pub fn parked_seed(v: &Vehicle) -> u32 {
     let id = town_foot::parked_id(v);
-    town::mix(id.0 as u32, id.1 as u32, 0xC0)
+    let seed = town::mix(id.0 as u32, id.1 as u32, 0xC0) & !(1 << 31);
+    match town_foot::kerb_of(v) {
+        Some(k) if street::is_cab(k) => CAB_LOOK | (k & 0xFFFF),
+        _ => seed,
+    }
+}
+
+/// A cab from a rank has a seed over this (any other parked car's is under it): a taxi, whoever drives it
+/// and wherever it's left.
+const CAB_LOOK: u32 = 0xCAB0_0000;
+
+/// Whether a car whose look comes from `seed` is a cab from a rank.
+fn is_cab_look(seed: u32) -> bool {
+    seed >> 20 == CAB_LOOK >> 20
 }
 
 pub type TownMaterial = ExtendedMaterial<StandardMaterial, TownExt>;
@@ -172,6 +194,8 @@ pub struct TownExt {
 pub struct TownParams {
     /// rgb: the palette, linear (`station::PAINT`).
     pub paint: [Vec4; PAINTS],
+    /// The suits' own paints, linear, and how rough each is (`bc_model::paint`): the First Argo's.
+    pub suit: [Vec4; bc_model::paint::COUNT],
     /// x: seconds; y: daylight; z: lamps lit; w: 1 to paint it in bands.
     pub day: Vec4,
     /// rgb: the haze, as it reaches the screen; w: its density, /m.
@@ -377,15 +401,6 @@ pub struct TownStats {
 #[derive(Component)]
 struct TownLifeSlot;
 
-fn to_mesh(m: bc_client_core::piece_mesh::PieceMesh) -> Mesh {
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, m.positions)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, m.normals)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, m.uvs)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, m.colors)
-        .with_inserted_indices(Indices::U32(m.indices))
-}
-
 /// The town's root and material (a start-up system; its cells are built as the view comes near).
 pub fn setup_town(
     mut commands: Commands,
@@ -395,7 +410,7 @@ pub fn setup_town(
     mut streamer: ResMut<Streamer>,
     gfx: Res<Gfx>,
 ) {
-    let layer = RenderLayers::layer(CITY_LAYER);
+    let layer = RenderLayers::layer(TOWN_LAYER);
     let root =
         commands.spawn((Name::new("town"), Transform::default(), Visibility::Hidden, layer.clone())).id();
     streamer.root = Some(root);
@@ -405,6 +420,10 @@ pub fn setup_town(
         extension: TownExt {
             town: TownParams {
                 paint: PAINT.map(|[r, g, b]| Vec4::new(r, g, b, 1.0)),
+                suit: bc_model::paint::SRGB.map(|(r, g, b, rough)| {
+                    let c = Color::srgb(r, g, b).to_linear();
+                    Vec4::new(c.red, c.green, c.blue, rough)
+                }),
                 day: Vec4::new(0.0, 1.0, 0.0, painted(&gfx)),
                 haze: Vec4::new(0.4, 0.55, 0.8, 7e-4),
                 sky: Vec4::new(0.75, 0.9, 1.1, 1.0),
@@ -515,6 +534,41 @@ fn choose(
     out.sort_by_key(|(step, _)| *step);
 }
 
+/// What the camera sees: the town (on its layer) in it, space, the bay and the base's deck outside,
+/// and the cockpit (on its own) in both. The Sun lights both layers; only one is seen at a time. In
+/// the town `light_town` grades the picture, sets its bloom and colours and turns the Sun by the
+/// hour; on the way out, space's come back.
+#[allow(clippy::type_complexity)]
+fn switch_view(
+    view: Res<TownView>,
+    gfx: Res<Gfx>,
+    mut cams: Query<(&mut RenderLayers, Option<&mut ColorGrading>, Option<&mut Bloom>), With<MainCamera>>,
+) {
+    if !view.is_changed() {
+        return;
+    }
+    let world = if view.active { TOWN_LAYER } else { 0 };
+    let layers = RenderLayers::from_layers(&[world, crate::cockpit::LAYER]);
+    for (mut l, grading, bloom) in &mut cams {
+        *l = layers.clone();
+        if view.active {
+            continue;
+        }
+        // Space's grade (`camera::pilot_effects` keeps its exposure and saturation) and bloom.
+        if let Some(mut g) = grading {
+            let base = crate::gfx::base_grading(&gfx);
+            g.global.temperature = base.global.temperature;
+            g.global.tint = base.global.tint;
+            g.shadows = base.shadows;
+            g.midtones = base.midtones;
+            g.highlights = base.highlights;
+        }
+        if let Some(mut b) = bloom {
+            b.intensity = Bloom::NATURAL.intensity;
+        }
+    }
+}
+
 /// Keeps the pieces within sight built round the view, each turned to the view's frame, and the
 /// town shown only while the view is in it. A piece is built a part at a time within the frame's
 /// budget (nearest first, the one under way finished first); till it's built, what was shown there
@@ -574,7 +628,7 @@ fn stream_town(
         s.fill_frames = if s.filling { s.fill_frames + 1 } else { 1 };
     }
     s.filling = to_build;
-    let layer = RenderLayers::layer(CITY_LAYER);
+    let layer = RenderLayers::layer(TOWN_LAYER);
     let mut fresh = Vec::new();
     while start.elapsed().as_secs_f32() * 1000.0 <= budget {
         if s.building.is_none() {
@@ -683,7 +737,7 @@ fn stream_town(
         for (key, entity) in std::mem::take(&mut s.unsigned) {
             let signs = town_mesh::piece_signs(key.first, key.count);
             if !signs.is_empty() && s.pieces.get(&key).is_some_and(|b| b.entity == entity) {
-                atlas.hang_on(&signs, entity, Some(CITY_LAYER), &mut commands, &mut meshes, &mut standard);
+                atlas.hang_on(&signs, entity, Some(TOWN_LAYER), &mut commands, &mut meshes, &mut standard);
             }
         }
     }
@@ -718,35 +772,6 @@ fn stream_town(
     }
 }
 
-/// How a district's people dress (`life::outfit`): for the office, for work, for leisure, or as they
-/// like.
-fn dress(kind: DistrictKind) -> u8 {
-    match kind {
-        DistrictKind::Business | DistrictKind::Civic => 1,
-        DistrictKind::Works | DistrictKind::Site => 2,
-        DistrictKind::Park | DistrictKind::Residential => 3,
-        DistrictKind::Midtown | DistrictKind::OldTown => 0,
-    }
-}
-
-/// A car's look from its kind and its seed, as the colony's traffic's is (`life::livery`); the
-/// Watch's own: white, a blue band, its roof's bar lit.
-fn livery(kind: street::Kind, seed: u32, district: DistrictKind) -> Livery {
-    use bc_sim::colony::traffic::Kind as K;
-    use bc_sim::content::city::DistrictKind as D;
-    let d = match district {
-        DistrictKind::Business | DistrictKind::Civic => Some(D::Business),
-        DistrictKind::Works | DistrictKind::Site => Some(D::Works),
-        _ => None,
-    };
-    match kind {
-        street::Kind::Watch => Livery { body: Body::Taxi, paint: 0, paint2: 29, wear: 0 },
-        street::Kind::Car => plan::livery(K::Car, seed, 0, d),
-        street::Kind::Van => plan::livery(K::Van, seed, 0, d),
-        street::Kind::Taxi => plan::livery(K::Taxi, seed, 0, d),
-    }
-}
-
 /// The town's life round the view: who and what `colony::street` has within the tier's reach at the
 /// colony's tick, the kerbs' cars, the pilot's own; the nearest in full, the rest as far figures, up
 /// to each pool's cap, each where the view has it.
@@ -757,7 +782,7 @@ fn draw_life(
     at: Res<TownAt>,
     own: Res<TownCars>,
     gfx: Res<Gfx>,
-    clock: Res<crate::trams::TramClock>,
+    clock: Res<TownClock>,
     hour: Res<ColonyDay>,
     crowd: Res<crate::people::Crowd>,
     scene: Option<Res<crate::life::LifeScene>>,
@@ -791,7 +816,7 @@ fn draw_life(
                             Transform::default(),
                             Visibility::Hidden,
                             NotShadowCaster,
-                            RenderLayers::layer(CITY_LAYER),
+                            RenderLayers::layer(TOWN_LAYER),
                             ChildOf(root),
                         ))
                         .id()
@@ -800,8 +825,7 @@ fn draw_life(
             LifePool { entities, slots: Slots::new(l.cap), shown: vec![false; l.cap] }
         })
     });
-    // (The town is open ground, seen further across than the cylinder's streets: its people are
-    // picked out half as far again.)
+    // (The town is open ground: its people are picked out half as far again as the tiers' reach.)
     let mut tier = if gfx.life { gfx.settings.life } else { plan::TIERS[0] };
     tier.near_people.reach *= 1.5;
     tier.mid_people.reach *= 1.5;
@@ -911,7 +935,7 @@ fn draw_life(
         });
         for (c, s) in &near_ones {
             let look = CarLook {
-                livery: livery(c.kind, c.seed, district),
+                livery: plan::livery(c.kind, c.seed, district),
                 lights: Lights {
                     lamps: lamps > 0.15,
                     sign: c.kind == street::Kind::Watch || (c.kind == street::Kind::Taxi && c.seed & 64 != 0),
@@ -932,10 +956,13 @@ fn draw_life(
     }
     let standing = |v: &Vehicle, seed: u32, id: u64, lit: bool| {
         // (One taken from the traffic keeps the look it had there.)
-        let kind = own.jacked.iter().find(|j| j.0 == seed).map_or(street::Kind::Car, |j| j.1);
+        let jacked = own.jacked.iter().find(|j| j.0 == seed).map(|j| j.1);
+        let cab = jacked.is_none() && is_cab_look(seed);
+        let kind = jacked.unwrap_or(if cab { street::Kind::Taxi } else { street::Kind::Car });
         let look = CarLook {
-            livery: livery(kind, seed, district),
-            lights: Lights { parked: !lit, lamps: lit && lamps > 0.15, ..Lights::default() },
+            // (The colony's cabs are all painted alike, their signs lit.)
+            livery: plan::livery(kind, if cab { 0 } else { seed }, district),
+            lights: Lights { parked: !lit, lamps: lit && lamps > 0.15, sign: cab, ..Lights::default() },
             seed,
         };
         Seen {
@@ -967,7 +994,7 @@ fn draw_life(
         own.watch.iter().map(|v| (v, false)).chain(own.hounds.iter().map(|v| (v, true))).enumerate()
     {
         let look = CarLook {
-            livery: livery(street::Kind::Watch, 0, district),
+            livery: plan::livery(street::Kind::Watch, 0, district),
             lights: Lights {
                 lamps: true,
                 sign: (tick / 6 + k as u32).is_multiple_of(2),
@@ -1033,11 +1060,13 @@ fn draw_life(
             } else {
                 let p = &life.people[a + n];
                 let w = &p.what;
-                let o = plan::outfit(w.seed, dress(district));
+                let o = plan::outfit(w.seed, plan::dress(district));
                 let (wide, tall) = plan::build(w.seed);
                 // (Running, out of the crowd and scared off: the run's cycle.)
                 let g = match w.pose {
                     street::Pose::Stand => Gait::Stand,
+                    street::Pose::Hail => Gait::Hail,
+                    street::Pose::Sit => Gait::Sit,
                     _ if w.speed > RUNNING => Gait::Run,
                     _ => Gait::Walk,
                 };
@@ -1103,7 +1132,7 @@ pub fn place_pose(p: &bc_proto::presence::PersonPose, turned: Quat, at: &TownAt)
 /// down (overhead at noon, leaning along the ring before and after), the sky's light, the camera's
 /// exposure, grade and bloom, the town's shader's haze and sky, and Bevy's fog to match for what
 /// isn't the town's own (people, cars). Whatever space's light set on the way in is set back the
-/// frame after (`sky.rs`, `city::switch_view`).
+/// frame after (`sky.rs`, [`switch_view`]).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn light_town(
     mut commands: Commands,
@@ -1130,13 +1159,13 @@ fn light_town(
     }
     let first = !std::mem::replace(&mut *lit, true);
     let d = hour.0;
-    let look = city_hour::look(&d);
+    let look = hour::look(&d);
     // The camera's grade opens the picture up before the tonemapper (`Gfx::exposure_bias`); the
     // town's paints are given as they should reach the screen, so its shader takes that back out.
     let gain = 1.24 * 2f32.powf(-gfx.exposure_bias());
     // The light from overhead, leaning the way the ring turns in the morning and back in the evening.
     let elev = d.sun_elev.max(0.45);
-    let lean = if d.phase < city_hour::NOON_PHASE { 1.0 } else { -1.0 };
+    let lean = if d.phase < hour::NOON_PHASE { 1.0 } else { -1.0 };
     let along = Vec3::new(0.45, 0.0, -0.9 * lean).normalize();
     let to_sun = Vec3::Y * elev.sin() + along * elev.cos();
     for (sun, mut light, mut tf) in &mut suns {
@@ -1164,7 +1193,7 @@ fn light_town(
     // The sky's light in the ceiling's glass, as it reaches the screen: a sky blue, turned towards
     // the hour's own colour (pale at noon, amber at the golden hour, magenta at dusk) the lower the
     // light, and deep blue by night. The haze is the same, a shade whiter (the far end of the ring
-    // burns bright by day), and thicker than the cylinder's.
+    // burns bright by day), and thicker.
     let day = d.daylight.clamp(0.0, 1.0);
     let bright = day.sqrt();
     let hue = look.glow / look.glow.max_element().max(1.0);
@@ -1228,7 +1257,7 @@ fn publish_stats(
     let now = if view.active {
         let shown = streamer.shown.iter().filter_map(|p| streamer.pieces.get(p));
         let (pieces, tris) = shown.fold((0u32, 0u32), |(n, t), b| (n + 1, t + b.tris));
-        let town = RenderLayers::layer(CITY_LAYER);
+        let town = RenderLayers::layer(TOWN_LAYER);
         let draws = meshes.iter().filter(|(seen, layers)| seen.get() && layers.intersects(&town)).count();
         let tris_of = |id: AssetId<Mesh>| scene.as_ref().and_then(|s| s.tris.get(&id).copied()).unwrap_or(0);
         let life_tris = life.meshes.iter().map(|&(id, n)| n * tris_of(id)).sum();

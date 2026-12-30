@@ -63,8 +63,6 @@ pub enum OracleKind {
 
 /// The Elo Pros store: it lists the game, serves its page and polls its `/status.json`.
 pub const STORE_ORIGIN: &str = "https://elopros.com";
-/// The store's list of the traders on its trade page (`crate::visitors`).
-pub const STORE_VISITORS: &str = "https://elopros.com/api/floor/before-colony/visitors";
 
 /// A command line's list: repeated flags and comma-separated values alike, trimmed, empties
 /// dropped (`--siwe-domain game.elopros.com,elopros.com`).
@@ -115,8 +113,7 @@ pub struct Config {
     /// (`bc_sim::content::aces`); zero: none.
     pub ace_every: Duration,
     pub oracle: OracleKind,
-    /// Suits flying in space at once, pilots' and agents' (the sector's slots; the colony's inside
-    /// has twice as many, for its pilots and those on foot watching them). A session leases one
+    /// Suits flying in space at once, pilots' and agents' (the sector's slots). A session leases one
     /// only while its suit is out.
     pub max_clients: usize,
     /// Sessions at once, in the bay, on foot or flying (`net::sessions`).
@@ -169,18 +166,11 @@ pub struct Config {
     pub data_dir: Option<PathBuf>,
     /// How many reports `POST /bugs` takes: per address, in all, and bytes a day (`crate::bugs`).
     pub reports: crate::bugs::Limits,
-    /// The colony is open (survival): pilots may ride the cap lifts down into its city. That
-    /// inside is the retired cylinder's (`docs/RING.md`), opened only by the server's `--colony`;
-    /// this default stays closed, so a test that doesn't ask for the colony gets no second sector.
-    pub colony: bool,
     /// Where a new pilot wakes (survival; a person, not an agent): this default is the bay, so a
     /// test that doesn't ask for the town begins where it always did; the server's own is the town.
     pub start: Start,
     /// How many connections it takes, in all and from one address (`net::admit`).
     pub limits: crate::net::admit::Limits,
-    /// Where the store lists the traders on its trade page, who stand on the Exchange floor
-    /// (`crate::visitors`). None: nobody from the store.
-    pub floor_visitors: Option<String>,
     /// The dev HTTP's hooks for tests (`--dev-hooks`): `/dev/incident` raises one of the Watch's
     /// incidents by hand. Off by default, and in every deployment: the route isn't there at all.
     pub dev_hooks: bool,
@@ -239,10 +229,8 @@ impl Default for Config {
             craft_speed: 1.0,
             data_dir: None,
             reports: crate::bugs::Limits::default(),
-            colony: false,
             start: Start::Bay,
             limits: crate::net::admit::Limits::default(),
-            floor_visitors: None,
             dev_hooks: false,
             voice: true,
             voice_agents: false,

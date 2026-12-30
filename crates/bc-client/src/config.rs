@@ -59,7 +59,7 @@ pub struct LaunchConfig {
     pub look: bool,
     /// The painted look (`docs/RING.md`, "The look"), unless `?look=plain` (or `?look=0`).
     pub paint: bool,
-    /// `?life=0`: no traffic or people in the city (`life.rs`), for comparing against and measuring.
+    /// `?life=0`: no traffic or people in the town (`life.rs`), for comparing against and measuring.
     pub life: bool,
     /// `?ssao=0`: no screen-space ambient occlusion (`gfx.rs`), for comparing against.
     pub ssao: bool,
@@ -111,7 +111,7 @@ impl LaunchConfig {
             showcase: Some(string("showcase")).filter(|s| !s.is_empty()),
             showcase_t: number("t").unwrap_or(0.0),
             showcase_pill: string("pill") == "1",
-            showcase_cam: number("cam").map_or(1, |c| c.clamp(1.0, 9.0) as u32),
+            showcase_cam: number("cam").map_or(1, |c| c.clamp(1.0, 99.0) as u32),
             showcase_realtime: flag("realtime"),
             showcase_hold: number("hold").map_or(0, |n| n.max(0.0) as u64),
             perf: flag("perf"),

@@ -11,7 +11,6 @@ use bc_proto::{
 use bc_sim::TICK_HZ;
 use bc_sim::bodies::{Bodies, Body};
 use bc_sim::chunks::{self, held_pose, segment_pos, segment_rot};
-use bc_sim::colony::hall::{Drill, DrillEvent};
 use bc_sim::colony::reach::{Law, Party, hostile};
 use bc_sim::content::{SpecialKind, WeaponClass, frame, frame_name, weapon};
 use bc_sim::flight::FlightState;
@@ -91,10 +90,6 @@ pub struct Beam {
     /// How far along its path it struck a suit (`Event::Hit`), m: it's drawn up to there, not
     /// dropped unseen.
     pub end: Option<f32>,
-    /// Ticks from the clock it's drawn on back to the one the server flew it on (the targets it
-    /// can meet are judged there): an own predicted shot is drawn on the input clock but flew
-    /// through the world as its pilot saw it, `cmd.tick` less the view's lag.
-    pub judge: f64,
     /// The pilot's own shot, heard of from the server without having been predicted (a gun in
     /// hand, a charged shot, Full Salvo): stamped with the tick the server rewound it to, so the
     /// view redraws it leaving the gun when it's first seen instead of far downrange.
@@ -116,14 +111,6 @@ fn miss(b: &Beam, p: Vec3) -> f32 {
     let rel = p - b.origin;
     let along = rel.dot(dir);
     if along < 0.0 { rel.length() } else { (rel - dir * along).length() }
-}
-
-/// A training round scoring on one of the Blast Hall's targets (`bc_sim::colony::hall`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TargetMark {
-    pub tick: u32,
-    pub target: u8,
-    pub by_me: bool,
 }
 
 /// A hit, for sparks and hit markers.
@@ -359,9 +346,6 @@ pub struct World {
     pub missiles: Vec<Option<MissileTrack>>,
     /// Missiles that burst, newest last.
     pub missile_bursts: VecDeque<MissileBurstMark>,
-    /// The Blast Hall's targets struck, newest last, and how many by this pilot's rounds.
-    pub target_hits: VecDeque<TargetMark>,
-    pub my_target_hits: u32,
     /// Suits doomed (their torsos breached, their reactors going), by slot: the tick it began.
     pub doomed: HashMap<u16, u32>,
     /// Suits staggered, by slot: the tick it began (it lasts `STAGGER_TICKS`).
@@ -377,11 +361,6 @@ pub struct World {
     pub ejections: VecDeque<EjectMark>,
     /// Reactors blown by their pilots, newest last: (tick, suit, where).
     pub blasts: VecDeque<(u32, u16, Vec3)>,
-    /// The pilot's drill in the Blast Hall (`bc_sim::colony::hall::Drill`), fed their own rounds'
-    /// strikes and each snapshot's tick, as the server's sector feeds its own; and what it did,
-    /// oldest first (the HUD takes them).
-    pub drill: Drill,
-    pub drill_news: Vec<DrillEvent>,
     seen: VecDeque<u16>,
     /// The side the pilot flies for, as the Welcome says (friends and foes, and lock-on targets,
     /// go by it, and by [`law`](Self::law)).
@@ -424,16 +403,12 @@ impl World {
             system_hits: VecDeque::new(),
             missiles: vec![None; 1 << MISSILE_BITS],
             missile_bursts: VecDeque::new(),
-            target_hits: VecDeque::new(),
-            my_target_hits: 0,
             doomed: HashMap::new(),
             staggered: HashMap::new(),
             my_loss_tick: None,
             my_loss_by: None,
             ejections: VecDeque::new(),
             blasts: VecDeque::new(),
-            drill: Drill::default(),
-            drill_news: Vec::new(),
             seen: VecDeque::new(),
             faction,
             law: Law::Sides,
@@ -654,12 +629,6 @@ impl World {
         for ev in events {
             self.apply_event(ev, me);
         }
-        // The drill's clock at this snapshot's tick: the pilot's strikes up to it came with it or
-        // before (but for one held over for room in a crowded datagram, when the HUD may call time
-        // early: the board goes by the server's clock).
-        if let Some(e) = self.drill.tick(f64::from(tick)) {
-            self.drill_said(e);
-        }
         // Forget tracks the server stopped updating without telling us (lost Leave).
         for slot in self.entities.iter_mut() {
             if slot.as_ref().is_some_and(|t| tick.saturating_sub(t.latest_tick) > t.stale_ticks()) {
@@ -789,14 +758,6 @@ impl World {
         })
     }
 
-    /// What the drill did, for the HUD to take (a client that never does keeps the newest few).
-    fn drill_said(&mut self, e: DrillEvent) {
-        if self.drill_news.len() >= 32 {
-            self.drill_news.remove(0);
-        }
-        self.drill_news.push(e);
-    }
-
     fn apply_event(&mut self, ev: &Event, me: Option<u16>) {
         match *ev {
             Event::Leave { tick, slot } => {
@@ -833,7 +794,6 @@ impl World {
                     shot_seq,
                     key,
                     end: None,
-                    judge: 0.0,
                     rebase: Some(shooter) == me,
                 });
             }
@@ -955,21 +915,6 @@ impl World {
                     self.push_feed(FeedLine::Blast { tick, pilot: suit });
                 }
             }
-            Event::TargetHit { id, tick, target, shooter } => {
-                if self.first_time(id) {
-                    let by_me = Some(shooter) == me;
-                    if by_me {
-                        self.my_target_hits += 1;
-                        if let Some(e) = self.drill.strike(target, tick) {
-                            self.drill_said(e);
-                        }
-                    }
-                    self.target_hits.push_back(TargetMark { tick, target, by_me });
-                    while self.target_hits.len() > 32 {
-                        self.target_hits.pop_front();
-                    }
-                }
-            }
             Event::MissileBurst { id, tick, missile, pos, cause } => {
                 if self.first_time(id) {
                     let slot = self.missiles.get_mut(usize::from(missile));
@@ -997,8 +942,7 @@ impl World {
     }
 
     /// Adds the local pilot's own shot immediately (confirmed later by the server's event):
-    /// fired at `tick` on the input clock, through the world as it was `judge` ticks earlier.
-    #[allow(clippy::too_many_arguments)]
+    /// fired at `tick` on the input clock.
     pub fn predict_beam(
         &mut self,
         shooter: u16,
@@ -1007,7 +951,6 @@ impl World {
         origin: Vec3,
         velocity: Vec3,
         tick: f64,
-        judge: f64,
     ) {
         let key = self.beam_key();
         self.beams.push(Beam {
@@ -1022,7 +965,6 @@ impl World {
             shot_seq,
             key,
             end: None,
-            judge,
             rebase: false,
         });
     }

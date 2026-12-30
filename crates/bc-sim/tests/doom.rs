@@ -6,11 +6,10 @@ use bc_proto::ChunkKind;
 use bc_proto::events::Event;
 use bc_proto::{Faction, FrameId, InputCmd, NO_CHUNK, NO_SLOT, Part, PilotKind, WeaponKind};
 use bc_sim::chunks::Motion;
-use bc_sim::colony::interior::WorldKind;
 use bc_sim::content::salvage::DOCK_CENTER;
 use bc_sim::content::{frame, weapon};
 use bc_sim::math::look_rotation;
-use bc_sim::sim::{DOOM_PER_TORSO, DOOM_TICKS, EJECT_SPEED, Ejected, Loadout};
+use bc_sim::sim::{DOOM_PER_TORSO, DOOM_TICKS, EJECT_SPEED, Ejected};
 use bc_sim::{Sim, SimConfig, SuitId};
 use glam::Vec3;
 
@@ -245,20 +244,7 @@ fn a_doomed_suit_blown_up_hurts_its_enemies_and_leaves_nothing() {
 }
 
 #[test]
-fn nobody_ejects_inside_the_colony_nor_docks_doomed() {
-    let mut sim = Sim::new(SimConfig {
-        target_drones: 0,
-        field_rocks: 0,
-        landmarks: 0,
-        world: WorldKind::Interior,
-        survival: true,
-        ..SimConfig::default()
-    });
-    let id = sim
-        .launch(FrameId::Argo, Faction::Colonies, PilotKind::Human, &Loadout::full(FrameId::Argo))
-        .unwrap();
-    assert_eq!(sim.eject(id, false), None, "inside the colony nothing strikes a suit");
-
+fn nobody_docks_doomed() {
     let mut sim =
         Sim::new(SimConfig { target_drones: 0, field_rocks: 0, survival: true, ..SimConfig::default() });
     let argo = suit(&mut sim, FrameId::Argo, Faction::Colonies, PilotKind::Human, DOCK_CENTER);

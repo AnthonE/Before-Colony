@@ -5,7 +5,6 @@
 
 use bc_proto::Part;
 use bc_sim::colony::watch::{Offence, UnitKind};
-use bc_sim::content::city::PlaceKind;
 use bc_sim::content::{Grade, Kit};
 use serde::{Deserialize, Serialize};
 
@@ -14,7 +13,6 @@ use crate::charter::{Board, CharterView, Work};
 use crate::exchange::{Depth, Exchange, Quote, Side, Trader};
 use crate::hangar::{Bay, Done, Hangar, Rules};
 use crate::item::Item;
-use crate::proving::BoardView;
 use crate::stores::PartUnit;
 use crate::suit::{Slot, grade_serde};
 
@@ -46,6 +44,8 @@ pub enum Request {
         #[serde(default, with = "opt_part")]
         part: Option<Part>,
     },
+    /// Have the bay's crew put the suit back as it launched, for credits (`Hangar::mend`).
+    Mend,
     /// Restore the damaged and failed systems inside a part (none: every part) as far as the
     /// stores allow.
     Overhaul {
@@ -79,17 +79,8 @@ pub enum Request {
     },
     /// Board the suit in the bay and launch it.
     Launch,
-    /// Board the suit in the bay and launch it into the colony, through the inner gate (the colony
-    /// open): its own sector, weapons safe. `dock` brings it back to the bay from the inner gate.
-    LaunchInside,
     /// Take the suit into the bay (it must be resting in the dock).
     Dock,
-    /// Ride a cap lift down from the bays into the colony, to Hub Gate on land strip `strip`.
-    EnterCity {
-        strip: u8,
-    },
-    /// Ride the cap lift back up to the bay.
-    LeaveCity,
     /// Out through the bay's airlock onto Bay Row, the base's deck in the hub (`docs/RING.md`, "The
     /// base"): on foot among the other pilots and the Muster's buildings.
     EnterBase,
@@ -162,22 +153,12 @@ pub enum Request {
     /// In the ring's town, one of the Watch's cars after the pilot has them in sight: their heat
     /// doesn't cool while it does. Taken at most once a second; it never adds or takes heat.
     Sighted,
-    /// On foot at the Blast Hall's gantry in the colony's city: board one of the Charter Board's
-    /// trainers and fly it from there (the inside's sector, weapons free in the hall). Nothing of
-    /// the pilot's own is taken; `dock`, at rest on the gantry, puts them back on foot there.
-    BoardTrainer,
-    /// At the Blast Hall's desk: what the gantry readies for the pilot to board (`proving::Trainer`:
-    /// the Board's Argo, the build in their bay, or a new suit of any line). Answered with a note
-    /// and the board.
-    Trainer {
-        build: crate::proving::Trainer,
-    },
     /// The Most Wanted: how the pilot takes an ace's bounty (`salvage`: the rights to its wreck,
     /// which the tugs bring home; else pay).
     AceTerms {
         salvage: bool,
     },
-    /// At The Arrival's counter: a dish from the colony's staff (`food::Dish`, by its slug), paid
+    /// In the bay: a dish from the colony's staff (`food::Dish`, by its slug), paid
     /// for from the bay's credits (`body::eat_at_counter`). Never in the cockpit.
     Eat {
         dish: crate::food::Dish,
@@ -221,7 +202,7 @@ pub enum Request {
         #[serde(with = "kit_serde")]
         kit: Kit,
     },
-    /// In flight: eject from the suit (any time; never inside the colony), or, `destruct`, blow up
+    /// In flight: eject from the suit (any time), or, `destruct`, blow up
     /// the doomed suit with the pilot aboard (`docs/DESIGN.md`, "Doom and ejecting"). Nothing
     /// answers but what happens: the suit's loss, and the tugs' word on its wreck.
     Eject {
@@ -232,95 +213,6 @@ pub enum Request {
     /// [`SAY_MAX_CHARS`] of it, cleaned ([`clean_line`]).
     Say {
         text: String,
-    },
-    /// A home (`bc_sim::colony::homes::HomeId`, `docs/OPEN_CITY.md`), at its door: rent it for
-    /// `weeks` (paid ahead into its panel), buy it, give it up (a lease ended, its rent back; a
-    /// house sold back to the colony).
-    Rent {
-        home: u32,
-        weeks: u64,
-    },
-    Buy {
-        home: u32,
-    },
-    GiveUp {
-        home: u32,
-    },
-    /// At a home's door: a code on its keypad, open or shut it, knock.
-    EnterCode {
-        home: u32,
-        code: u16,
-    },
-    Door {
-        home: u32,
-        open: bool,
-    },
-    Knock {
-        home: u32,
-    },
-    /// At a home's panel, inside it, on its crew: set its main code (or its guest code: `guest`;
-    /// none clears it), lock or unlock its door, leave its crew, clear its crew; and anyone there,
-    /// pay rent into it; its crew, take some back.
-    SetCode {
-        home: u32,
-        guest: bool,
-        code: Option<u16>,
-    },
-    Lock {
-        home: u32,
-        locked: bool,
-    },
-    LeaveCrew {
-        home: u32,
-    },
-    ClearCrew {
-        home: u32,
-    },
-    Feed {
-        home: u32,
-        credits: u64,
-    },
-    TakeRent {
-        home: u32,
-        credits: u64,
-    },
-    /// In a home, on its crew: buy a piece of furniture (`furniture`: its slug) and put it down,
-    /// its middle `(s, x)` dm from the home's floor's −s −x corner, `turn` quarter turns, on
-    /// `storey` (a house's); move one; sell one back; put things from the bay into a chest or a
-    /// safe, or take them back out.
-    Furnish {
-        home: u32,
-        furniture: String,
-        s: u16,
-        x: u16,
-        turn: u8,
-        #[serde(default)]
-        storey: u8,
-    },
-    MovePiece {
-        home: u32,
-        piece: u16,
-        s: u16,
-        x: u16,
-        turn: u8,
-        #[serde(default)]
-        storey: u8,
-    },
-    SellPiece {
-        home: u32,
-        piece: u16,
-    },
-    Stash {
-        home: u32,
-        piece: u16,
-        item: Item,
-        qty: u64,
-    },
-    Unstash {
-        home: u32,
-        piece: u16,
-        item: Item,
-        qty: u64,
     },
     /// In the bay, at the suit's maintenance console: paint the suit standing there
     /// (`crate::livery`): body, trim and accent paints, its sensors' glow and a decal, by their slugs
@@ -354,144 +246,6 @@ pub enum Request {
         on: bool,
     },
 }
-
-/// Where a request about a home is made: at its door (outside it, or just in), or inside it, at its
-/// panel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AtHome {
-    Door,
-    Inside,
-}
-
-impl Request {
-    /// The desk in the colony's city that alone does what this asks, while the colony is open
-    /// (`docs/COLONY.md`, 2.6 "Key places"): an order at the pilot's own price that waits on the book is
-    /// placed on the Exchange floor; contracts are posted, patrols taken and the charter signed at
-    /// the Charter Board's desk; terms for an ace's bounty are settled, and meals eaten, at The Arrival; the test
-    /// range is picked at the Proving Ground's desk. `None`: any terminal does it (the bay's
-    /// included). Every request is listed, so a new one has to choose.
-    pub fn desk(&self) -> Option<PlaceKind> {
-        match self {
-            Request::Order { rest: true, .. } => Some(PlaceKind::Exchange),
-            Request::Post { .. } | Request::TakePatrol { .. } | Request::Sign => Some(PlaceKind::Charter),
-            Request::AceTerms { .. } | Request::Eat { .. } => Some(PlaceKind::Bar),
-            Request::Trainer { .. } => Some(PlaceKind::Proving),
-            Request::Order { rest: false, .. }
-            | Request::Craft { .. }
-            | Request::CancelJob { .. }
-            | Request::Fit { .. }
-            | Request::Strip { .. }
-            | Request::Dismantle
-            | Request::Repair { .. }
-            | Request::Overhaul { .. }
-            | Request::Scrap { .. }
-            | Request::Fuel { .. }
-            | Request::CancelOrder { .. }
-            | Request::Watch { .. }
-            | Request::Launch
-            | Request::LaunchInside
-            | Request::Dock
-            | Request::EnterCity { .. }
-            | Request::LeaveCity
-            | Request::EnterBase
-            | Request::LeaveBase
-            | Request::EnterTown
-            | Request::LeaveTown
-            | Request::RideAcross { .. }
-            | Request::Stopped
-            | Request::Offence { .. }
-            | Request::Sighted
-            | Request::Hit { .. }
-            | Request::TakeFare { .. }
-            | Request::DropFare
-            | Request::TakeParked { .. }
-            | Request::Jack { .. }
-            | Request::LeaveCar { .. }
-            | Request::TakeLeft { .. }
-            | Request::BoardTrainer
-            | Request::Withdraw { .. }
-            | Request::Deliver { .. }
-            | Request::DropPatrol { .. }
-            | Request::Contribute { .. }
-            | Request::WatchBoard { .. }
-            | Request::UseKit { .. }
-            | Request::Eject { .. }
-            | Request::Say { .. }
-            | Request::Paint { .. }
-            | Request::Strike { .. }
-            | Request::RunDown { .. }
-            | Request::Help { .. } => None,
-            // Its own door or panel (`Request::home`), not a desk.
-            Request::Rent { .. }
-            | Request::Buy { .. }
-            | Request::GiveUp { .. }
-            | Request::EnterCode { .. }
-            | Request::Door { .. }
-            | Request::Knock { .. }
-            | Request::SetCode { .. }
-            | Request::Lock { .. }
-            | Request::LeaveCrew { .. }
-            | Request::ClearCrew { .. }
-            | Request::Feed { .. }
-            | Request::TakeRent { .. }
-            | Request::Furnish { .. }
-            | Request::MovePiece { .. }
-            | Request::SellPiece { .. }
-            | Request::Stash { .. }
-            | Request::Unstash { .. } => None,
-        }
-    }
-
-    /// The home this asks about, and where the pilot must be to ask it: at its door, or in it.
-    pub fn home(&self) -> Option<(bc_sim::colony::homes::HomeId, AtHome)> {
-        use bc_sim::colony::homes::HomeId;
-        let (home, at) = match *self {
-            Request::Rent { home, .. }
-            | Request::Buy { home }
-            | Request::EnterCode { home, .. }
-            | Request::Door { home, .. }
-            | Request::Knock { home } => (home, AtHome::Door),
-            Request::GiveUp { home }
-            | Request::SetCode { home, .. }
-            | Request::Lock { home, .. }
-            | Request::LeaveCrew { home }
-            | Request::ClearCrew { home }
-            | Request::Feed { home, .. }
-            | Request::TakeRent { home, .. }
-            | Request::Furnish { home, .. }
-            | Request::MovePiece { home, .. }
-            | Request::SellPiece { home, .. }
-            | Request::Stash { home, .. }
-            | Request::Unstash { home, .. } => (home, AtHome::Inside),
-            _ => return None,
-        };
-        Some((HomeId(home), at))
-    }
-}
-
-/// Why a request that only desk `k` does was refused elsewhere (shown as `CAN'T: ` and the text
-/// in upper case): where to go.
-pub fn desk_refusal(k: PlaceKind) -> &'static str {
-    match k {
-        PlaceKind::Exchange => {
-            "a price that waits on the book is placed at the exchange floor's counter, on charter square"
-        }
-        PlaceKind::Charter => {
-            "that's done in person at the charter board's desk, in its hall on charter square"
-        }
-        PlaceKind::Bar => {
-            "meals and terms for an ace's bounty are at the arrival's counter, off charter square"
-        }
-        PlaceKind::Proving => "the test range is picked at the proving ground's desk, in the blast hall",
-        // `Request::desk` never names it.
-        PlaceKind::HubGate => "that's done at hub gate",
-    }
-}
-
-/// What a trade's note gains when an order meant to wait on the book was placed away from the
-/// Exchange floor: it traded at once, and what didn't fill came back.
-pub const FLOOR_ONLY: &str =
-    "WHAT DIDN'T FILL CAME BACK: AN ORDER WAITS ON THE BOOK ONLY FROM THE EXCHANGE FLOOR, ON CHARTER SQUARE";
 
 /// The longest line the colony's radio carries, characters.
 pub const SAY_MAX_CHARS: usize = 160;
@@ -569,6 +323,19 @@ pub struct TakenDistrict {
 
 /// What a fare pays for each kilometre round the ring between its two squares, credits.
 pub const FARE_PER_KM: u64 = 40;
+
+/// Where `person`, waiting for a ride by a lift (`bc_sim::colony::street::rider`), asks to go, and what
+/// they pay: another lift's square, on round the way their side of the road runs, so nobody has to
+/// turn about. The first at each kerb wants the next one; the rest up to three on. `None` if they
+/// aren't waiting for a ride.
+pub fn fare_for(person: u32) -> Option<(u16, u64)> {
+    use bc_sim::colony::{street, town};
+    let r = street::rider(person)?;
+    let hops = if person & 15 == 8 { 1 } else { 1 + (town::mix(person, 0, 0xFA2E) % 3) as u16 };
+    let to = if r.dir > 0.0 { r.lift + hops } else { r.lift + town::LIFTS - hops } % town::LIFTS;
+    let km = f32::from(hops) * town::ROUND / f32::from(town::LIFTS) / 1_000.0;
+    Some((to, (km * FARE_PER_KM as f32).round() as u64))
+}
 
 /// The Watch's fine for a pilot caught wanted at `heat` (1 to 5), credits (`bc_sim::colony::watch`'s).
 pub fn watch_fine(heat: u8) -> u64 {
@@ -673,23 +440,17 @@ pub enum Place {
     Hangar,
     /// In the cockpit, in the sector.
     Space,
-    /// On foot inside the colony, in its city.
-    City,
     /// On foot on the base's deck in the hub, out of the bay's airlock (`docs/RING.md`).
     Base,
     /// On foot (or driving) in the ring's town, down a spoke's lift (`docs/FREE_ROAM.md`).
     Town,
 }
 
-/// Where a pilot waking at home gets up: the home, and the spot beside its bed (dm from the home's
-/// floor's −s −x corner, `content::homes::wake_spot`) on its storey (a house's).
+/// Where a pilot waking in the town gets up: the spot on its floor (`town::pack_spot`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Wake {
-    pub home: u32,
-    pub s: u16,
     pub x: u16,
-    #[serde(default)]
-    pub storey: u8,
+    pub s: u16,
 }
 
 /// How a sortie ended.
@@ -710,13 +471,7 @@ pub enum Update {
     Place {
         place: Place,
         bay: u8,
-        /// In the city: which land strip.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        strip: Option<u8>,
-        /// Flying one of the Charter Board's trainers (from the Blast Hall's gantry, back to it).
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        trainer: bool,
-        /// Into the city by waking at home (logged out asleep in a bed there, H3): where they get up.
+        /// Into the town by waking there: where they get up.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wake: Option<Wake>,
     },
@@ -745,7 +500,7 @@ pub enum Update {
     News {
         text: String,
     },
-    /// In the city: the names of people the pilot sees for the first time (by client slot, as the
+    /// On foot: the names of people the pilot sees for the first time (by client slot, as the
     /// plaza's datagrams name them).
     People {
         people: Vec<Person>,
@@ -755,12 +510,6 @@ pub enum Update {
         from: String,
         text: String,
     },
-    /// The Proving Ground's board (in the colony, whenever it changes): the day's best times, the
-    /// records, and the pilot's own.
-    Proving(BoardView),
-    /// The held homes of the buildings near the pilot in the city (whenever the register or the
-    /// buildings change): the rest are free, at the prices the city's own numbers give.
-    Homes(HomesView),
     /// The pilot's body (survival): how fed they are, and for how long. On entering, after a meal,
     /// when the condition changes, and each minute on foot.
     Body(crate::body::BodyView),
@@ -849,91 +598,7 @@ fn is_zero(n: &u32) -> bool {
     *n == 0
 }
 
-/// The held homes near a pilot, as they see them.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HomesView {
-    pub homes: Vec<HomeLine>,
-}
-
-/// A held home, as a pilot near it sees it: whose (the name on its door), whether its door's open
-/// and locked, and what the pilot may do there. Its panel's rent and lists are its crew's to see.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HomeLine {
-    pub id: u32,
-    pub name: String,
-    pub open: bool,
-    pub locked: bool,
-    /// The pilot's own: they hold it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub mine: bool,
-    /// On its crew (full rights), or a guest (its door).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub crew: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub guest: bool,
-    /// Its crew's to see: the rent on its panel (none for a home bought), how many are on its crew,
-    /// and whether it has a main code and a guest code.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub panel: Option<PanelView>,
-    /// Its furniture, as everyone who comes in sees it (what a chest or a safe holds, its crew's
-    /// alone).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub pieces: Vec<crate::homes::Piece>,
-    /// Who's asleep in its beds (logged out at home): each bed (its piece), and the name on them.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub asleep: Vec<(u16, String)>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PanelView {
-    pub bank: Option<u64>,
-    pub crew: u8,
-    pub coded: bool,
-    pub guest_coded: bool,
-}
-
-impl HomesView {
-    /// The held homes among `ids`, as `trader` sees them.
-    pub fn of(reg: &crate::homes::Homes, ids: impl Iterator<Item = u32>, trader: &str) -> Self {
-        use crate::homes::Tenure;
-        let homes = ids
-            .filter_map(|id| {
-                let h = reg.get(bc_sim::colony::homes::HomeId(id))?;
-                let crew = h.lock.is_crew(trader);
-                Some(HomeLine {
-                    id,
-                    name: h.name.clone(),
-                    open: h.open,
-                    locked: h.lock.locked,
-                    mine: h.holder == trader,
-                    crew,
-                    guest: !crew && h.lock.guests.iter().any(|g| g == trader),
-                    pieces: h
-                        .pieces
-                        .iter()
-                        .map(|p| crate::homes::Piece {
-                            holds: if crew { p.holds.clone() } else { Vec::new() },
-                            ..p.clone()
-                        })
-                        .collect(),
-                    asleep: h.asleep.iter().map(|a| (a.piece, a.name.clone())).collect(),
-                    panel: crew.then(|| PanelView {
-                        bank: match h.tenure {
-                            Tenure::Lease { bank, .. } => Some(bank),
-                            Tenure::Deed { .. } => None,
-                        },
-                        crew: h.lock.crew.len() as u8,
-                        coded: h.lock.code.is_some(),
-                        guest_coded: h.lock.guest_code.is_some(),
-                    }),
-                })
-            })
-            .collect();
-        Self { homes }
-    }
-}
-
-/// Someone in the city, by the session id the plaza's datagrams know them by.
+/// Someone on foot, by the session id the plaza's datagrams know them by.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Person {
     pub id: u16,
@@ -964,6 +629,13 @@ pub struct HangarView {
     /// The cosmetics the pilot's wallet holds (`Hangar::cosmetics`): what the console may offer.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub cosmetics: u32,
+    /// What the bay's crew ask to put the suit back as it launched, CR (`Hangar::mend_cr`).
+    #[serde(default, skip_serializing_if = "none_owed")]
+    pub mend: u64,
+}
+
+fn none_owed(cr: &u64) -> bool {
+    *cr == 0
 }
 
 impl HangarView {
@@ -996,6 +668,7 @@ impl HangarView {
             bay: h.bay.clone(),
             jobs,
             cosmetics: h.cosmetics,
+            mend: h.mend_cr(),
         }
     }
 }
@@ -1059,6 +732,7 @@ pub fn apply(
         Request::Strip { slot } => hangar.strip(*slot),
         Request::Dismantle => hangar.dismantle(),
         Request::Repair { part } => hangar.repair(*part),
+        Request::Mend => hangar.mend(),
         Request::Overhaul { part } => hangar.overhaul(*part),
         Request::Scrap { item } => hangar.scrap(*item),
         Request::Fuel { grade } => hangar.fuel(*grade),
@@ -1075,12 +749,7 @@ pub fn apply(
         }
         Request::Watch { .. }
         | Request::Launch
-        | Request::LaunchInside
-        | Request::BoardTrainer
-        | Request::Trainer { .. }
         | Request::Dock
-        | Request::EnterCity { .. }
-        | Request::LeaveCity
         | Request::EnterBase
         | Request::LeaveBase
         | Request::EnterTown
@@ -1105,82 +774,6 @@ pub fn apply(
         | Request::Help { .. } => return None,
         // The session's: a suit nobody painted wears its frame's livery in its pilot's side.
         Request::Paint { .. } => return None,
-        // The register's (`apply_homes`).
-        Request::Rent { .. }
-        | Request::Buy { .. }
-        | Request::GiveUp { .. }
-        | Request::EnterCode { .. }
-        | Request::Door { .. }
-        | Request::Knock { .. }
-        | Request::SetCode { .. }
-        | Request::Lock { .. }
-        | Request::LeaveCrew { .. }
-        | Request::ClearCrew { .. }
-        | Request::Feed { .. }
-        | Request::TakeRent { .. }
-        | Request::Furnish { .. }
-        | Request::MovePiece { .. }
-        | Request::SellPiece { .. }
-        | Request::Stash { .. }
-        | Request::Unstash { .. } => return None,
-    })
-}
-
-/// Does what `req` asks of the register of homes, if it's the register's: `None` otherwise. The
-/// caller has checked where the pilot is (`Request::home`). `name` is what they go by.
-pub fn apply_homes(
-    req: &Request,
-    hangar: &mut Hangar,
-    homes: &mut crate::homes::Homes,
-    trader: &str,
-    name: &str,
-    now: u64,
-) -> Option<Done> {
-    use crate::homes::Entered;
-    use bc_sim::colony::homes::{HomeId, home};
-    let (id, _) = req.home()?;
-    let Some(h) = home(id) else { return Some(Err("there's no home there".into())) };
-    let addr = crate::homes::address(&h);
-    Some(match *req {
-        Request::Rent { weeks, .. } => homes.rent(&h, trader, name, weeks, hangar, now),
-        Request::Buy { .. } => homes.buy(&h, trader, name, hangar, now),
-        Request::GiveUp { .. } => homes.give_up(id, trader, hangar),
-        Request::EnterCode { code, .. } => match homes.enter_code(id, trader, code, now) {
-            Ok(Entered::Crew) => Ok(format!("{addr} · THE CODE IS RIGHT · ON ITS CREW")),
-            Ok(Entered::Guest) => Ok(format!("{addr} · THE GUEST CODE · ITS DOOR WORKS FOR YOU")),
-            Ok(Entered::Wrong { shock, shut: false }) => {
-                Err(format!("wrong code: the keypad shocks you ({shock})"))
-            }
-            Ok(Entered::Wrong { shut: true, .. }) => {
-                Err("wrong code: the keypad shuts for 15 minutes".into())
-            }
-            Ok(Entered::Shut) => Err("the keypad is shut".into()),
-            Err(e) => Err(e),
-        },
-        Request::Door { open, .. } => homes.door(id, trader, open).map(|s| format!("{addr} · {s}")),
-        Request::Knock { .. } => homes.knock(id, name),
-        Request::SetCode { guest, code, .. } => homes.set_code(id, trader, guest, code),
-        Request::Lock { locked, .. } => homes.set_locked(id, trader, locked),
-        Request::LeaveCrew { .. } => homes.leave_crew(id, trader),
-        Request::ClearCrew { .. } => homes.clear_crew(id, trader),
-        Request::Feed { credits, .. } => homes.feed(id, credits, hangar),
-        Request::TakeRent { credits, .. } => homes.withdraw(id, trader, credits, hangar),
-        Request::Furnish { ref furniture, s, x, turn, storey, .. } => {
-            match bc_sim::content::homes::Furniture::from_slug(furniture) {
-                Some(kind) => homes.furnish(id, trader, kind, (s, x), turn, storey, hangar),
-                None => Err("there's no such furniture".into()),
-            }
-        }
-        Request::MovePiece { piece, s, x, turn, storey, .. } => {
-            homes.move_piece(id, trader, piece, (s, x), turn, storey)
-        }
-        Request::SellPiece { piece, .. } => homes.sell_piece(id, trader, piece, hangar),
-        Request::Stash { piece, item, qty, .. } => homes.stash(id, trader, piece, item, qty, hangar),
-        Request::Unstash { piece, item, qty, .. } => homes.unstash(id, trader, piece, item, qty, hangar),
-        _ => {
-            let _: HomeId = id;
-            return None;
-        }
     })
 }
 
@@ -1340,6 +933,7 @@ mod tests {
                 Request::Strip { slot: Slot::Mount { mount: 2 } },
             ),
             (r#"{"t":"repair"}"#, Request::Repair { part: None }),
+            (r#"{"t":"mend"}"#, Request::Mend),
             (r#"{"t":"fuel","grade":"refined"}"#, Request::Fuel { grade: Grade::Refined }),
             (r#"{"t":"fuel","grade":"ultra"}"#, Request::Fuel { grade: Grade::UltraPure }),
             (r#"{"t":"repair","part":"torso"}"#, Request::Repair { part: Some(Part::Torso) }),
@@ -1363,12 +957,6 @@ mod tests {
             ),
             (r#"{"t":"watch","item":null}"#, Request::Watch { item: None }),
             (r#"{"t":"launch"}"#, Request::Launch),
-            (r#"{"t":"launch_inside"}"#, Request::LaunchInside),
-            (r#"{"t":"board_trainer"}"#, Request::BoardTrainer),
-            (
-                r#"{"t":"trainer","build":{"kind":"bay"}}"#,
-                Request::Trainer { build: crate::proving::Trainer::Bay },
-            ),
             (r#"{"t":"ace_terms","salvage":true}"#, Request::AceTerms { salvage: true }),
             (r#"{"t":"eat","dish":"noodles"}"#, Request::Eat { dish: crate::food::Dish::Noodles }),
             (r#"{"t":"dock"}"#, Request::Dock),
@@ -1398,105 +986,15 @@ mod tests {
         assert_eq!(decode::<Request>(br#"{"t":"fine","heat":0}"#), None);
     }
 
-    /// Each desk in the city does its one thing (the colony open), and any terminal the rest:
-    /// every request, one of each.
     #[test]
-    fn each_desk_does_its_one_thing_and_any_terminal_the_rest() {
-        use PlaceKind::{Bar, Charter, Exchange as Floor, Proving};
-        let steel = Item::Material(Material::Steel);
-        let order = |rest| Request::Order { item: steel, side: Side::Sell, price: 1, qty: 1, rest };
-        let cases: Vec<(Request, Option<PlaceKind>)> = vec![
-            (order(true), Some(Floor)),
-            (order(false), None),
-            (Request::Post { item: steel, qty: 10, reward: 50, hours: 1 }, Some(Charter)),
-            (Request::TakePatrol { id: 1 }, Some(Charter)),
-            (Request::Sign, Some(Charter)),
-            (Request::AceTerms { salvage: true }, Some(Bar)),
-            (Request::AceTerms { salvage: false }, Some(Bar)),
-            (Request::Eat { dish: crate::food::Dish::Noodles }, Some(Bar)),
-            (Request::Trainer { build: crate::proving::Trainer::Board }, Some(Proving)),
-            (Request::Craft { item: steel, batches: 1 }, None),
-            (Request::CancelJob { station: Station::Foundry, index: 0 }, None),
-            (Request::Fit { item: steel }, None),
-            (Request::Strip { slot: Slot::Mount { mount: 0 } }, None),
-            (Request::Dismantle, None),
-            (Request::Repair { part: None }, None),
-            (Request::Overhaul { part: None }, None),
-            (Request::Scrap { item: steel }, None),
-            (Request::Fuel { grade: Grade::Standard }, None),
-            (Request::CancelOrder { id: 1 }, None),
-            (Request::Watch { item: None }, None),
-            (Request::Launch, None),
-            (Request::LaunchInside, None),
-            (Request::Dock, None),
-            (Request::EnterCity { strip: 0 }, None),
-            (Request::LeaveCity, None),
-            (Request::EnterBase, None),
-            (Request::LeaveBase, None),
-            (Request::EnterTown, None),
-            (Request::LeaveTown, None),
-            (Request::RideAcross { to: 3 }, None),
-            (Request::Stopped, None),
-            (Request::Offence { what: Offence::Knock }, None),
-            (Request::Sighted, None),
-            (Request::Hit { person: 7 }, None),
-            (Request::TakeFare { person: 7 }, None),
-            (Request::DropFare, None),
-            (Request::TakeParked { kerb: 1 }, None),
-            (Request::Jack { car: 1 }, None),
-            (Request::LeaveCar { x_cm: 0, s_cm: 0, yaw_mrad: 0 }, None),
-            (Request::TakeLeft { id: 1 }, None),
-            (Request::BoardTrainer, None),
-            (Request::Withdraw { id: 1 }, None),
-            (Request::Deliver { id: 1, qty: 1 }, None),
-            (Request::DropPatrol { id: 1 }, None),
-            (Request::Contribute { work: Work::SecondFoundry, item: steel, qty: 1 }, None),
-            (Request::WatchBoard { on: true }, None),
-            (Request::UseKit { kit: Kit::Chaff }, None),
-            (Request::Eject { destruct: false }, None),
-            (Request::Say { text: "o7".into() }, None),
-        ];
-        for (req, desk) in &cases {
-            assert_eq!(req.desk(), *desk, "{req:?}");
-        }
-        let tags: std::collections::BTreeSet<String> = cases
-            .iter()
-            .map(|(r, _)| serde_json::to_value(r).unwrap()["t"].as_str().unwrap().to_string())
-            .collect();
-        assert_eq!(tags.len(), 47, "every request: {tags:?}");
-        // Each refusal says where to go, as the server's notes and the e2e read them.
-        for (k, place) in [
-            (Floor, "the exchange floor's counter"),
-            (Charter, "the charter board's desk"),
-            (Bar, "the arrival's counter"),
-            (Proving, "the proving ground's desk"),
-            (PlaceKind::HubGate, "hub gate"),
-        ] {
-            assert!(desk_refusal(k).contains(place), "{k:?}: {}", desk_refusal(k));
-        }
-        assert!(desk_refusal(Bar).contains("meals"), "The Arrival's counter serves them too");
-        assert_eq!(FLOOR_ONLY, FLOOR_ONLY.to_uppercase());
-    }
-
-    #[test]
-    fn a_place_says_when_its_a_trainer_and_the_proving_grounds_board_goes_round() {
-        // An old page's place, and one that isn't a trainer's, say nothing of trainers.
-        let city = Update::Place { place: Place::City, bay: 3, strip: Some(0), trainer: false, wake: None };
-        assert!(!String::from_utf8(encode(&city)).unwrap().contains("trainer"));
+    fn a_place_goes_round_with_where_a_waking_pilot_gets_up() {
         let back: Update = decode(br#"{"t":"place","place":"space","bay":3}"#).unwrap();
-        assert_eq!(
-            back,
-            Update::Place { place: Place::Space, bay: 3, strip: None, trainer: false, wake: None }
-        );
+        assert_eq!(back, Update::Place { place: Place::Space, bay: 3, wake: None });
         // Out on Bay Row: the page reads it as `base`.
-        let base = Update::Place { place: Place::Base, bay: 3, strip: None, trainer: false, wake: None };
+        let base = Update::Place { place: Place::Base, bay: 3, wake: None };
         assert!(String::from_utf8(encode(&base)).unwrap().contains(r#""place":"base""#));
-        let flying = Update::Place { place: Place::Space, bay: 3, strip: None, trainer: true, wake: None };
-        assert_eq!(decode::<Update>(&encode(&flying)), Some(flying));
-        let mut b = crate::proving::Board::default();
-        b.record(crate::proving::Feat::Course, "me", "Kai", 118_000, 1_000_000);
-        let board = Update::Proving(b.view("me", 1_000_000));
-        assert_eq!(decode::<Update>(&encode(&board)), Some(board));
+        let up = Update::Place { place: Place::Town, bay: 3, wake: Some(Wake { x: 9, s: 40_000 }) };
+        assert_eq!(decode::<Update>(&encode(&up)), Some(up));
     }
 
     #[test]
@@ -1606,8 +1104,6 @@ mod tests {
             Request::Help { pilot: 9, on: true },
         ] {
             assert_eq!(decode::<Request>(&encode(&req)), Some(req.clone()));
-            assert_eq!(req.desk(), None);
-            assert!(req.home().is_none());
         }
         let strike: Request =
             decode(br#"{"t":"strike","pilot":3,"x_cm":10,"s_cm":20,"yaw_mrad":0}"#).unwrap();

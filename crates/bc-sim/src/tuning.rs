@@ -271,7 +271,6 @@ pub fn flight_mods(t: &Tuning, rules: FlightRules, g_immune: bool, extra_mass_kg
         hop: None,
         lockon: None,
         gauge: anime.then(|| BoostGauge { tank: t.tank, refill: t.refill / ANIME_REFILL_SECS }),
-        interior: false,
         ion: t.ion,
         staggered: false,
         agility: if anime { ANIME_AGILITY } else { 1.0 },

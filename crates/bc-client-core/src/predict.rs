@@ -294,9 +294,6 @@ pub struct Predictor {
     rock_deaths: Vec<(u16, u32)>,
     /// How the sector's suits fly (from the Welcome).
     rules: FlightRules,
-    /// The sector is the colony's inside (from the Welcome): suits fly its pull, its air and its
-    /// city (`bc_sim::colony::interior`).
-    interior: bool,
 }
 
 impl Default for Predictor {
@@ -323,7 +320,6 @@ impl Default for Predictor {
             landmarks: LANDMARKS.len() as u8,
             rock_deaths: Vec::new(),
             rules: FlightRules::Real,
-            interior: false,
         }
     }
 }
@@ -396,15 +392,6 @@ impl Predictor {
         self.rules = rules;
     }
 
-    /// Whether the sector is the colony's inside, from the Welcome.
-    pub fn set_interior(&mut self, interior: bool) {
-        self.interior = interior;
-    }
-
-    pub fn interior(&self) -> bool {
-        self.interior
-    }
-
     pub fn rules(&self) -> FlightRules {
         self.rules
     }
@@ -438,15 +425,11 @@ impl Predictor {
         legs_ok: bool,
         cmd: &InputCmd,
     ) -> MoveOut {
-        // Inside the colony its law clears the weapons' buttons but in the Blast Hall, from where
-        // the suit is as the tick starts, as the server's tick does (`Sim::colony_law`); in its
-        // bay's cradle, the bay's law clears them and a change of form (`Sim::bay_law`).
+        // In its bay's cradle, the bay's law clears the weapons' buttons and a change of form
+        // (`Sim::bay_law`).
         let lawful;
         let in_bay = m.footing != Footing::Free && matches!(m.anchor.body, Body::Bay(_));
-        let cmd = if flying.mods.interior && !bc_sim::colony::hall::weapons_free(m.flight.pos) {
-            lawful = InputCmd { buttons: cmd.buttons & !bc_proto::buttons::FIRE_MASK, ..*cmd };
-            &lawful
-        } else if !flying.mods.interior && in_bay {
+        let cmd = if in_bay {
             lawful = InputCmd { buttons: cmd.buttons & !bc_sim::sim::bay_cleared(), ..*cmd };
             &lawful
         } else {
@@ -499,7 +482,7 @@ impl Predictor {
         self.rocks_as_at(cmd.tick);
         let mut m = self.mover();
         // (The field alone is borrowed, so the form and the arms can move.)
-        let bodies = Bodies::at(&self.field, self.landmarks(), cmd.tick).inside(self.interior);
+        let bodies = Bodies::at(&self.field, self.landmarks(), cmd.tick);
         let out = Self::step(
             &bodies,
             &mut m,
@@ -563,27 +546,19 @@ impl Predictor {
         &self.flying.mods
     }
 
-    /// The sector's bodies (its field and landmarks; inside the colony, its city) at tick `t`.
+    /// The sector's bodies (its field and landmarks) at tick `t`.
     pub fn bodies(&self, t: u32) -> Bodies<'_> {
-        Bodies::at(&self.field, self.landmarks(), t).inside(self.interior)
+        Bodies::at(&self.field, self.landmarks(), t)
     }
 
     /// Where `body` is at time `t` (ticks, fractional).
     pub fn body_pose(&self, body: Body, t: f64) -> Option<BodyPose> {
-        match body {
-            Body::City => self.interior.then(|| BodyPose::fixed(Vec3::ZERO, glam::Quat::IDENTITY)),
-            Body::Bay(_) if self.interior => None,
-            _ => body_pose(&self.field, self.landmarks(), body, t),
-        }
+        body_pose(&self.field, self.landmarks(), body, t)
     }
 
     /// The shape of `body`, in its frame.
     fn shape_of(&self, body: Body) -> Option<bc_sim::bodies::Shape> {
-        match body {
-            Body::City => self.interior.then(bc_sim::bodies::Shape::city),
-            Body::Bay(_) if self.interior => None,
-            _ => body_shape(&self.field, self.landmarks(), body),
-        }
+        body_shape(&self.field, self.landmarks(), body)
     }
 
     /// The bay the suit is riding in its catapult's cradle, waiting to be thrown out of the door
@@ -699,7 +674,6 @@ impl Predictor {
         }
         self.form = form;
         self.flying = Self::mods_from(own, self.rules, server_tick);
-        self.flying.mods.interior = self.interior;
         self.legs_ok = own.parts[Part::Legs as usize] > 0.0;
         // The server's state for that tick (the G and thrust aren't sent; see below).
         let mut m = mover_from(own, &self.bodies(server_tick));
@@ -785,36 +759,37 @@ impl Predictor {
     /// tick past the newest. Before the oldest tick held: that tick. On a body, with the body
     /// where it is then.
     pub fn pose_at(&self, t: f64) -> Option<OwnPose> {
-        self.pose_at_on(t, t)
+        self.pose_at_on(t, &|_| t)
     }
 
     /// The suit at time `t_own` (ticks) as [`Predictor::pose_at`], but on a body, put on the
-    /// body as it is at `t_body`: its place on the body as predicted, on the body as drawn. Flying
-    /// free, `t_body` is beside the point.
-    pub fn pose_at_on(&self, t_own: f64, t_body: f64) -> Option<OwnPose> {
+    /// body as it is at the time `t_on` says of it: its place on the body as predicted, on the body
+    /// as drawn.
+    pub fn pose_at_on(&self, t_own: f64, t_on: &dyn Fn(Body) -> f64) -> Option<OwnPose> {
         let newest = self.sample(self.tick)?;
         let last = f64::from(newest.tick);
         if t_own >= last {
-            return Some(self.ahead(newest, (t_own - last).min(1.0) as f32, t_body));
+            return Some(self.ahead(newest, (t_own - last).min(1.0) as f32, t_on));
         }
         let oldest = self.first.max(self.tick.saturating_sub(HISTORY as u32 - 1));
         let t = t_own.max(f64::from(oldest));
         let k = t.floor() as u32;
         let u = (t - f64::from(k)) as f32;
         Some(match (self.sample(k), self.sample(k + 1)) {
-            (Some(a), Some(b)) => self.between(a, b, u, t_body),
-            (Some(a), None) => self.ahead(a, u, t_body),
-            (None, Some(b)) => self.ahead(b, 0.0, t_body),
-            (None, None) => self.ahead(newest, 0.0, t_body),
+            (Some(a), Some(b)) => self.between(a, b, u, t_on),
+            (Some(a), None) => self.ahead(a, u, t_on),
+            (None, Some(b)) => self.ahead(b, 0.0, t_on),
+            (None, None) => self.ahead(newest, 0.0, t_on),
         })
     }
 
     /// `u` of the way from tick `a` to tick `b`. On a body after `b`, in its frame (`a` carried
-    /// into it exactly at its own tick if it was in another), then put on the body at `t_body`.
-    fn between(&self, a: &Sample, b: &Sample, u: f32, t_body: f64) -> OwnPose {
+    /// into it exactly at its own tick if it was in another), then put on the body at `t_on` it.
+    fn between(&self, a: &Sample, b: &Sample, u: f32, t_on: &dyn Fn(Body) -> f64) -> OwnPose {
         let world = OwnPose::between(a, b, u);
         let Some(body) = b.on() else { return world };
-        let (Some(now), Some(at_a)) = (self.body_pose(body, t_body), self.body_pose(body, f64::from(a.tick)))
+        let (Some(now), Some(at_a)) =
+            (self.body_pose(body, t_on(body)), self.body_pose(body, f64::from(a.tick)))
         else {
             return world;
         };
@@ -834,11 +809,11 @@ impl Predictor {
         self.on_body(world, body, b.footing, &now, local, chord)
     }
 
-    /// `u` ticks on from tick `a`: on a body, carried on over it, on the body at `t_body`.
-    fn ahead(&self, a: &Sample, u: f32, t_body: f64) -> OwnPose {
+    /// `u` ticks on from tick `a`: on a body, carried on over it, on the body at `t_on` it.
+    fn ahead(&self, a: &Sample, u: f32, t_on: &dyn Fn(Body) -> f64) -> OwnPose {
         let world = OwnPose::ahead(a, u);
         let Some(body) = a.on() else { return world };
-        let Some(now) = self.body_pose(body, t_body) else { return world };
+        let Some(now) = self.body_pose(body, t_on(body)) else { return world };
         let local = Local {
             pos: a.local + a.local_vel * (u * DT),
             rot: integrate_rotation(a.local_rot, a.local_ang_vel, u * DT),
@@ -863,7 +838,7 @@ impl Predictor {
         let ground = GroundPose {
             body,
             aloft: footing == Footing::Aloft,
-            up: crate::interp::ground_up(body, p, pos, probe.map_or(Vec3::Y, |pr| pr.normal)),
+            up: p.rot * probe.map_or(Vec3::Y, |pr| pr.normal),
             rel_vel: p.rot * local.vel,
             height: probe.map_or(0.0, |pr| pr.dist),
         };
@@ -1127,7 +1102,7 @@ mod tests {
         let fornax = |t: f64| p.body_pose(Body::Landmark(0), t).unwrap();
         // Its place on the body at the input clock's time, on the body as at the view clock's.
         for (own_t, view_t) in [(4_008.25, 4_002.5), (4_009.0, 4_001.0), (4_010.4, 4_004.0)] {
-            let pose = p.pose_at_on(own_t, view_t).unwrap();
+            let pose = p.pose_at_on(own_t, &|_| view_t).unwrap();
             let deck = fornax(view_t);
             assert!(pose.pos.distance(deck.to_world(local)) < 1e-3, "at {own_t} on {view_t}");
             assert!(pose.vel.distance(deck.point_vel(pose.pos)) < 1e-3);

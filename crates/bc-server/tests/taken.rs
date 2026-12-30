@@ -104,7 +104,7 @@ fn to_a_car() -> (Vec<PersonPose>, Vehicle) {
 /// On foot at the side of a car at `(x, s)` facing `yaw` (its kerb side, as `route` stands one).
 fn beside(x: f32, s: f32, yaw: f32) -> PersonPose {
     let (fx, fs) = bc_sim::car::forward(yaw);
-    PersonPose { strip: RING_DECK, x: x + fs * 2.1, s: s - fx * 2.1, grounded: true, ..PersonPose::default() }
+    PersonPose { floor: RING_DECK, x: x + fs * 2.1, s: s - fx * 2.1, grounded: true, ..PersonPose::default() }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -211,11 +211,16 @@ async fn whats_taken_from_the_towns_crowd_is_the_same_for_everyone_near_and_kept
     assert_eq!(b.core.hangar.notes.len(), n + 1, "nothing refused since: {:?}", b.core.hangar.notes);
     assert_eq!(server.status()["game"]["town"]["left"], 0);
 
-    // Maren steps out into the street's lane and takes a car of the traffic stopped for her: it's
+    // Maren steps out into the lane beside it and takes a car of the traffic stopped for her: it's
     // gone from the traffic for all three, Corvi too, round the ring.
-    let sx = street_middle(car.x);
+    // (The car was a cab, in its rank by the boulevard: the lane beside it, the nearest the kerb.)
     let way = if car.yaw > 1.0 { 1.0 } else { -1.0 };
-    let lane_x = sx + way * street::STREET_LANE;
+    let lane_x = (0..street::LANES)
+        .filter_map(street::lane)
+        .filter(|l| l.dir == way && (l.x - car.x).abs() < 12.0)
+        .min_by(|a, b| (a.x - car.x).abs().total_cmp(&(b.x - car.x).abs()))
+        .expect("a lane beside the rank")
+        .x;
     let kerb_side = beside(lx, ls, car.yaw);
     let across: Vec<PersonPose> = (1..=3)
         .map(|k| PersonPose { x: kerb_side.x + (lane_x - kerb_side.x) * k as f32 / 3.0, ..kerb_side })
@@ -248,22 +253,4 @@ async fn whats_taken_from_the_towns_crowd_is_the_same_for_everyone_near_and_kept
     server.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
-}
-
-/// The middle of the street a car parked at `x` is parked along (its kerb's bay is
-/// `street::BAY_IN` in from the street's edge, which is half a street from its middle).
-fn street_middle(x: f32) -> f32 {
-    let half = 0.5 * town::STREET - street::BAY_IN;
-    let mut best = (f32::MAX, x);
-    for c in 0..town::COLUMNS {
-        let (_, x1, _, hi) = town::column(c);
-        if hi == town::STREET * 0.5 {
-            for m in [x1 - half, x1 + half] {
-                if (m - x).abs() < best.0 {
-                    best = ((m - x).abs(), x1);
-                }
-            }
-        }
-    }
-    best.1
 }

@@ -111,6 +111,9 @@ const scenes: Array<[string, number, number, number]> = [
   ["town", 1, 1900, 8],
   // The crowded street the perf suite times: the boulevard by the square at noon.
   ["town", 9, 480, 8],
+  // What a new pilot wakes to, at noon and by night.
+  ["town", 10, 480, 8],
+  ["town", 10, 1900, 8],
   // Suits on the landmarks: an Argo walking Fornax's core as the station rolls, rolling onto its toes
   // as each foot pushes off; one kneeling asleep in the Aft Well, its rim lights round it, the back
   // foot's toes tucked under; one lifting off Hermit on the verniers in its soles; one landing on
@@ -119,30 +122,6 @@ const scenes: Array<[string, number, number, number]> = [
   ["surface", 2, 4, 20],
   ["surface", 3, 1.5, 20],
   ["surface", 3, 6, 20],
-  // Inside the colony: down the avenue from Hub Gate (and at night), from the cap lift, downtown
-  // at eye height (and at noon, its traffic and people at their busiest), at a window bank, along
-  // the canal, from near the axis down the length, a tram station's platform, and in from the
-  // Exchange floor's door to its boards.
-  ["city", 1, 6, 4],
-  ["city", 1, 1900, 4],
-  ["city", 2, 6, 4],
-  ["city", 3, 6, 4],
-  ["city", 3, 480, 4],
-  ["city", 4, 6, 4],
-  ["city", 5, 6, 4],
-  ["city", 6, 6, 4],
-  ["city", 7, 6, 4],
-  ["city", 8, 6, 4],
-  // A Markab, the rocket car, in the Blast Hall: rolling up the back wall, behind it and from the
-  // doors; hanging from the ceiling upside down, from under it; coming back down the wall tail
-  // first; out of the blast doors in a barrel roll over Hub Gate's square, from out there and
-  // behind it.
-  ["markab", 1, 5.6, 4],
-  ["markab", 2, 6.5, 4],
-  ["markab", 3, 12, 4],
-  ["markab", 5, 24, 4],
-  ["markab", 4, 33.9, 4],
-  ["markab", 1, 34.1, 4],
   // The Ring Deck, a suit-scale test set of the station language: down the deck, the
   // Altair flying the lanes; up at bay 07 from the Argo's feet; over the rim's rail, Earth under
   // the glass; towards the lifts by a pillar.
@@ -151,22 +130,10 @@ const scenes: Array<[string, number, number, number]> = [
   ["ring", 3, 10.6, 12],
   ["ring", 4, 6, 12],
 ];
-// What the Markab's driver is doing at each of those moments (`showcase_markab::Act`).
-const markabActs: Record<string, string> = {
-  "5.6": "up",
-  "6.5": "up",
-  "12": "hang",
-  "24": "back",
-  "33.9": "roll",
-  "34.1": "roll",
-};
 
 for (const [scene, cam, t, frames] of scenes) {
   test(`showcase ${scene} cam ${cam} t ${t} (${quality})`, async ({ page }, info) => {
-    // The colony's inside is the heaviest scene: its full city shader takes several seconds a frame
-    // on SwiftShader, and the screenshot waits for one more.
-    const heavy = scene === "city" || scene === "markab";
-    test.setTimeout(heavy ? 480_000 : 240_000);
+    test.setTimeout(240_000);
     const logs = collectConsole(page);
     await page.goto(
       `/?showcase=${scene}&cam=${cam}&t=${t}&hold=${frames}&quality=${quality}&gfx=${info.project.name}${extra ? `&${extra}` : ""}`,
@@ -181,7 +148,7 @@ for (const [scene, cam, t, frames] of scenes) {
     );
     const ready = page
       .waitForFunction(`(window.__bc?.showcase_frames ?? 0) >= ${frames}`, null, {
-        timeout: heavy ? 420_000 : 200_000,
+        timeout: 200_000,
         polling: 500,
       })
       .then(() => "");
@@ -191,20 +158,6 @@ for (const [scene, cam, t, frames] of scenes) {
     console.log(`${scene}/${cam}: ${JSON.stringify(status)}`);
     expect(status.mode).toBe("showcase");
     expect(status.gfx_tier).toBe(quality);
-    // The city's life each camera draws (logged: from up high, the first and second, there's
-    // little or none till the far lights land). Downtown at eye height the people and traffic are
-    // always about (bc-client-core's `the_third_camera_sees_life` counts them at these hours),
-    // unless `life=0` hides them.
-    if (scene === "city") {
-      console.log(`life: ${status.ambient_people} people, ${status.ambient_cars} cars, ${status.life_ms} ms`);
-    }
-    if (scene === "markab") {
-      expect(status.markab_act).toBe(markabActs[String(t)]);
-    }
-    if (scene === "city" && cam === 3 && !/(^|&)life=0/.test(extra)) {
-      expect(status.ambient_people).toBeGreaterThan(0);
-      expect(status.ambient_cars).toBeGreaterThan(0);
-    }
     const name = `gfx-${info.project.name}-${quality}-${scene}-${cam}-t${t}${suffix}.png`;
     const shot = await page.screenshot({ path: `artifacts/${name}` });
     expect(luminanceStdDev(shot)).toBeGreaterThan(3);

@@ -20,22 +20,22 @@ series' colonies:
 These are influences for a look and a shape. Every design and name stays the game's own (`STORY.md`, "Voice and
 naming").
 
-This document replaces the cylinder `COLONY.md` built. `COLONY.md`, `COLONY_LOOK.md`, `TRAINING.md`, `OPEN_CITY.md`
-and `LIFE.md` stay as the record of what was built in it and what carries over; where they disagree with this one,
-this one wins.
+This document replaced the cylinder the colony first was, whose city was deleted on 2026-12-29 (its design docs with
+it: `git show 771ee68:docs/COLONY.md`, `COLONY_LOOK.md`, `SUITS_INSIDE.md`, `TRAINING.md`). Where `OPEN_CITY.md` and
+`LIFE.md`, written for that city, disagree with this one, this one wins.
 
 ## Status
 
 | Phase | State |
 |---|---|
 | R1.0: this plan | written |
-| R1.1: the cylinder's inside closed by default (its code kept behind the server's `--colony` until it's cleared) | done; no rent runs meanwhile (`Homes::hold`) |
+| R1.1: the cylinder's inside closed by default | done |
 | R1.2, R1.3: the ring in space: its hull, hub, bays, spokes and louvres, in the sector and on every screen | done (protocol 40): `world`'s ring, `colony::hub`'s drum, spine, spokes and bays at 0.4 g, `colony::louvres`, the hub landmark, the field kept, the dock's approach, nav and the salvage routes round it, up as +Y, and a first exterior of slabs and lights (`bc-client`'s `colony.rs`) and the chart's |
 | L1: the look test, painted anime on one camera, signed off by the owner | the town's default since `FREE_ROAM.md`'s V1 (`?look=plain` for the old one) |
 | R1.4: the outside dressed: slab panels, light grids, beacons | first pass: the ceiling's glass a pale sky blue the lattice reads against, the slabs kept clean, rows of lights ruling them round the rim |
 | R2: Gates' building pieces in `bc_sim::pieces`; the decks; a walkable test building | built: `pieces` (lattice, sock, shape, support, check, parts, prefab), `colony::deck` and `foot::DeckGround`, `content::base`'s test hall walked in at its door and up its stairs (`tests/pieces.rs`, `PIECES_GOLDEN`), drawn by `bc_client_core::piece_mesh` and `bc-client`'s `base.rs` in the drum's inside with its own light (`?showcase=base`); walking it in the game comes with R3 |
-| R1.5, R1.6: the cylinder's inside cleared (homes refunded) | to do |
-| R3: the base opens: the bay's airlock onto Bay Row, the desks in its rooms | Bay Row open (protocol 41): E at the bay's airlock steps out onto the base's deck, walked on `foot::DeckGround`, seen by the others out there (the plaza's floor 3), the test hall across the row by bay 1's airlock, and back in by your own door (`tests/base.rs`, `scripts/e2e.sh base`); with `--colony` the airlock still rides the cap lift. The desks in the base's rooms, and the objectives, come with its buildings (R4) |
+| R1.5, R1.6: the cylinder's inside cleared (homes refunded) | done (protocol 50): each pilot is paid back once, on their next visit (`bc_econ::homes`) |
+| R3: the base opens: the bay's airlock onto Bay Row, the desks in its rooms | Bay Row open (protocol 41): E at the bay's airlock steps out onto the base's deck, walked on `foot::DeckGround`, seen by the others out there (the plaza's floor 3), the test hall across the row by bay 1's airlock, and back in by your own door (`tests/base.rs`, `scripts/e2e.sh base`). The desks in the base's rooms, and the objectives, come with its buildings (R4) |
 | F1 (`FREE_ROAM.md`): the ring at 3 km, the drum on its own bearing | done (protocol 42) |
 | R4 on: the base's buildings, one at a time; then the ring's town | the town came first (`FREE_ROAM.md`: its plan, look, crowd, Watch and first hour are in); the base's buildings to do; Bay Row and the test hall are dressed in the station language (`muster`, `piece_mesh`), which each building takes up as it's built; the deck between them is marked out in paint (`muster::deck_floor`: deck plates, a road round it with a lane each way, pads bordered in hazard stripes) until there are buildings to fill it |
 
@@ -45,11 +45,11 @@ Asked in planning (October 2026), and answered:
 
 - **A ring, a bit smaller,** "and then we could have more colonies being built, and that's the game." Floor radius
   1 km, 600 m wide, 1 g. More rings being built is the arc of the eras (`STORY.md`).
-- **Painted anime, like the OVA.** This reverses `COLONY_LOOK.md`'s "physically lit, no toon shading". A look test on
+- **Painted anime, like the OVA.** This reversed the cylinder's "physically lit, no toon shading". A look test on
   one camera comes before anything adopts it.
 - **The base is up in the docking hub.** You wake in your bay, the early game needs no lift ride, and the town is a
   place you go later.
-- **The cylinder is retired,** and the inside is closed until the base opens.
+- **The cylinder is retired,** and since 2026-12-29 deleted, all of it (`DECISIONS.md`).
 - **Buildings are built from Gates' pieces** (`AnthonE/Gates`, MIT: foundations, walls, doorways, floors, stairs and
   windows on a 3 m lattice, with Rust's support rules), "but tweaked so it's not all raw survival". We build with
   them first, one building at a time; players get the hammer later, on new colonies' building sites.
@@ -96,7 +96,7 @@ The colony and everything in it are drawn like a 1990s anime's painted backgroun
   background's planes are painted.
 - **The vanishing point glows.** Inside the ring, where the floor bends up into the ceiling, it burns white-blue.
 - **Light shafts** fall through the ceiling's lattice.
-- **Colour by the hour.** `city_hour.rs`'s colour script keeps its shape: pale noon, amber golden hour, magenta dusk,
+- **Colour by the hour.** `hour.rs`'s colour script keeps its shape: pale noon, amber golden hour, magenta dusk,
   deep blue night with warm windows. It is pushed more saturated.
 - **Outside, black and lights.** Slab panels in pale blue-grey with dark seams, lines of tiny white and green lights
   along every seam and edge, red beacons, the louvres' glow.
@@ -121,7 +121,7 @@ Arrivals muster). Every stop of a new pilot's first hour is within about 150 m o
 | The briefing room | The Charter Board's pilot desk: the certificate's rifle paid out, contracts, patrols, the Most Wanted board | pieces |
 | The armoury | Fits weapons straight to the suit in your bay | pieces |
 | The mess | Meals (`LIFE.md`) | pieces |
-| The Proving Ground | The Blast Hall: trainers, the drill, the board (`TRAINING.md`), at 0.4 g | its own suit-scale shell |
+| The Proving Ground | Where a pilot tries a suit before the Board trusts them with one, at 0.4 g: to be designed (the cylinder's hall went with it) | its own suit-scale shell |
 | The militia's hangar | A building site until its great work is done (`bc_econ::charter`) | pieces, as it's built |
 
 The first hour becomes: wake in the bay, out onto Bay Row, the briefing room, the Proving Ground, back to the
@@ -160,15 +160,15 @@ Gates' runtime store, claim, upkeep and decay are not taken until players build.
 ## The station language
 
 The colony's own halls are drawn in one clean language, against the base's olive and the town's wear
-(the clean layer `COLONY_LOOK.md` planned for the cylinder, carried over). It was tried out first at a
+(a clean layer first planned for the cylinder). It was tried out first at a
 suit's scale on the Ring Deck (`?showcase=ring`), a test set where nothing has to walk or collide: a
 suit deck 48 × 34 × 192 m in the hub's drum, between its bays, the launch tunnels and the spoke lifts.
 
 - **Its layout** is `bc_client_core::ring_deck`. It holds the blocks, the signs, the cast's places
   and the cameras, and its tests hold the hall closed, the signs on their walls, and the shader's
   numbers equal to its own.
-- **Its drawing** is `bc-client`'s `station`. The paint is `shaders/station.wgsl`, procedural like
-  the city's, with every derivative taken before its surface branch. What a face carries, the palette
+- **Its drawing** is `bc-client`'s `station`. The paint is `shaders/station.wgsl`, procedural,
+  with every derivative taken before its surface branch. What a face carries, the palette
   and the sizes it's painted at are `bc_client_core::station`: `Scale::DECK` for a suit's deck,
   `Scale::MUSTER` for a person's halls, a material each, made once and never changed. Under
   `?look=anime` it's painted in bands as the hull is (`shaders/anime.wgsl`, `bc::anime`, the one
@@ -187,7 +187,7 @@ What it keeps to:
 - **Safety yellow and black only at a hazard:** a door's meeting edge, the rim's edge, the floor
   before a bay door, a pillar's foot. Rails are safety orange.
 - **Stencilled signs in plain English,** in the page's Chakra Petch: every letter laid out once
-  into a texture by the UI (as the Proving Ground's board is) and measured, a sign its letters' quads
+  into a texture by the UI and measured, a sign its letters' quads
   on its face (`station::lay_out`), all of one ink a single mesh. Names are the colony's own: `BAY 07`, `RING DECK 2`,
   `SPOKE LIFTS`, the town's quarters.
 - **Light in strips** along the ceiling, blooming, and the exposure high-key (EV 9.5, against the
@@ -214,34 +214,15 @@ What it keeps to:
 Its tests hold Bay Row's door at every airlock, its UVs in metres as it bends round the deck, every
 sign on a face, and the arrows' way round.
 
-## What carries over, and what goes
+## What became of the cylinder
 
-**Carries over:**
-- `foot::Walker` and its `Solid`;
-- `colony::time` (the day);
-- the presence framing (its `strip` becomes a `deck`);
-- the plaza's checks;
-- the figures and their gait;
-- cars and Markabs' meshes;
-- `colony_sky.wgsl` (re-pointed at the ring);
-- the interior sector's plumbing and its spin-frame physics;
-- the Blast Hall's drill and trainers;
-- `bc_econ::homes`' lock, crew and tenure (for the ring's homes, later).
+Its city, its rules, traffic, walkers, trams, motor pools, home plans, course, Blast Hall, Exchange floor and
+interior sector, their meshes, shaders, browser suites and goldens were deleted on 2026-12-29 (7f61dce,
+6a35e9b; all of it is in git before that). What carried over lives on in the ring's code: `foot::Walker`,
+`colony::time`, the plaza's checks, the figures and their gait, the cars, and the pooled drawing of a crowd.
 
-**Goes** (tied to the cylinder's 32 km grid and three strips):
-- the city's rules, traffic, walkers, trams, pools, furniture, home plans and the course;
-- `content::city`;
-- the city's meshes, atlas and shaders;
-- the `colony`, `inside` and `home` browser suites;
-- the `CITY_`, `HOMES_`, `TRAFFIC_`, `WALKERS_` and `INTERIOR_` goldens.
-
-**Homes held when the cylinder goes are refunded in full:**
-- a lease's bank;
-- a deed's price;
-- what the furniture cost;
-- the contents, back to the pilot's account, collected at their bay.
-
-From R1.1 to then, no rent is charged and nothing lapses.
+**Homes held in it are refunded in full**, once, to the pilot's account and stores: a lease's bank, a deed's
+price, what the furniture cost, and the contents.
 
 ## Defaults taken in planning
 
@@ -257,8 +238,7 @@ The owner may overturn any of these:
 
 ## Phases
 
-1. **R1.1:** survival's inside closed by default (the server's `--colony` opens it; `--no-colony` kept and
-   meaningless). `dev.sh`'s `BC_COLONY=1` opens it. The browser suites that need it pass `--colony`. Rent is held.
+1. **R1.1:** survival's inside closed by default. Rent is held.
 2. **R1.2:** the old interior fenced. `colony::frame` keeps the cylinder's own numbers, so nothing inside reads
    `world`. Every golden stays identical.
 3. **R1.3a:** space's questions about the colony asked through functions (`world::colony_clearance`,

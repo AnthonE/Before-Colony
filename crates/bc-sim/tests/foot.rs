@@ -1,161 +1,77 @@
-//! The walker (`bc_sim::foot`), shared by the tick and the pilot's own prediction: it stands without
-//! drifting, stops at walls, steps up kerbs, benches and stairs, jumps as high as the colony's
-//! gravity lets it and lands from a fall; and a tick is exactly four substeps.
+//! The walker (`bc_sim::foot`), shared by the server and the pilot's own prediction: it stands without
+//! drifting, stops at walls, steps up ledges, jumps as high as the deck's gravity lets it and lands
+//! from a fall; and a tick is exactly four substeps.
 #![allow(clippy::disallowed_types, clippy::disallowed_methods, clippy::disallowed_macros)]
 
 use bc_sim::DT;
-use bc_sim::colony::city::{self, KERB, Rect, Stage, block, block_rect, lots, place, place_door};
-use bc_sim::colony::frame::{CityPos, STRIP_WIDTH};
-use bc_sim::colony::furniture::{AVENUE_TREE, BENCH_HEIGHT, Furniture, Kind, each_furniture};
-use bc_sim::colony::homes;
-use bc_sim::foot::{CityGround, SUBSTEP, Stride, Walker};
-use bc_sim::math::atan2;
+use bc_sim::colony::deck::RING;
+use bc_sim::colony::town;
+use bc_sim::foot::{DeckGround, HALF, STEP, SUBSTEP, Solid, Stride, Walker};
 use glam::Vec3;
 
-const CITY: CityGround = CityGround { strip: 0, stage: Stage(0) };
+const TOWN: DeckGround = DeckGround { deck: RING };
 const FORWARD: Stride = Stride { forward: 1.0, right: 0.0, run: false, jump: false };
 
-/// A walker put down at `(s, x, h)` on strip 0 and let settle for three seconds.
-fn at(s: f32, x: f32, h: f32, facing: Vec3) -> Walker {
-    let mut w = Walker::at(CityPos::new(0, x, s, h).walker(), facing);
-    for _ in 0..90 {
-        w.tick(&CITY, &Stride::default());
-    }
-    w
+/// On the boulevard's carriageway, well clear of everything: its feet `h` up, in the walker's frame.
+fn boulevard(h: f32) -> Vec3 {
+    Vec3::new(20.0, h, -town::deck_s(town::CELL * 30.5))
 }
 
-fn walk(w: &mut Walker, secs: f32, s: Stride) {
+fn walk<W: Solid>(w: &mut Walker, on: &W, secs: f32, s: Stride) {
     for _ in 0..(secs / DT) as u32 {
-        w.tick(&CITY, &s);
+        w.tick(on, &s);
     }
 }
 
-/// Walks `w` through `points` (`(s, x)` and the floor there) on `ground`, facing each in turn:
-/// whether it got to the last.
-fn through(ground: &CityGround, w: &mut Walker, points: &[((f32, f32), f32)], most: u32) -> bool {
-    let mut next = 0;
-    for _ in 0..most {
-        let Some(&((s, x), h)) = points.get(next) else { return true };
-        let to = CityPos::new(ground.strip, x, s, h).walker();
-        let flat = Vec3::new(to.x - w.feet.x, 0.0, to.z - w.feet.z);
-        if flat.length() < 0.35 && (to.y - w.feet.y).abs() < 1.0 {
-            next += 1;
-            continue;
-        }
-        w.yaw = atan2(flat.x, flat.z);
-        w.tick(ground, &FORWARD);
-    }
-    next == points.len()
-}
+/// A floor, a ledge a stride steps up onto from z = 3, and a wall across at z = 6.
+struct Ledge;
 
-/// Strip 0's furniture on `area` that `pick` likes, along `x`.
-fn furniture(area: Rect, pick: impl Fn(&Furniture) -> bool) -> Vec<Furniture> {
-    let mut out = Vec::new();
-    each_furniture(0, &area, Stage(0), |p| {
-        if pick(p) {
-            out.push(*p);
-        }
-        false
-    });
-    out.sort_by(|a, b| a.x.total_cmp(&b.x));
-    out
-}
+const RISE: f32 = STEP - 0.05;
 
-/// The first block of flats on strip `strip` with at least `storeys` storeys.
-fn flats(strip: u8, storeys: u32) -> homes::Plan {
-    for bx in city::CITY.0..city::CITY.1 {
-        for row in 1..=city::ROWS {
-            let Some(b) = block(strip, bx, row, Stage(0)) else { continue };
-            for bd in lots(&b).as_slice() {
-                if let Some(p) = homes::plan(&b, bd)
-                    && p.kind == homes::Kind::Flats
-                    && p.storeys >= storeys
-                    && p.sides != 0
-                {
-                    return p;
-                }
-            }
-        }
+impl Solid for Ledge {
+    fn hits(&self, min: Vec3, max: Vec3) -> bool {
+        min.y < 0.0 || (max.z > 3.0 && min.y < RISE) || max.z > 6.0
     }
-    panic!("no flats of {storeys} storeys on strip {strip}");
 }
 
 #[test]
-fn a_walker_stands_on_the_avenue_without_drifting() {
-    let ((s, x), _) = place_door(place("hub_gate_1").unwrap().1);
-    let mut w = at(s, x, 0.5, Vec3::X);
+fn a_walker_stands_on_the_boulevard_without_drifting() {
+    let mut w = Walker::at(boulevard(0.5), Vec3::X);
+    walk(&mut w, &TOWN, 3.0, Stride::default());
     assert!(w.grounded && w.feet.y.abs() < 1e-3, "{:?}", w.feet);
     let still = w;
-    for _ in 0..300 {
-        w.tick(&CITY, &Stride::default());
-    }
+    walk(&mut w, &TOWN, 10.0, Stride::default());
     assert_eq!(w.feet, still.feet, "no drift");
     assert!(w.grounded);
 }
 
 #[test]
-fn a_walker_steps_up_a_kerb_and_stops_at_a_wall() {
-    let b = block(0, 20, -3, Stage(0)).unwrap();
-    let all = lots(&b);
-    let building = all.as_slice().iter().max_by(|a, c| a.foot.s1.total_cmp(&c.foot.s1)).unwrap();
-    let (_, mx) = building.foot.middle();
-    let mut w = at(b.rect.s1 + 8.0, mx, 0.2, Vec3::Z);
-    walk(&mut w, 8.0, FORWARD);
-    let p = CITY.place(w.feet);
-    assert!((p.h - KERB).abs() < 1e-3, "up on the pavement: {p:?}");
-    assert!(
-        p.s > building.foot.s1 && p.s < building.foot.s1 + 0.5,
-        "at the wall: {p:?} vs {:?}",
-        building.foot
-    );
+fn a_walker_steps_up_a_ledge_and_stops_at_a_wall() {
+    let mut w = Walker::at(Vec3::new(0.0, 0.1, 0.0), Vec3::Z);
+    walk(&mut w, &Ledge, 6.0, FORWARD);
+    assert!((w.feet.y - RISE).abs() < 0.02 && w.grounded, "up on the ledge: {:?}", w.feet);
+    assert!(w.feet.z + HALF <= 6.0 && w.feet.z + HALF > 5.95, "at the wall: {:?}", w.feet);
     assert_eq!(w.vel.z, 0.0, "stopped");
 }
 
 #[test]
-fn a_walker_steps_up_onto_a_bench_and_off_it() {
-    let r = block_rect(30, 1);
-    let s = STRIP_WIDTH * 0.5 + AVENUE_TREE;
-    let row = Rect::new(s - 0.5, s + 0.5, r.x0, r.x1);
-    let bench = furniture(row, |p| p.kind == Kind::Bench)[0];
-    let trunk = furniture(row, |p| p.kind == Kind::Tree && p.x > bench.x)[0];
-    let mut w = at(s, bench.x - 3.0, 0.2, Vec3::X);
-    let mut top: f32 = 0.0;
-    for _ in 0..(4.0 / DT) as u32 {
-        w.tick(&CITY, &FORWARD);
-        top = top.max(w.feet.y);
-    }
-    let p = CITY.place(w.feet);
-    assert!((top - BENCH_HEIGHT).abs() < 0.02, "up on the bench: {top}");
-    assert!(w.grounded && p.h.abs() < 1e-3, "and down off it: {p:?}");
-    assert!((trunk.x - p.x - 0.5).abs() < 0.02, "stopped at the trunk: {p:?} vs {trunk:?}");
+fn a_walker_stops_at_a_buildings_wall() {
+    let mut first = None;
+    town::each_block_box(town::BlockId::new(31, 7), &mut |b| first = first.or(Some(b)));
+    let b = first.expect("a building");
+    let mut w = Walker::at(Vec3::new(b.x0 - 3.0, 0.1, -town::deck_s(0.5 * (b.t0 + b.t1))), Vec3::X);
+    walk(&mut w, &TOWN, 4.0, FORWARD);
+    assert!(w.feet.x + HALF <= b.x0 + 1e-3 && w.feet.x > b.x0 - 0.5, "at the wall: {:?} {b:?}", w.feet);
 }
 
 #[test]
-fn a_walker_climbs_a_block_of_flats_stairs() {
-    let p = flats(0, 4);
-    let mut way = vec![
-        (p.point(0.0, -homes::SHELL - 1.2), KERB),
-        (p.point(0.0, 0.8), KERB),
-        (p.point(0.0, homes::NEAR * 0.5), KERB),
-    ];
-    let ((s, x), h) = way[0];
-    let mut w = Walker::at(CityPos::new(0, x, s, h + 0.05).walker(), Vec3::X);
-    for k in 0..p.storeys - 1 {
-        way.extend(p.stairs_up(k, 0));
-    }
-    assert!(through(&CITY, &mut w, &way, 30 * 30 * p.storeys), "let go at {:?}", CITY.place(w.feet));
-    let top = homes::level(p.storeys - 1);
-    assert!((CITY.place(w.feet).h - top).abs() < 0.05, "on the top storey: {:?}", CITY.place(w.feet));
-}
-
-#[test]
-fn a_jump_peaks_as_the_colony_s_gravity_says() {
-    let ((s, x), _) = place_door(place("hub_gate_1").unwrap().1);
-    let mut w = at(s, x, 0.5, Vec3::X);
-    w.tick(&CITY, &Stride { jump: true, ..Stride::default() });
+fn a_jump_peaks_as_the_ring_s_gravity_says() {
+    let mut w = Walker::at(boulevard(0.1), Vec3::X);
+    walk(&mut w, &TOWN, 1.0, Stride::default());
+    w.tick(&TOWN, &Stride { jump: true, ..Stride::default() });
     let mut top: f32 = 0.0;
     for _ in 0..60 {
-        w.tick(&CITY, &Stride::default());
+        w.tick(&TOWN, &Stride::default());
         top = top.max(w.feet.y);
     }
     // v² / 2g at 1 g: 0.66 m.
@@ -165,11 +81,10 @@ fn a_jump_peaks_as_the_colony_s_gravity_says() {
 
 #[test]
 fn a_fall_lands_on_the_street() {
-    let ((s, x), _) = place_door(place("hub_gate_1").unwrap().1);
-    let mut w = Walker::at(CityPos::new(0, x, s, 12.0).walker(), Vec3::X);
+    let mut w = Walker::at(boulevard(12.0), Vec3::X);
     let mut fell = false;
     for _ in 0..120 {
-        w.tick(&CITY, &Stride::default());
+        w.tick(&TOWN, &Stride::default());
         fell |= w.vel.y < -10.0;
     }
     assert!(fell, "it fell");
@@ -178,8 +93,7 @@ fn a_fall_lands_on_the_street() {
 
 #[test]
 fn a_tick_is_four_substeps_to_the_bit() {
-    let ((s, x), _) = place_door(place("hub_gate_1").unwrap().1);
-    let mut a = Walker::at(CityPos::new(0, x, s, 0.4).walker(), Vec3::X);
+    let mut a = Walker::at(boulevard(0.4), Vec3::X);
     let mut b = a;
     for n in 0..600u32 {
         let st = Stride {
@@ -192,9 +106,9 @@ fn a_tick_is_four_substeps_to_the_bit() {
             a.turn(0.4, 0.05);
             b.turn(0.4, 0.05);
         }
-        a.tick(&CITY, &st);
+        a.tick(&TOWN, &st);
         for _ in 0..4 {
-            b.step(&CITY, &st, SUBSTEP);
+            b.step(&TOWN, &st, SUBSTEP);
         }
         assert_eq!(
             (a.feet.to_array().map(f32::to_bits), a.vel.to_array().map(f32::to_bits), a.grounded),
@@ -202,5 +116,5 @@ fn a_tick_is_four_substeps_to_the_bit() {
             "tick {n}"
         );
     }
-    assert!(CITY.place(a.feet).x != x, "it went somewhere");
+    assert!(a.feet.x != boulevard(0.0).x, "it went somewhere");
 }

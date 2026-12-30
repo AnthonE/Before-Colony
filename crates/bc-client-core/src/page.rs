@@ -41,18 +41,8 @@ pub enum PanelKind {
     None,
     Pause,
     Settings,
-    /// A hangar terminal, or a desk's in the city (`View::terminal` says which tab).
+    /// A hangar terminal (`View::terminal` says which tab).
     Terminal,
-}
-
-/// Where the pilot stands on the colony's map (M): the strip, `x` along it, `s` across it, and
-/// their heading in the map's terms (radians from +x towards −s).
-#[derive(Clone, Copy, Debug, PartialEq, Default, Serialize)]
-pub struct MapAt {
-    pub strip: f32,
-    pub x: f32,
-    pub s: f32,
-    pub heading: f32,
 }
 
 /// What the page draws, sent whenever it changes.
@@ -91,27 +81,16 @@ pub struct View {
     pub survival: bool,
     /// The terminals' tab to open on (empty: no terminal is open).
     pub terminal: &'static str,
-    /// Survival rules: `hangar`, `space`, `city`, or empty.
+    /// Survival rules: `hangar`, `space`, `base`, `town`, or empty.
     pub place: &'static str,
     pub on_foot: bool,
-    /// At the wheel in the city: `car`, `scooter` or `markab` (empty: not).
-    pub driving: &'static str,
-    /// Flying inside the colony, and in a trainer from the Blast Hall's gantry.
-    pub inside: bool,
-    pub trainer: bool,
+    /// At the wheel in the town.
+    pub driving: bool,
     /// A launch or homecoming is playing.
     pub sequence: bool,
     /// On foot: what the pilot can use where they stand, and their bay's line.
     pub prompt: String,
     pub bay_line: String,
-    /// The colony's map, while it's up.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub map: Option<MapAt>,
-    /// The objective's place on the map, by slug (its door gets the ◆).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub map_goal: Option<&'static str>,
-    /// The sights found, a bit each (`sights`).
-    pub map_found: u32,
     /// In the ring's town: the radar.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub radar: Option<Radar>,
@@ -166,44 +145,7 @@ pub struct FrameCard {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ControlGroup {
     pub title: &'static str,
-    /// Only in the colony's city (hidden while its inside is closed).
-    pub inside: bool,
     pub rows: Vec<(&'static str, &'static str)>,
-}
-
-/// A named stretch of a strip, `x` to `x1` along it.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct District {
-    pub name: &'static str,
-    pub s: f32,
-    pub x: f32,
-    pub x1: f32,
-}
-
-/// A key place's door.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct MapPlace {
-    pub name: &'static str,
-    pub slug: &'static str,
-    pub s: f32,
-    pub x: f32,
-}
-
-/// A sight, and its bit on the found-list.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct MapSight {
-    pub name: &'static str,
-    pub i: u32,
-    pub s: f32,
-    pub x: f32,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct CityStrip {
-    pub name: &'static str,
-    pub districts: Vec<District>,
-    pub places: Vec<MapPlace>,
-    pub sights: Vec<MapSight>,
 }
 
 /// The town's radar: what's round the pilot on the ring's floor, in metres from them (`x` across the
@@ -219,38 +161,20 @@ pub struct Radar {
     pub lifts: Vec<[f32; 2]>,
     /// The Watch's cars after them, `[x, s]`.
     pub watch: Vec<[f32; 2]>,
-    /// Where they're bound, however far, `[x, s]`: their fare's square, or the nearest lift home.
+    /// The people hailing a ride, while they could take one, `[x, s]`.
+    pub hailing: Vec<[f32; 2]>,
+    /// Where they're bound, however far, `[x, s]`: their fare's square, or the nearest of those hailing,
+    /// or the nearest lift home.
     pub goal: [f32; 2],
-    /// The goal's a fare's.
+    /// The goal's a fare's, aboard or hailing.
     pub fare: bool,
 }
 
-/// The colony's city for the page's map (M): each strip's districts along it, its key places'
-/// doors and its sights, and the grid's lines the map draws them on (`bc_sim::colony::city`).
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CityMap {
-    pub strips: Vec<CityStrip>,
-    pub width: f32,
-    pub x0: f32,
-    pub x1: f32,
-    pub block: f32,
-    pub grid_x0: f32,
-    pub avenue: f32,
-    pub rows: i32,
-    /// The canal's edges across the strip.
-    pub canal: [f32; 2],
-    /// Hub Gate's square: (s0, s1, x0, x1).
-    pub square: [f32; 4],
-}
-
-/// Sent once: the frames to choose from, the controls sheet, the city's map, and the pilot to
-/// prefill.
+/// Sent once: the frames to choose from, the controls sheet, and the pilot to prefill.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Init {
     pub frames: Vec<FrameCard>,
     pub controls: Vec<ControlGroup>,
-    pub city: CityMap,
     pub name: String,
     pub frame: String,
     pub autoplay: bool,
@@ -258,7 +182,7 @@ pub struct Init {
 
 impl Init {
     pub fn new(name: String, frame: String, autoplay: bool) -> Self {
-        Init { frames: frame_cards(), controls: control_groups(), city: city_map(), name, frame, autoplay }
+        Init { frames: frame_cards(), controls: control_groups(), name, frame, autoplay }
     }
 }
 
@@ -296,70 +220,9 @@ pub fn control_groups() -> Vec<ControlGroup> {
         .iter()
         .map(|&g| ControlGroup {
             title: g.title(),
-            inside: g.inside(),
             rows: BINDINGS.iter().filter(|b| b.group == g).map(|b| (b.keys, b.action)).collect(),
         })
         .collect()
-}
-
-pub fn city_map() -> CityMap {
-    use bc_sim::colony::city::{
-        AVENUE, BLOCK, CANAL_ROW, CITY, DISTRICT_BLOCKS, HUB_GATE, ROWS, SITE, SQUARE_ROWS, block_rect,
-        channel, grid_x, place_door, row_span,
-    };
-    use bc_sim::colony::frame::{STRIP_WIDTH, STRIPS};
-    use bc_sim::content::city::{DISTRICT_NAMES, PLACES, SIGHTS, STRIP_NAMES};
-    let strips = (0..STRIPS)
-        .map(|k| {
-            let mut districts: Vec<District> = DISTRICT_NAMES[k]
-                .iter()
-                .enumerate()
-                .map(|(d, &name)| {
-                    let d = d as i32;
-                    let b0 = if d == 0 { HUB_GATE.0 } else { CITY.0 + DISTRICT_BLOCKS * d };
-                    let b1 = (CITY.0 + DISTRICT_BLOCKS * (d + 1)).min(CITY.1 + 1);
-                    District { name, s: 0.0, x: grid_x(b0), x1: grid_x(b1) }
-                })
-                .collect();
-            districts.push(District {
-                name: "THE BUILDING SITE",
-                s: 0.0,
-                x: grid_x(SITE.0),
-                x1: grid_x(SITE.1 + 1),
-            });
-            let places = PLACES
-                .iter()
-                .filter(|p| p.strip as usize == k)
-                .map(|p| {
-                    let ((s, x), _) = place_door(p);
-                    MapPlace { name: p.name, slug: p.slug, s, x }
-                })
-                .collect();
-            let sights = (0..SIGHTS.len())
-                .filter(|&i| SIGHTS[i].0 as usize == k)
-                .map(|i| {
-                    let (_, s, x) = crate::sights::sight_at(i);
-                    MapSight { name: SIGHTS[i].3, i: i as u32, s, x }
-                })
-                .collect();
-            CityStrip { name: STRIP_NAMES[k], districts, places, sights }
-        })
-        .collect();
-    let canal = channel(&block_rect(CITY.0, CANAL_ROW));
-    let (sq0, _) = row_span(-SQUARE_ROWS);
-    let (_, sq1) = row_span(SQUARE_ROWS);
-    CityMap {
-        strips,
-        width: STRIP_WIDTH,
-        x0: grid_x(HUB_GATE.0),
-        x1: grid_x(SITE.1 + 1),
-        block: BLOCK,
-        grid_x0: grid_x(0),
-        avenue: AVENUE,
-        rows: ROWS,
-        canal: [canal.s0, canal.s1],
-        square: [sq0, sq1, grid_x(HUB_GATE.0), grid_x(HUB_GATE.1 + 1)],
-    }
 }
 
 /// How a setting is changed on the panel.
@@ -478,7 +341,7 @@ pub enum Cmd {
         #[serde(default)]
         open: bool,
     },
-    /// Dev hook, on foot: walk to a place in the bay or the city (by its slug).
+    /// Dev hook, on foot: walk to a place in the bay or the town (by its slug).
     WalkTo {
         #[serde(default)]
         spot: String,
@@ -489,16 +352,13 @@ pub enum Cmd {
         #[serde(default)]
         on: bool,
     },
-    /// Dev hook, flying inside the colony: fly the suit (flight assist) to `up` metres over a
-    /// place's door (by its slug), `ahead` metres out from it (or to the inner gate,
-    /// `inner_gate`), or stop (an empty `spot`).
+    /// Dev hook, flying: fly the suit (flight assist) to `up` metres over the middle of the `dock`,
+    /// or stop (an empty `spot`).
     FlyTo {
         #[serde(default)]
         spot: String,
         #[serde(default)]
         up: f32,
-        #[serde(default)]
-        ahead: f32,
     },
     /// Dev hook (the agents' playtests, `scripts/pt turn`): turn the eyes as the mouse would with
     /// the pointer locked, in degrees, yaw to the right and pitch up.
@@ -512,16 +372,6 @@ pub enum Cmd {
     Use,
     /// Dev hook: skip a launch or homecoming sequence.
     Skip,
-    /// Dev hook, on foot at a home building's lift: ride it to storey `storey` (0 the ground).
-    Lift {
-        #[serde(default)]
-        storey: u32,
-    },
-    /// From a home's panel: put down a piece of furniture (its slug), in build mode.
-    Place {
-        #[serde(default)]
-        furniture: String,
-    },
     /// The suit's console: its tab open (`on`), and the view of the suit in its gantry the page's
     /// drag and wheel ask for (`bay::Refit`: `yaw` in radians round it, `zoom` 1 the whole suit).
     SuitView {
@@ -569,10 +419,9 @@ mod tests {
         assert_eq!(Cmd::parse(r#"{"cmd":"help","show":false}"#), Some(Cmd::Help { show: Some(false) }));
         assert_eq!(Cmd::parse(r#"{"cmd":"settings"}"#), Some(Cmd::Settings { show: true }));
         assert_eq!(
-            Cmd::parse(r#"{"cmd":"fly_to","spot":"exchange","up":40}"#),
-            Some(Cmd::FlyTo { spot: "exchange".into(), up: 40.0, ahead: 0.0 })
+            Cmd::parse(r#"{"cmd":"fly_to","spot":"dock","up":40}"#),
+            Some(Cmd::FlyTo { spot: "dock".into(), up: 40.0 })
         );
-        assert_eq!(Cmd::parse(r#"{"cmd":"lift","storey":3}"#), Some(Cmd::Lift { storey: 3 }));
         assert_eq!(
             Cmd::parse(r#"{"cmd":"suit_view","on":true,"yaw":0.5,"zoom":1.2}"#),
             Some(Cmd::SuitView { on: true, yaw: 0.5, zoom: 1.2 })
@@ -592,16 +441,16 @@ mod tests {
         let v = View {
             screen: Screen::Playing,
             click_to_fly: true,
-            map: Some(MapAt::default()),
+            radar: Some(Radar::default()),
             ..View::default()
         };
         let json = serde_json::to_value(&v).unwrap();
         assert_eq!(json["screen"], "playing");
         assert_eq!(json["panel"], "none");
         assert_eq!(json["clickToFly"], true);
-        assert!(json["map"].is_object());
+        assert!(json["radar"].is_object());
         // Nothing to say is said by leaving it out.
-        assert!(json.get("mapGoal").is_none());
+        assert!(json.get("voice").is_none());
     }
 
     #[test]

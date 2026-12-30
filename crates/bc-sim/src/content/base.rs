@@ -1,6 +1,6 @@
 //! The Muster's buildings (`docs/RING.md`, "The base"), built from Gates' pieces
 //! (`bc_sim::pieces`) and standing on the base's deck in the hub's drum. Bumped with the protocol
-//! ([`BASE_VERSION`]) on any change, as the city's content was: what's walked is worked out from it
+//! ([`BASE_VERSION`]) on any change: what's walked is worked out from it
 //! on every screen and on the server alike.
 //!
 //! The first is a test hall, to walk and to check the pieces by: a room of 4 × 3 cells with a

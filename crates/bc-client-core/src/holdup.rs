@@ -13,8 +13,6 @@ use bc_sim::content::{ArmSlot, FrameSpec, Kit, Kits, WeaponClass, weapon};
 /// What holds a loadout weapon back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Holdup {
-    /// Inside the colony, out of the Blast Hall: nothing fires there.
-    Safe,
     /// Knocked off balance: every weapon is down until it steadies.
     Staggered,
     /// Changing form (Altair ↔ Aquila).
@@ -40,7 +38,6 @@ impl Holdup {
     /// The HUD's words for it: the cause, and what to do about it where there's something to do.
     pub fn words(self) -> String {
         match self {
-            Holdup::Safe => "SAFE".into(),
             Holdup::Staggered => "STAGGERED".into(),
             Holdup::Transforming => "CHANGING FORM".into(),
             Holdup::Overheated => "OVERHEATED · let it cool".into(),
@@ -58,14 +55,12 @@ impl Holdup {
 const CYCLE_SHOWN: u8 = 15;
 
 /// Why loadout `slot` (0 or 1, a gun or a launcher) of the own suit `o` of frame `spec` can't fire,
-/// `None` if it can (or it's a blade, which strikes on its own terms). `safe`: inside the colony
-/// out of the Blast Hall; `staggered`: as the prediction has it; `holding`: which hand holds
+/// `None` if it can (or it's a blade, which strikes on its own terms). `staggered`: as the prediction has it; `holding`: which hand holds
 /// something (`Some(true)` the right), as `bc_sim::suits::Suits::arm_free` asks.
 pub fn holdup(
     spec: &FrameSpec,
     o: &OwnState,
     slot: usize,
-    safe: bool,
     staggered: bool,
     holding: Option<bool>,
 ) -> Option<Holdup> {
@@ -73,9 +68,6 @@ pub fn holdup(
     let w = weapon(mount.weapon);
     if w.class == WeaponClass::Melee {
         return None;
-    }
-    if safe {
-        return Some(Holdup::Safe);
     }
     if staggered {
         return Some(Holdup::Staggered);
@@ -169,11 +161,10 @@ mod tests {
         let gun = spec.loadout[1].expect("the Argo's machine cannon");
         assert_eq!(gun.weapon, WeaponKind::MachineCannon);
         let mut o = own(FrameId::Argo);
-        let why = |o: &OwnState, holding| holdup(spec, o, 1, false, false, holding);
+        let why = |o: &OwnState, holding| holdup(spec, o, 1, false, holding);
         o.weapon_ready = 0b11;
         assert_eq!(why(&o, None), None);
-        assert_eq!(holdup(spec, &o, 1, true, false, None), Some(Holdup::Safe));
-        assert_eq!(holdup(spec, &o, 1, false, true, None), Some(Holdup::Staggered));
+        assert_eq!(holdup(spec, &o, 1, true, None), Some(Holdup::Staggered));
         o.weapon_ready = 0;
         o.flags = own_flags::OVERHEAT;
         assert_eq!(why(&o, None), Some(Holdup::Overheated));
@@ -204,9 +195,9 @@ mod tests {
         assert_eq!(spec.loadout[0].map(|m| m.weapon), Some(WeaponKind::BeamRifle));
         let mut o = own(FrameId::Argo);
         o.energy = 0.0;
-        assert_eq!(holdup(spec, &o, 0, false, false, None), Some(Holdup::LowEnergy));
+        assert_eq!(holdup(spec, &o, 0, false, None), Some(Holdup::LowEnergy));
         // A blade has its own terms.
-        assert_eq!(holdup(spec, &o, 2, false, false, None), None);
+        assert_eq!(holdup(spec, &o, 2, false, None), None);
     }
 
     #[test]

@@ -7,8 +7,7 @@ labels: bug
 <!--
 A security finding never goes here: SECURITY.md says how to report one privately.
 
-Player reports are being built (docs/NOW.md §rep): once the game writes a report file, paste it in
-the block below and you can skip most of the rest.
+The game writes a report file (F7): paste it in the block below and you can skip most of the rest.
 -->
 
 ## Your report file, if the game wrote one

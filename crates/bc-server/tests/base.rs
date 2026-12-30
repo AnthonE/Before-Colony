@@ -1,5 +1,5 @@
 //! The base's deck in the hub over real WebTransport (`docs/RING.md`, "The base"): under survival
-//! rules (the old inside shut, as it is by default) two pilots step out of their bays' airlocks onto
+//! rules two pilots step out of their bays' airlocks onto
 //! Bay Row and each sees the other there; a suit can't be boarded from the row; and a pilot goes
 //! back in only from their own airlock's door. `/status` counts them, never where.
 
@@ -37,7 +37,7 @@ async fn out(http: &str, name: &str) -> anyhow::Result<BotClient> {
 
 /// Standing on the deck at `at`.
 fn standing(at: DeckPos) -> PersonPose {
-    PersonPose { strip: BASE_DECK, x: at.x, s: at.s, h: at.h, grounded: true, ..PersonPose::default() }
+    PersonPose { floor: BASE_DECK, x: at.x, s: at.s, h: at.h, grounded: true, ..PersonPose::default() }
 }
 
 /// Steps both for `secs`.
@@ -74,13 +74,12 @@ async fn pilots_step_out_onto_bay_row_see_each_other_and_go_back_in_by_their_air
     // Each sees the other, by name, at their airlock: the next bay's along the row.
     let seen = a.people();
     assert_eq!(seen.len(), 1, "{seen:?}");
-    assert_eq!((seen[0].1.as_str(), seen[0].2.strip), ("Pagan", BASE_DECK));
+    assert_eq!((seen[0].1.as_str(), seen[0].2.floor), ("Pagan", BASE_DECK));
     let want = out_of_the_airlock(bay_b);
     assert!((seen[0].2.x - want.x).hypot(seen[0].2.s - want.s) < 0.05, "{:?} vs {want:?}", seen[0].2);
     assert_eq!(b.people().len(), 1);
     let status = server.status();
     assert_eq!(status["game"]["base"]["people"], 2);
-    assert_eq!(status["game"]["city"]["people"], 0);
     let places: Vec<&str> =
         status["game"]["hangars"].as_array().unwrap().iter().filter_map(|h| h["place"].as_str()).collect();
     assert_eq!(places, ["base", "base"]);

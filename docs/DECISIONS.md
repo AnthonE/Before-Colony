@@ -20,6 +20,9 @@ The owner's decisions made before this page are in the area docs that asked for 
 | 2026-11-23 | **Open a paid board** ("open a paid board"), as Gates and oneshot run theirs | `AGENTS.md`, `CONTRIBUTING.md` |
 | 2026-11-23 | **Proximity voice** ("voice would be good, proximity") | `PHASES.md`, 0.3 |
 | 2026-11-23 | **Build all of it now** ("let's cook it all") | this page |
+| 2026-12-29 | **Clean up and focus, then build hard** ("lets work on cleaning this up and focusing it, then we can uber cook it"). Asked what to focus on, they chose **the first hour, end to end**: wake in the town, take a car, carry a fare, ride up to the bay, launch, kill a drone, come home and get paid. Crews, homes, businesses and new contracts wait | `NOW.md`; `PHASES.md`, 0.2 |
+| 2026-12-29 | **The old city deleted, all of it**: its trams, homes, Markab, Blast Hall and course, and Exchange floor. What pilots paid for homes is refunded. It stays in git history | `RING.md`, R1.5 and R1.6; `crates/bc-econ/src/homes.rs` |
+| 2026-12-30 | **The first hour's cleanup merged; a major UI rework is next** ("merge it all, we need some kinda of major UI rework next"). Its scope is still to be chosen | `NOW.md`, §ui-rework |
 
 ## Open (defaults ship until spoken)
 
@@ -36,8 +39,12 @@ The owner's decisions made before this page are in the area docs that asked for 
 | What's sold and what's only earned | Paint, palettes and decals sold; a suit's frame, parts, credits and anything with stats only earned | `PHASES.md`, "The business" |
 | Paying players from play | Reviewed season prizes from the boards (no wipes but the one at listing) | `PHASES.md`, "The business" |
 | Ducking into the colony's reach mid-fight | Safe at once: no engaged timer yet (Gates and Rust hold an attacker hostile for 5 minutes) | `docs/ROADMAP.md`, "PvP in space" |
+| What the bay's crew charge to put a suit back as it launched | What the payslip said was done to it, at the colony's values, and nothing from the stores. Repairing from the pilot's own stores stays the cheaper way | `bc-econ/src/hangar.rs`, `mend` |
+| Cabs | Three stand each side of every lift, free to take and to leave anywhere, and the whole fare is the driver's | `colony/street.rs`, `cab` |
+| What being stopped at one ◆ costs | A ticket: the fine, and they drive on. From two, the car and whoever's riding go too | `colony/watch.rs`, `TICKET` |
 | PvP under arcade rules | Off: arcade spawns every side together for the combat suites (`--pvp` turns it on) | `crates/bc-server/src/config.rs` |
 | A fight on foot | 100 health, a blow 20 (twice from behind), 2 m reach; down 25 s, up with 30; a lethal hit within 60 s of getting up puts you out, and out wakes in the bay; 10 s of protection on arrival, lost by striking first; hitting back within 15 s is free of heat | `crates/bc-sim/src/colony/brawl.rs`, `docs/OPEN_CITY.md` |
 | Voice for agents and guests | Agents hear no one's voice (`--voice-agents` lets them); guests talk and hear like anyone | `crates/bc-server/src/voice.rs` |
 | Push to talk | Hold \` or the mouse's back button; a toggle in the settings; no open mic yet | `docs/CONTROLS.md` |
+| A new pilot's first drone | A scout of their own off the dock, slow and a poor shot, on every launch till they've downed one; the beam rifle is in their stores from the start (3,000 CR new); their first drone pays 1,000 CR on top of its 250, and the Board makes good the damage to the suit that brought it home, once | `crates/bc-sim/src/sim/scouts.rs`, `crates/bc-econ/src/hangar.rs` |
 | Reports from players | 5 a player's address each 10 minutes, kept under the server's data dir; the store's intake is the same shape | `crates/bc-server/src/bugs.rs` |

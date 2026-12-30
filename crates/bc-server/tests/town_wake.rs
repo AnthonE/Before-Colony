@@ -46,7 +46,7 @@ async fn connect(http: &str) -> anyhow::Result<BotClient> {
 
 /// Standing on the town's floor at `x` across and `s` round the ring's deck.
 fn standing(x: f32, s: f32) -> PersonPose {
-    PersonPose { strip: RING_DECK, x, s, grounded: true, ..PersonPose::default() }
+    PersonPose { floor: RING_DECK, x, s, grounded: true, ..PersonPose::default() }
 }
 
 /// `dx` across and `ds` round from the step out of Hub Gate's lift.
@@ -96,7 +96,6 @@ async fn left_in_town(dir: &Path) -> anyhow::Result<(f32, f32)> {
 /// Where the place's wake has the pilot get up in the town: `(x, s)`.
 fn woke_at(b: &BotClient) -> (f32, f32) {
     let w = b.core.hangar.wake.expect("a wake");
-    assert_eq!(w.home, town::WAKE_IN_TOWN, "{w:?}");
     let (x, t) = town::unpack_spot((w.x, w.s));
     (x, town::deck_s(t))
 }

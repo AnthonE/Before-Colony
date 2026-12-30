@@ -86,8 +86,7 @@ world to the right. It's up from the page's first moment: the game downloads beh
 fills as it comes (boot.js's steps, `bc-boot`) and opens once the game has sent `init`; a boot that
 fails says so under LAUNCH, with RELOAD, TRY WEBGL 2 and COPY DETAILS. The server is a row, as
 Gates' list is: up or not, its rules, the pilots and agents on it (`/status`), and THE COLONY reads
-the same document for the sector now and the Proving Ground's best (callsigns and times only, as on
-the hall's wall). Until the world draws, a still of space at L1 stands behind it. With `?autoplay`
+the same document for the sector now. Until the world draws, a still of space at L1 stands behind it. With `?autoplay`
 it's only the link's state. Its states are the gallery's `title*` scenes.
 
 ## The suit's console

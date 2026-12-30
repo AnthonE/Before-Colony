@@ -37,27 +37,21 @@ pub fn run() {
         prefs = crate::settings::view_prefs(&s.0);
     }
     let mut app = App::new();
-    app.add_plugins(
-        DefaultPlugins
-            .set(WindowPlugin {
-                primary_window: Some(Window {
-                    title: "Before Colony".into(),
-                    canvas: Some("#bc".into()),
-                    fit_canvas_to_parent: true,
-                    prevent_default_event_handling: true,
-                    ..default()
-                }),
-                ..default()
-            })
-            // The few files fetched beside the page (`assets/`: the store's traders' avatars) have
-            // no `.meta` beside them: never ask for one.
-            .set(AssetPlugin { meta_check: bevy::asset::AssetMetaCheck::Never, ..default() }),
-    )
+    app.add_plugins(DefaultPlugins.set(WindowPlugin {
+        primary_window: Some(Window {
+            title: "Before Colony".into(),
+            canvas: Some("#bc".into()),
+            fit_canvas_to_parent: true,
+            prevent_default_event_handling: true,
+            ..default()
+        }),
+        ..default()
+    }))
     // Every frame the browser offers, whether or not the canvas has the keyboard: the page's own
     // panels (the terminals, the menu, the radio's line) take it as part of play. Bevy's default
     // drops an unfocused canvas to its reactive mode, which on the web can stop updating altogether
-    // until an event comes (seen as the game standing still once the Exchange floor's terminal
-    // closed, its page drawing rAF frames all the while). A hidden tab still rests: the browser
+    // until an event comes (seen as the game standing still once a terminal closed,
+    // its page drawing rAF frames all the while). A hidden tab still rests: the browser
     // stops its animation frames, and the link's own timer keeps the session (`net::start_net_loop`).
     .insert_resource(bevy::winit::WinitSettings::continuous())
     .insert_resource(LaunchConfigRes(cfg.clone()))
@@ -138,7 +132,8 @@ pub fn run() {
                     update_pointer,
                     read_input,
                     update_hints,
-                    drive,
+                    // (Which clock the hub's drawn on this frame goes in with it.)
+                    (crate::launch_shot::watch_launch, drive).chain(),
                     tick_vis_time,
                     track_bodies,
                     sync_view,
@@ -238,7 +233,6 @@ impl Plugin for VisualsPlugin {
                 crate::materials::MaterialsPlugin,
                 crate::dots::DotsPlugin,
                 crate::colony::ColonyPlugin,
-                crate::city::CityPlugin,
                 crate::landmarks::LandmarksPlugin,
                 crate::particles::ParticlesPlugin,
                 crate::beams::BeamsPlugin,
@@ -252,12 +246,7 @@ impl Plugin for VisualsPlugin {
             ))
             .add_plugins((
                 crate::people::PeoplePlugin,
-                crate::trams::TramsPlugin,
                 crate::life::LifePlugin,
-                crate::inside::InsidePlugin,
-                crate::course::CoursePlugin,
-                crate::board::WallBoardPlugin,
-                crate::signs::SignsPlugin,
                 crate::station::StationPlugin,
                 crate::base::BasePlugin,
                 crate::town::TownPlugin,
@@ -289,7 +278,6 @@ impl Plugin for VisualsPlugin {
                         crate::ambience::setup_ambience,
                         crate::hangar::setup_bay,
                         crate::base::setup_base,
-                        crate::city::setup_city,
                         crate::town::setup_town,
                     ),
                     crate::cockpit::setup_cockpit,

@@ -66,13 +66,6 @@ fn relevant(sim: &Sim, me: usize, e: &Event) -> bool {
             near(suit)
                 || (pos - sim.suits.flight[me].pos).length_squared() < BEAM_NOTICE_RANGE * BEAM_NOTICE_RANGE
         }
-        // A target in the Blast Hall flashing: its shooter, and anyone near the hall.
-        Event::TargetHit { target, shooter, tick, .. } => {
-            near(shooter)
-                || (bc_sim::colony::hall::target(usize::from(target), tick, 0.0) - sim.suits.flight[me].pos)
-                    .length_squared()
-                    < BEAM_NOTICE_RANGE * BEAM_NOTICE_RANGE
-        }
         Event::Leave { .. } => false,
     }
 }
@@ -112,7 +105,7 @@ pub(crate) struct Work {
     missiles: Box<[(f32, u16)]>,
     /// Where each live chunk is this tick (found once per tick, for every client).
     chunk_pos: Box<[Vec3]>,
-    /// Every suit's record as a spectator would be sent it this tick, in codes (built once, for
+    /// Every suit's record as a viewer is sent it this tick, in codes (built once, for
     /// every client; a client's adds what depends on it, `Sim::viewer_flags`).
     qs: Box<[QEntity]>,
     /// What each suit shows sensors, how far its own reach, and what it designates (`NO_SLOT`:
@@ -505,93 +498,6 @@ pub(crate) fn build_more(
     let n = w.finish()?;
     client.sent[seq as usize % SENT_RING] = rec;
     Some((n, next))
-}
-
-/// How far a spectator sees suits from, m (a suit 2.5 km off is a few pixels through the colony's
-/// haze).
-pub(crate) const WATCH_RANGE: f32 = 2_500.0;
-
-/// How long a watcher is told of a strike on one of the Blast Hall's targets, ticks: a watcher never
-/// acks, so each goes in every snapshot for this long (the client keeps the first it hears).
-pub(crate) const WATCH_EVENT_TICKS: u32 = 15;
-
-/// Writes one snapshot for a spectator watching from `at`: no own suit and no Orrery, the suits
-/// within [`WATCH_RANGE`] of them by the same priority accumulation as everyone's (weighted by
-/// distance), notices of those that left their view or the sector, and the strikes on the Blast
-/// Hall's targets near them lately (inside the colony nothing else fires; its rounds aren't drawn on
-/// foot, its targets flashing are). Nothing else: rocks, missiles or salvage.
-pub(crate) fn build_watch(
-    sim: &Sim,
-    client: &mut ClientState,
-    at: Vec3,
-    header: &SnapshotHeader,
-    buf: &mut [u8],
-    work: &mut Work,
-) -> Option<usize> {
-    let t = header.tick;
-    let (seq, stream) = client.next_seq();
-    let mut w = SnapshotWriter::new(buf, client.max_datagram);
-    w.header(&SnapshotHeader { seq: seq as u16, stream, ..*header });
-    w.own(None);
-    w.orrery(None);
-    let candidates = &mut work.entities;
-    let mut n_cand = 0;
-    for j in 0..sim.suits.cap {
-        let d = sim.suits.used.get(j).then(|| sim.suits.flight[j].pos.distance(at));
-        match d {
-            Some(d) if d < WATCH_RANGE => {
-                let fresh = !client.known.get(j);
-                client.prio[j] += 1.0 / (1.0 + d / 800.0) + if fresh { 10.0 } else { 0.0 };
-                if n_cand < candidates.len() {
-                    candidates[n_cand] = (client.prio[j], j as u16);
-                    n_cand += 1;
-                }
-            }
-            _ if client.known.get(j) => {
-                client.known.set(j, false);
-                client.prio[j] = 0.0;
-                client.queue_leave(j as u16, t);
-            }
-            _ => {}
-        }
-    }
-    for k in 0..client.n_leaves {
-        let (slot, tick) = client.leaves[k];
-        if !w.event(&Event::Leave { tick, slot }, ENTITY_RESERVE_BITS) {
-            break;
-        }
-    }
-    // The hall's targets struck lately, if the watcher's near enough the hall to see them.
-    if bc_sim::colony::hall::gantry().distance(at) < WATCH_RANGE {
-        let next = sim.events.next_seq();
-        let mut seq = next.saturating_sub(64).max(sim.events.oldest_seq());
-        while seq < next {
-            if let Some(e @ Event::TargetHit { tick, .. }) = sim.events.get(seq)
-                && t.saturating_sub(*tick) <= WATCH_EVENT_TICKS
-                && !w.event(e, ENTITY_RESERVE_BITS)
-            {
-                break;
-            }
-            seq += 1;
-        }
-    }
-    w.end_events();
-    client.retire_watched_leaves(t);
-    let cand = &mut work.entities[..n_cand];
-    const TOP: usize = 48;
-    if cand.len() > TOP {
-        cand.select_nth_unstable_by(TOP, |a, b| b.0.total_cmp(&a.0));
-    }
-    let top = cand.len().min(TOP);
-    cand[..top].sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
-    for k in 0..top {
-        let j = work.entities[k].1 as usize;
-        let Some(bits) = w.entity_q(&work.qs[j], None, 0) else { break };
-        work.count(bits, false);
-        client.prio[j] = 0.0;
-        client.known.set(j, true);
-    }
-    w.finish()
 }
 
 #[cfg(test)]

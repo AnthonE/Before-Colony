@@ -3,14 +3,12 @@
 //! (`bc_sim::aim`), so a shot goes where the crosshair is; the HUD draws the crosshair there when
 //! the camera isn't the eye (the chase camera).
 //!
-//! What it looks for is what the shots meet: inside the colony, the Blast Hall's targets and walls
-//! (where its pilot sees them); out in space, the rocks, the landmarks, the colony's hull and the
+//! What it looks for is what the shots meet: the rocks, the landmarks, the colony's hull and the
 //! suits as they're drawn. Nothing there: the locked target's range, else [`OPEN_RANGE`].
 
 use bc_proto::snapshot::ent_flags;
 use bc_sim::bodies::sweep_landmarks;
 use bc_sim::collide::sweep_capsules;
-use bc_sim::colony::hall;
 use bc_sim::content::frame;
 use glam::{Quat, Vec3};
 
@@ -20,8 +18,6 @@ use crate::ClientCore;
 pub const OPEN_RANGE: f32 = 1_500.0;
 /// How far out the crosshair looks for something, m: past the longest gun's reach.
 pub const REACH: f32 = 12_000.0;
-/// Inside the colony, how far: across the Blast Hall and more.
-const HALL_REACH: f32 = 400.0;
 
 /// The own suit's eye as drawn now: where the cockpit's camera is and the crosshair's line starts.
 pub fn eye(core: &ClientCore) -> Option<(Vec3, Quat)> {
@@ -33,15 +29,6 @@ pub fn eye(core: &ClientCore) -> Option<(Vec3, Quat)> {
 /// the targets and the suits as they're drawn).
 pub fn range(core: &ClientCore, eye: Vec3, aim: Vec3, t: f64) -> f32 {
     let (k, frac) = (t.max(0.0).floor() as u32, (t.max(0.0) - t.max(0.0).floor()) as f32);
-    if core.inside() {
-        // Only the Blast Hall's rounds fly in here: its targets, its walls (out of it, nothing
-        // fires).
-        if !hall::in_hall(eye) {
-            return OPEN_RANGE;
-        }
-        return hall::shot_end(eye, eye + aim * HALL_REACH, 0.0, k, frac)
-            .map_or(OPEN_RANGE, |(f, _)| f * HALL_REACH);
-    }
     let far = eye + aim * REACH;
     let mut nearest = f32::INFINITY;
     let mut meet = |s: f32| nearest = nearest.min(s * REACH);
