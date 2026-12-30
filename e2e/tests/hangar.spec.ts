@@ -53,6 +53,8 @@ test("a pilot works their bay, launches through its doors, and docks home", asyn
   await expect(page.locator("#bay-line")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator("#bay-line")).toHaveText(/^BAY \d\d · [\d,]+ CR · FED$/);
   await expect(page.locator("#dot")).toBeVisible();
+  // The way on is marked in the view: the suit's console, to fit the rifle at.
+  await until(page, "the suit's console marked", (s) => s.objective === "ARM YOUR SUIT" && s.waypoint === "SUIT MAINTENANCE", 60_000);
 
   // The exchange: 50 kg of titanium alloy from the colony, at its ask.
   await use(page, "exchange");
@@ -146,6 +148,8 @@ test("a pilot works their bay, launches through its doors, and docks home", asyn
   const before = (await bc(page)).hangar_credits;
   expect(before).toBeLessThan(2000);
 
+  // Armed, the way on is the cockpit, by its stairs.
+  await until(page, "the stairs marked", (s) => String(s.waypoint).startsWith("COCKPIT"), 60_000);
   // Up the stairs to the hatch, and out through the bay doors: the suit rides its bay's cradle
   // in the door on the spinning ring until the catapult fires, and is thrown out of it.
   await use(page, "cockpit");

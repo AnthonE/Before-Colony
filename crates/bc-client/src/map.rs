@@ -5,12 +5,15 @@
 //! The objectives themselves (what they are, when each is done, where its waypoint is) are
 //! `bc_client_core::objectives`; this draws them, and keeps what's done in the settings.
 
+use bc_client_core::bay;
 use bc_client_core::objectives::{Here, Objective, ObjectiveInput, Objectives, waypoint_at};
 use bc_client_core::palette;
 use bc_client_core::town as town_foot;
+use bc_econ::wire::Place;
 use bc_proto::NO_CHUNK;
 use bc_proto::snapshot::{cover, own_flags};
 use bc_sim::bodies::Body;
+use bc_sim::colony::deck::{self, DeckPos};
 use bc_sim::ground::Footing;
 use bevy::prelude::*;
 use bevy::text::LetterSpacing;
@@ -47,8 +50,9 @@ pub struct ObjectiveState {
     pub current: Option<Objective>,
     /// The waypoint: where, and its name.
     pub waypoint: Option<(Vec3, String)>,
-    /// What's marked in the town, on foot or at the wheel there (`bc_client_core::town::Mark`).
-    pub town_mark: Option<String>,
+    /// What's marked on foot: in the town (or at the wheel there: `bc_client_core::town::Mark`), in the
+    /// bay (`bc_client_core::bay::mark`), or on Bay Row (the pilot's own door).
+    pub foot_mark: Option<String>,
     /// What the objectives were checked against.
     input: ObjectiveInput,
 }
@@ -127,6 +131,9 @@ pub fn setup_objectives(
         .with_children(|p| {
             p.spawn((
                 WaypointLabel,
+                // (A dark plate behind the words: over a pale wall or a bright street they'd wash out.)
+                Node { padding: UiRect::axes(Val::Px(6.0), Val::Px(2.0)), ..default() },
+                BackgroundColor(Color::srgba(0.02, 0.03, 0.05, 0.6)),
                 Text::new(""),
                 f.heading(11.0),
                 TextColor(OBJECTIVE),
@@ -295,7 +302,24 @@ pub fn update_objectives(
         let (p, far) = town_foot::mark_seen(&mark, at, town_at.s);
         Some((p, mark.name, far))
     });
-    state.town_mark = mark.as_ref().map(|m| m.1.clone());
+    // In the bay: the place that leads on with the objective, till the pilot's at it (its prompt is up
+    // then). Out on Bay Row: their own airlock's door, the way to all of them.
+    let mark = mark.or_else(|| {
+        let o = current.filter(|_| afoot && onfoot.seq == crate::onfoot::Seq::Walking && !ui.panel_open())?;
+        if let Some(d) = &onfoot.deck {
+            let door = deck::airlock(d.bay);
+            let p = crate::base::frame(d.feet().s).transform_point(DeckPos { h: 3.4, ..door }.to_colony());
+            let far = d.walker.eye().distance(door.walker());
+            return (!d.at_door).then(|| (p, format!("BAY {:02}", d.bay), far));
+        }
+        if onfoot.town.is_some() || h.place != Some(Place::Hangar) || onfoot.focus == Some(o.spot()) {
+            return None;
+        }
+        let (at, words) = bay::mark(o.spot(), onfoot.walker.feet);
+        let far = at.distance(onfoot.walker.eye());
+        Some((crate::hangar::BAY_ORIGIN + at, words.to_string(), far))
+    });
+    state.foot_mark = mark.as_ref().map(|m| m.1.clone());
     let shown = settings.0.objectives && ((in_sector && own.is_some()) || (afoot && current.is_some()));
     // The panel: hidden under the map, which lists them all.
     let want = if shown && current.is_some() && !open.0 { Visibility::Inherited } else { Visibility::Hidden };
@@ -337,24 +361,29 @@ pub fn update_objectives(
         return;
     };
     let Some(rect) = cam.logical_viewport_rect() else { return };
+    let words = format!("{name} {}", km(far));
     let on_screen = cam.world_to_viewport(cam_tf, p).ok().filter(|v| rect.contains(*v));
     let spot = on_screen.unwrap_or_else(|| {
         let local = cam_tf.affine().inverse().transform_point3(p);
         let d = Vec2::new(local.x, -local.y).try_normalize().unwrap_or(Vec2::Y);
-        let half = (rect.half_size() - Vec2::new(70.0, 40.0)).max(Vec2::ONE);
+        // (Its words, centred on it, whole.)
+        let words = 0.5 * MARK_CHAR * words.chars().count() as f32 + 12.0;
+        let half = (rect.half_size() - Vec2::new(words.max(70.0), 40.0)).max(Vec2::ONE);
         let reach = (half.x / d.x.abs().max(1e-4)).min(half.y / d.y.abs().max(1e-4));
         rect.center() + d * reach
     });
     node.left = Val::Px(spot.x);
     node.top = Val::Px(spot.y + 8.0);
-    if let Ok(mut l) = label.single_mut() {
-        let s = format!("{name} {}", km(far));
-        if l.0 != s {
-            l.0 = s;
-        }
+    if let Ok(mut l) = label.single_mut()
+        && l.0 != words
+    {
+        l.0 = words;
     }
     vis.set_if_neq(Visibility::Inherited);
 }
+
+/// About how wide a letter of a mark's words is, px.
+const MARK_CHAR: f32 = 8.0;
 
 pub fn km(d: f32) -> String {
     if d < 1_000.0 { format!("{d:.0} m") } else { format!("{:.1} km", d / 1_000.0) }

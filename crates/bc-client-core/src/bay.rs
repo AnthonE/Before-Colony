@@ -12,6 +12,8 @@
 
 use glam::Vec3;
 
+use crate::station::Sign;
+
 /// What a solid box is, for drawing it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Look {
@@ -156,6 +158,70 @@ const STEP_RUN: f32 = 0.4;
 const STAIR_X: [f32; 2] = [-16.6, -13.4];
 const STAIR_Z0: f32 = -14.6;
 const CATWALK_Z: [f32; 2] = [0.6, 3.2];
+
+/// What marks the way to `spot` in the view of a pilot whose feet are at `feet`: where it hangs, in the
+/// bay's own frame, and its words. The cockpit's, from the deck, is the foot of the stairs up to it.
+pub fn mark(spot: Spot, feet: Vec3) -> (Vec3, &'static str) {
+    if spot == Spot::Cockpit && feet.y < STEP_RISE * 0.5 {
+        let foot = Vec3::new(0.5 * (STAIR_X[0] + STAIR_X[1]), 2.2, STAIR_Z0);
+        return (foot, "COCKPIT · UP THE STAIRS");
+    }
+    let h = match spot {
+        Spot::Cockpit => HATCH.y + 1.0,
+        // (Over their boards.)
+        Spot::Airlock => AIRLOCK_BOARD_Y + 0.35,
+        _ => BOARD_Y + 0.35,
+    };
+    (spot.at().with_y(h), spot.name())
+}
+
+/// How high the boards over the terminals hang (their middles), and the one over the airlock's door; and
+/// how tall each and its letters are, m.
+const BOARD_Y: f32 = 2.45;
+const AIRLOCK_BOARD_Y: f32 = 3.75;
+const BOARD: (f32, f32) = (0.46, 0.3);
+
+/// A board in the bay with a name on it: its plate's middle and size, and the sign on its face.
+#[derive(Clone, Debug)]
+pub struct Board {
+    pub at: Vec3,
+    pub size: Vec3,
+    pub sign: Sign,
+}
+
+/// The bay's boards: a name over each terminal, COCKPIT over the foot of the stairs up to it, and what's
+/// out of the airlock over its door.
+pub fn boards() -> Vec<Board> {
+    let board = |text: &'static str, at: Vec3, normal: Vec3| {
+        let (wide, thick) = (0.24 * text.len() as f32 + 0.3, 0.06);
+        let (x, z) = if normal.x == 0.0 { (wide, thick) } else { (thick, wide) };
+        let size = Vec3::new(x, BOARD.0, z);
+        let sign = Sign {
+            text: text.into(),
+            at: at + normal * 0.035,
+            normal,
+            up: Vec3::Y,
+            height: BOARD.1,
+            ink: crate::station::DARK,
+        };
+        Board { at, size, sign }
+    };
+    let mut out = Vec::new();
+    for (spot, text) in [
+        (Spot::Suit, "SUIT"),
+        (Spot::Stores, "STORES"),
+        (Spot::Exchange, "EXCHANGE"),
+        (Spot::Fabricator, "FABRICATOR"),
+    ] {
+        let (_, facing) = spot.stand();
+        out.push(board(text, (spot.at() + facing * 0.15).with_y(BOARD_Y), -facing));
+    }
+    // (Over the stairs' foot, on a post either side of them.)
+    let over = board("COCKPIT", Vec3::new(0.5 * (STAIR_X[0] + STAIR_X[1]), 3.4, STAIR_Z0 - 0.1), Vec3::NEG_Z);
+    out.push(Board { size: Vec3::new(STAIR_X[1] - STAIR_X[0], over.size.y, over.size.z), ..over });
+    out.push(board("BAY ROW AND TOWN", Vec3::new(-HALF_WIDTH + 0.05, AIRLOCK_BOARD_Y, -20.0), Vec3::X));
+    out
+}
 
 /// A bay: every solid block, in a fixed order (the doors first).
 #[derive(Clone, Debug)]
@@ -429,6 +495,38 @@ mod tests {
         // Looking away uses nothing.
         let (feet, facing) = Spot::Fabricator.stand();
         assert_eq!(Layout::spot_in_view(feet + Vec3::Y * 1.62, -facing), None);
+    }
+
+    #[test]
+    fn a_mark_leads_to_every_place_and_to_the_cockpit_by_the_stairs() {
+        // From where a pilot comes in, the cockpit's way is the stairs' foot; on them, the hatch.
+        let (foot, words) = mark(Spot::Cockpit, SPAWN);
+        assert!(foot.distance(SPAWN) < 7.0 && words.contains("STAIRS"), "{foot} {words}");
+        let (hatch, words) = mark(Spot::Cockpit, Vec3::new(-15.0, STEP_RISE, STAIR_Z0 + 0.2));
+        assert!((hatch - HATCH).with_y(0.0).length() < 0.01 && words == "COCKPIT");
+        for spot in Spot::ALL.into_iter().filter(|s| *s != Spot::Cockpit) {
+            let (at, words) = mark(spot, SPAWN);
+            assert!((at - spot.at()).with_y(0.0).length() < 0.01 && words == spot.name());
+            // Over the head of whoever stands at it, not up out of their view.
+            let (feet, _) = spot.stand();
+            assert!(at.y > 1.9 && at.y < 4.5 && at.distance(feet) < 5.0, "{spot:?}: {at}");
+        }
+    }
+
+    #[test]
+    fn the_boards_hang_clear_and_can_be_stencilled() {
+        let bay = Layout::new();
+        let all = boards();
+        assert_eq!(all.len(), 6);
+        for b in &all {
+            assert!(crate::station::stencils(&b.sign.text), "{:?}", b.sign.text);
+            // Over a pilot's head, and nothing before its face for a few metres.
+            assert!(b.at.y - 0.5 * b.size.y > 2.0, "{:?}", b.sign.text);
+            for k in 0..12 {
+                let p = b.sign.at + b.sign.normal * (0.05 + 0.25 * k as f32);
+                assert!(!bay.hits(p - Vec3::splat(0.01), p + Vec3::splat(0.01)), "{:?}", b.sign.text);
+            }
+        }
     }
 
     #[test]

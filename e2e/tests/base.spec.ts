@@ -61,6 +61,8 @@ test("a pilot steps out onto Bay Row, into the test hall, and back into their ba
   expect(x0).toBeLessThan(-1_296);
   expect(Math.abs(h0)).toBeLessThan(0.2);
   await expect(page.locator("#disconnect-button")).toHaveCount(1);
+  // Their own door marked, by its number.
+  await until(page, "their door marked", (s) => /^BAY \d\d$/.test(String(s.waypoint)), 60_000);
   let status = await (await page.request.get("/status")).json();
   expect(status.game.base.people).toBe(1);
   expect(status.game.hangars.find((h: any) => h.name === "Tester")?.place).toBe("base");

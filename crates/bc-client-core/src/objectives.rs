@@ -19,6 +19,7 @@
 //! the Charter Board. None of it is a reward: bounties and sales are the server's, as ever. These
 //! point the way to them.
 
+use crate::bay::Spot;
 use bc_proto::FrameId;
 use bc_sim::bodies::Body;
 use bc_sim::content::aces::ACES;
@@ -355,6 +356,19 @@ impl Objective {
             (Realm::Bay, Here::Space) => "Home first: dock at the ◆. ",
         };
         format!("{first}{}", self.how(survival))
+    }
+
+    /// Which of the bay's places leads on with it: where it's done, or the way there (the cockpit for
+    /// what's done in space, the airlock for the town).
+    pub fn spot(self) -> Spot {
+        match (self.realm(), self) {
+            (Realm::Space, _) => Spot::Cockpit,
+            (Realm::Town, _) => Spot::Airlock,
+            (Realm::Bay, Objective::Arm) => Spot::Suit,
+            (Realm::Bay, Objective::Siderium) => Spot::Fabricator,
+            // (The Charter Board's contracts are a tab away.)
+            (Realm::Bay, _) => Spot::Exchange,
+        }
     }
 
     pub fn waypoint(self) -> Waypoint {

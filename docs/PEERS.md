@@ -514,8 +514,8 @@ How each is built (where it lands, the wire, the tests) is `ROADMAP.md`.
    Board's rifle, and only then flies out; later, the Most Wanted at The Arrival, an ace, a new
    Lodestar on the test range and siderium. Flying, the HUD keeps to what's done in space; on foot,
    to the chain's order (and back to the Charter Board's desk while it holds something for the
-   pilot), and each how-line starts with the way there. Still open: a marker on the door in the
-   city view itself (the map has one).
+   pilot), and each how-line starts with the way there. On foot the next door is
+   marked in the view, in the town, the bay and on Bay Row.
 4. **The Arrival does something.** Seats out front (`COLONY.md`, 2.6), sat on and seen sat on,
    and it's where chat is easiest to find: what's said on the radio shows over the heads of those
    near you. Built; and at its counter, the Almagest's Most Wanted pinned up behind the bar, where a

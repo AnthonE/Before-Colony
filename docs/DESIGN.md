@@ -790,7 +790,7 @@ held at the edge of the view while it's off it.
 | TAKE A CAR (survival) | at a car's wheel | the front cab of the nearest rank |
 | CARRY A FARE (survival) | a fare carried and paid | the nearest person hailing and what they'd pay (on foot, a cab); then the lift they asked for |
 | GO UP TO YOUR SUIT (survival) | in the bay | the nearest lift |
-| ARM YOUR SUIT (survival) | every weapon mount of the bay's suit filled (the worn Argo's beam rifle is in the stores, not on it) | flying, the dock |
+| ARM YOUR SUIT (survival) | every weapon mount of the bay's suit filled (the worn Argo's beam rifle is in the stores, not on it) | in the bay, the suit's console; flying, the dock |
 | DOWN A DRONE | a drone downed (survival: the scout off the dock, below) | the nearest drone in sight, else their patrols over the field |
 | COME HOME AND GET PAID (survival) | a sortie home, or lost, with a bounty on its sheet | the dock |
 | EARN STANDING WITH THE COLONY (survival) | standing above 0: a delivery to one of the colony's contracts or a great work | flying, the dock |
@@ -807,6 +807,9 @@ held at the edge of the view while it's off it.
 That's survival's order. Arcade starts among the drones, so it fights first, and has none of the town's
 or the bay's.
 
+- **On foot in the bay** the marker is the place that leads on (`Objective::spot`): the terminal it's done at,
+  the stairs up to the cockpit for what's done in space, the airlock for the town. Out on Bay Row it's the
+  pilot's own door.
 - **Any order.** Each is checked every frame, so doing one early counts.
 - **The first drone** (`bc_sim::sim::scouts`). The patrols keep to the field, where every squad is in reach
   of every other's prey: a new pilot who flew out to them met them all at once. So a person who has never

@@ -70,17 +70,6 @@ seven nights running.
   wants them before it merges.
 - **Wire:** yes if the building puts a desk on the deck (its terminal's requests), else no.
 
-## peers-p0 · The objective's door marked in the view, on foot *(client lane)*
-
-- **Read first:** `PEERS.md`, "What we take", P0 item 3 (its last line); `UI.md`'s rules.
-- **Left:** the objective has a waypoint in the view (◆, held at the edge: `map.rs`) flying, and in the
-  town (`bc_client_core::town::Mark`). On Bay Row and in the bay only the map marks the door
-  (`bc_client_core::objectives::waypoint_at`). Mark it in the view there too, by the same rules.
-- **Machine check:** `scripts/quick.sh bc-client-core`; `scripts/e2e.sh base webgl2`.
-- **Look check:** `scripts/pt` in the bay and on Bay Row with each of their objectives: `scripts/pt shot`
-  with the marker on its place.
-- **Wire:** no.
-
 ## perf-ref · 60 fps at High on the reference machine *(client lane)*
 
 - **Read first:** `PHASES.md`, "What AAA means" 2; `DECISIONS.md`, §open (the reference machine:
@@ -131,7 +120,7 @@ seven nights running.
 - **Left:** the HUD's scale and opacity as settings (`crates/bc-client-core/src/settings.rs`'s
   `KNOBS`); the Orrery's panel as instruments; at the suit's console, the chosen slot's part lit on
   the suit itself (its paint is house work: §livery); the objective's marker in the view kept clear
-  of the focus tags. One a PR.
+  of the focus tags in flight (in the bay it steps aside for the prompt). One a PR.
 - **Machine check:** `scripts/build-web.sh page`, `scripts/e2e.sh gallery`, and
   `scripts/quick.sh bc-client-core` (`page_contract.rs` reads `web/ui.js` against the page's types).
 - **Look check:** the gallery's shots of the screens it touched, before and after.
@@ -214,3 +203,4 @@ closed them:
 | fh-drone (a first drone a new pilot can kill), fh-path (the objectives in the hour's order) | "A first drone a new pilot can win", 2026-12-29 |
 | fh-fare (people hailing at the kerb, marked), fh-law (the first car is a cab, and nobody's crime) | "Cabs to take and fares to find", 2026-12-29 |
 | fh-wake (the first view: the lifts' squares dressed, the First Argo on Hub Gate's) | "The First Argo", 2026-12-30 |
+| peers-p0 (the objective's next door marked in the view on foot: the town, the bay, Bay Row) | "The way through the bay, marked", 2026-12-30 |

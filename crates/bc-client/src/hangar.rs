@@ -30,6 +30,7 @@ use bevy::prelude::*;
 use crate::camera::FillLight;
 use crate::materials::{HullMaterial, HullTag, Surfaces};
 use crate::shade::{ShadeMaterial, Shades};
+use crate::station::SignAtlas;
 use crate::suits_vis::SuitVisual;
 use crate::view::{SuitDrive, VisTime};
 
@@ -128,8 +129,24 @@ impl Plugin for HangarPlugin {
         app.init_resource::<Indoors>()
             .init_resource::<IndoorSet>()
             .init_resource::<BayState>()
-            .add_systems(Update, (show_bay, drive_bay).chain());
+            .add_systems(Update, (show_bay, drive_bay).chain())
+            .add_systems(Update, hang_boards);
     }
+}
+
+/// Stencils the names on the bay's boards, once the letters are measured.
+fn hang_boards(
+    mut commands: Commands,
+    mut atlas: ResMut<SignAtlas>,
+    scene: Option<Res<BayScene>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut standard: ResMut<Assets<StandardMaterial>>,
+    mut hung: Local<bool>,
+) {
+    let Some(scene) = scene.filter(|_| !*hung && atlas.ready()) else { return };
+    let signs: Vec<_> = bay::boards().into_iter().map(|b| b.sign).collect();
+    atlas.hang(&signs, scene.root, &mut commands, &mut meshes, &mut standard);
+    *hung = true;
 }
 
 /// Paint for a block, and whether it's bare metal.
@@ -468,34 +485,54 @@ pub fn setup_bay(
     for z in [3.0, 13.0] {
         glow(&mut commands, Vec3::new(13.35, 5.6, z), Vec3::new(0.1, 0.3, 0.3), &amber);
     }
+    // (A terminal's own light, soft enough that its prompt reads over it.)
+    let glass = emissive(&mut materials, [0.012, 0.075, 0.1]);
+    let lines = emissive(&mut materials, [0.1, 0.55, 0.7]);
+    let bezel = emissive(&mut materials, [0.05, 0.3, 0.42]);
     for spot in bay::Spot::ALL {
         if matches!(spot, bay::Spot::Cockpit | bay::Spot::Airlock) {
             continue;
         }
         let (feet, facing) = spot.stand();
         let at = spot.at() + Vec3::Y * 0.12;
-        // A terminal: its screen, tilted to whoever stands at it, a lit bezel round it, and a beacon
-        // on a mast over it (cyan), seen across the bay.
+        // A terminal: its screen, turned to whoever stands at it, rows of its readout down it, and a lit
+        // bezel round it. (Its name's on a board over it: `hang_boards`.)
         let face = Transform::from_translation(at - facing * 0.1).looking_to(feet.with_y(at.y) - at, Vec3::Y);
-        commands.spawn((
-            Mesh3d(cube.clone()),
-            MeshMaterial3d(screen.clone()),
-            face.with_scale(Vec3::new(0.95, 0.6, 0.04)),
-            NotShadowCaster,
-            ChildOf(root),
-        ));
-        commands.spawn((
-            Mesh3d(cube.clone()),
-            MeshMaterial3d(guide.clone()),
-            Transform::from_translation(face.translation - face.forward() * 0.012)
+        let mut on_face = |right: f32, up: f32, out: f32, size: Vec2, m: &Handle<StandardMaterial>| {
+            commands.spawn((
+                Mesh3d(cube.clone()),
+                MeshMaterial3d(m.clone()),
+                Transform::from_translation(
+                    face.translation + face.right() * right + Vec3::Y * up + face.forward() * out,
+                )
                 .with_rotation(face.rotation)
-                .with_scale(Vec3::new(1.05, 0.7, 0.02)),
-            NotShadowCaster,
-            ChildOf(root),
-        ));
-        let mast = spot.at().with_y(0.0) + facing * 0.5;
-        glow(&mut commands, mast + Vec3::Y * 2.0, Vec3::new(0.05, 1.6, 0.05), &guide);
-        glow(&mut commands, mast + Vec3::Y * 2.85, Vec3::splat(0.16), &screen);
+                .with_scale(size.extend(0.02)),
+                NotShadowCaster,
+                ChildOf(root),
+            ));
+        };
+        on_face(0.0, 0.0, -0.012, Vec2::new(1.05, 0.7), &bezel);
+        on_face(0.0, 0.0, 0.0, Vec2::new(0.95, 0.6), &glass);
+        for (k, wide) in [0.8, 0.52, 0.66, 0.4, 0.58].into_iter().enumerate() {
+            // (Read from the left: the screen's own left is the reader's right.)
+            let up = 0.21 - 0.105 * k as f32;
+            on_face(0.4 - 0.5 * wide, up, 0.012, Vec2::new(wide, if k == 0 { 0.05 } else { 0.022 }), &lines);
+        }
+    }
+    // The boards' plates, lit from within and pale, so the objective's yellow reads over them: on a wall,
+    // on a post behind, or (the stairs' arch) on one at each end.
+    let plate = emissive(&mut materials, [0.42, 0.47, 0.54]);
+    for b in bay::boards() {
+        glow(&mut commands, b.at, b.size, &plate);
+        let posts: &[f32] = match b.size {
+            _ if b.at.x < -HALF_WIDTH + 0.5 => &[],
+            size if size.x > 3.0 => &[-0.5, 0.5],
+            _ => &[0.0],
+        };
+        for k in posts {
+            let foot = b.at + Vec3::X * *k * b.size.x - b.sign.normal * 0.05 - Vec3::Y * 0.5 * b.at.y;
+            piece(&mut commands, foot, Vec3::new(0.08, b.at.y, 0.08), HullTag::paint(paint::DARK, 35).tag());
+        }
     }
     let mut shade = 0u8;
     for level in 0..3 {

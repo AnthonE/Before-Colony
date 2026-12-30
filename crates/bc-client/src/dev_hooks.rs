@@ -190,7 +190,7 @@ pub fn publish_game(
             .waypoint
             .as_ref()
             .map(|w| w.1.clone())
-            .or(objectives.town_mark.clone())
+            .or(objectives.foot_mark.clone())
             .unwrap_or_default(),
     );
     // The chart: what's picked on it, how far out the view is; the course set, how far it goes
