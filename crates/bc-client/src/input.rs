@@ -389,7 +389,7 @@ pub fn read_input(
         }
     }
     // On a turning body the aim turns with it, so a still mouse holds its bearing on the deck.
-    let on = game.core.own_view().and_then(|v| Some((v.ground?.body, v.t_view)));
+    let on = game.core.own_view().and_then(|v| v.ground.map(|g| (g.body, v.time_of(g.body))));
     let now = on.and_then(|(b, t)| Some((b, game.core.world.bodies.pose_at(b, t)?.rot)));
     if let (Some((b, rot)), Some((was, before))) = (now, *deck)
         && b == was

@@ -7,6 +7,7 @@
 //! The shot holds for [`HOLD_SECS`], then blends into the chase camera over [`BLEND_SECS`]; any
 //! flight key cuts it short. Only the drawing: the suit flies as the server flies it throughout.
 
+use bc_sim::bodies::Body;
 use bc_sim::colony::hub::bay_pose;
 use bevy::prelude::*;
 
@@ -35,6 +36,8 @@ pub struct LaunchShot {
     cut: Option<f64>,
     /// How many shots have begun (for the E2E tests: one may be over between their looks).
     pub count: u32,
+    /// How far off its place by its door the suit's been drawn, at the most, m (for them too).
+    off: Option<f32>,
 }
 
 impl LaunchShot {
@@ -62,6 +65,18 @@ fn smoothstep(lo: f32, hi: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// Says whether the pilot's launch is going on, from the climb into the cockpit to the end of the shot:
+/// the hub, whose door the suit's thrown out of, is drawn on the suit's own clock for it
+/// (`bc_client_core::clock::HubClock`).
+pub fn watch_launch(me: Res<OnFoot>, shot: Res<LaunchShot>, game: NonSend<GameClient>) {
+    let on =
+        matches!(me.seq, Seq::Boarding | Seq::Venting | Seq::Catapult) || shot.active(crate::net::now_s());
+    let mut g = game.borrow_mut();
+    if g.core.launch_watched != on {
+        g.core.launch_watched = on;
+    }
+}
+
 /// Starts the shot as a launch's catapult ends (or is skipped) and the pilot is out: the sequence
 /// on foot went from venting or the catapult straight to flying.
 pub fn begin_launch_shot(
@@ -85,10 +100,10 @@ pub fn begin_launch_shot(
     let now = crate::net::now_s();
     let bay = g.core.hangar.bay;
     // Out of the door, its up toward the axis, the side the way the spin carries the bay.
-    let tick = bodies.t.max(0.0);
+    let tick = bodies.hub.max(0.0);
     let p = bay_pose(bay, tick.floor() as u32, tick.fract() as f32);
     let (ahead, side, up) = (p.rot * -Vec3::X, p.rot * Vec3::Z, p.rot * -Vec3::Y);
-    *shot = LaunchShot { since: Some(now), bay, ahead, side, up, cut: None, count: shot.count + 1 };
+    *shot = LaunchShot { since: Some(now), bay, ahead, side, up, count: shot.count + 1, ..default() };
     ui.news(
         format!("BAY {bay:02} · OUT OF ITS DOOR · HOME: AT REST IN THE DOCK'S RING OFF THE HUB'S MOUTH"),
         false,
@@ -146,8 +161,27 @@ pub fn open_bay_doors(
     }
 }
 
-/// For the E2E tests: whether the launch shot is on.
-pub fn publish_launch_shot(shot: Res<LaunchShot>, mut dev: ResMut<crate::dev_hooks::DevStatus>) {
-    dev.set("launch_shot", shot.active(crate::net::now_s()));
+/// For the E2E tests: whether the launch shot is on, and how far off its true place by its door the
+/// suit's been drawn in it, m: the door moves 40 m/s, so drawn on another clock than the suit it's
+/// somewhere else (−1 till there's been a shot).
+pub fn publish_launch_shot(
+    game: NonSend<GameClient>,
+    target: Res<CameraTarget>,
+    bodies: Res<DrawnBodies>,
+    mut shot: ResMut<LaunchShot>,
+    mut dev: ResMut<crate::dev_hooks::DevStatus>,
+) {
+    let on = shot.active(crate::net::now_s());
+    let door = Body::Bay(shot.bay);
+    let own = game.borrow().core.own_view().map(|v| v.t);
+    if on
+        && let (Some(suit), Some(t)) = (target.0, own)
+        && let (Some(drawn), Some(then)) = (bodies.pose(door), bodies.set.pose_at(door, t))
+    {
+        let off = drawn.to_local(suit.pos).distance(then.to_local(suit.pos));
+        shot.off = Some(shot.off.unwrap_or(0.0).max(off));
+    }
+    dev.set("launch_shot", on);
     dev.set("launch_shots", shot.count);
+    dev.set("launch_off", shot.off.map_or(-1.0, f64::from));
 }

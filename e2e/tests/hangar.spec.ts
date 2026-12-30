@@ -165,6 +165,10 @@ test("a pilot works their bay, launches through its doors, and docks home", asyn
   // The launch shot: outside the ring by the open door, the suit going.
   await page.screenshot({ path: "artifacts/hangar-launch.png" });
   s = await until(page, "thrown out of the door", (s) => s.footing === "free" && s.launch_shots >= 1, 10_000);
+  // Out of the middle of it, as drawn: the door and the suit on one clock (they were 8 to 16 m apart).
+  s = await until(page, "the shot drawn", (s) => s.launch_off >= 0, 30_000);
+  console.log(`drawn ${Number(s.launch_off).toFixed(2)} m off its place by its door`);
+  expect(s.launch_off).toBeLessThan(0.5);
   const [x, y, z] = String(s.pos).split(",").map(Number);
   // Out by the hub's mouth (the bays' doors are 400 m off the colony's axis on the drum's forward
   // face), clear of the dock's approach.

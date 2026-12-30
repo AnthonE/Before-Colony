@@ -126,17 +126,6 @@ seven nights running.
 - **Look check:** the gallery's shots of the screens it touched, before and after.
 - **Wire:** no.
 
-## launch-clock · The launch shot's lurch *(client lane)*
-
-- **Read first:** `ROADMAP.md`, "The loop's loose ends", its "Next".
-- **Left:** on the throw out of the bay door the ring is drawn on the view clock and the own suit
-  on the input clock, which can show as a lurch of a door's width if the release lands after the
-  cut (`crates/bc-client/src/launch_shot.rs`). See it first; then draw the colony on the own clock
-  during the shot.
-- **Machine check:** both wasm clippies; `scripts/e2e.sh hangar webgl2`.
-- **Look check:** the launch filmed before and after (`scripts/pt`).
-- **Wire:** no.
-
 ## sec-token · A resume token a `Debug` would print *(proto lane)*
 
 - **Read first:** `SECURITY.md`, promise 4; `crates/bc-proto/src/auth.rs` (a signature's `Debug`
@@ -205,3 +194,4 @@ closed them:
 | fh-wake (the first view: the lifts' squares dressed, the First Argo on Hub Gate's) | "The First Argo", 2026-12-30 |
 | peers-p0 (the objective's next door marked in the view on foot: the town, the bay, Bay Row) | "The way through the bay, marked", 2026-12-30 |
 | fh-mend (home, paid and mended: the bay's crew put the suit back in one step) | "The crew mend it", 2026-12-30 |
+| launch-clock (the hub turns on the suit's own clock for the launch, so the suit goes straight out of its door) | "Out of the middle of the door", 2026-12-30 |

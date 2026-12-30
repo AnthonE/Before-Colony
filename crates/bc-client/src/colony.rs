@@ -590,8 +590,10 @@ fn spin(
     let (tick, frac) = (t.floor() as u32, (t - t.floor()) as f32);
     let angle = colony_spin_angle(tick, frac);
     hour.0 = day(tick, frac);
+    // (The drum on its own: ahead of the rest while the pilot's launch is watched.)
+    let hub = bodies.hub.max(0.0);
     for mut tf in &mut hubs {
-        tf.rotation = Quat::from_rotation_x(hub_spin_angle(tick, frac));
+        tf.rotation = Quat::from_rotation_x(hub_spin_angle(hub.floor() as u32, hub.fract() as f32));
     }
     for (root, mut tf) in &mut roots {
         tf.rotation = Quat::from_rotation_x(angle);

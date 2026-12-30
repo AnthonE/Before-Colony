@@ -100,6 +100,7 @@ pub fn track_bodies(game: NonSend<GameClient>, vis: Res<VisTime>, mut bodies: Re
     let game = game.borrow();
     let core = &game.core;
     bodies.t = core.own_view().map_or_else(|| core.render_tick(vis.now), |v| v.t_view);
+    bodies.hub = core.hub_tick(vis.now);
     if !std::sync::Arc::ptr_eq(&bodies.set.field, &core.world.bodies.field)
         || bodies.set.landmarks().len() != core.world.bodies.landmarks().len()
     {
@@ -260,14 +261,16 @@ pub fn sync_view(
         let smooth = seen.thrust.entry(slot as u16).or_insert(raw);
         *smooth += (raw - *smooth) * (1.0 - (-vis.dt * 8.0).exp());
         let thrust = if e.flags & ent_flags::WRECK != 0 { Vec3::ZERO } else { *smooth };
+        // (One in its own bay's cradle, or on the hub's face, goes round with the hub as it's drawn.)
+        let (pos, rot) = p.ground.map_or((p.pos, p.rot), |g| bodies.carried(g.body, p.pos, p.rot));
         want.push(SuitDrive {
             slot: slot as u16,
             frame: e.frame,
             faction: e.faction,
             generation: e.generation,
             own: false,
-            pos: p.pos,
-            rot: p.rot,
+            pos,
+            rot,
             vel: p.vel,
             aim: p.aim,
             // Flags and armour as of the drawn moment, not the newest snapshot's.

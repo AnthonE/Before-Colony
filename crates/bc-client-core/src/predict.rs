@@ -759,36 +759,37 @@ impl Predictor {
     /// tick past the newest. Before the oldest tick held: that tick. On a body, with the body
     /// where it is then.
     pub fn pose_at(&self, t: f64) -> Option<OwnPose> {
-        self.pose_at_on(t, t)
+        self.pose_at_on(t, &|_| t)
     }
 
     /// The suit at time `t_own` (ticks) as [`Predictor::pose_at`], but on a body, put on the
-    /// body as it is at `t_body`: its place on the body as predicted, on the body as drawn. Flying
-    /// free, `t_body` is beside the point.
-    pub fn pose_at_on(&self, t_own: f64, t_body: f64) -> Option<OwnPose> {
+    /// body as it is at the time `t_on` says of it: its place on the body as predicted, on the body
+    /// as drawn.
+    pub fn pose_at_on(&self, t_own: f64, t_on: &dyn Fn(Body) -> f64) -> Option<OwnPose> {
         let newest = self.sample(self.tick)?;
         let last = f64::from(newest.tick);
         if t_own >= last {
-            return Some(self.ahead(newest, (t_own - last).min(1.0) as f32, t_body));
+            return Some(self.ahead(newest, (t_own - last).min(1.0) as f32, t_on));
         }
         let oldest = self.first.max(self.tick.saturating_sub(HISTORY as u32 - 1));
         let t = t_own.max(f64::from(oldest));
         let k = t.floor() as u32;
         let u = (t - f64::from(k)) as f32;
         Some(match (self.sample(k), self.sample(k + 1)) {
-            (Some(a), Some(b)) => self.between(a, b, u, t_body),
-            (Some(a), None) => self.ahead(a, u, t_body),
-            (None, Some(b)) => self.ahead(b, 0.0, t_body),
-            (None, None) => self.ahead(newest, 0.0, t_body),
+            (Some(a), Some(b)) => self.between(a, b, u, t_on),
+            (Some(a), None) => self.ahead(a, u, t_on),
+            (None, Some(b)) => self.ahead(b, 0.0, t_on),
+            (None, None) => self.ahead(newest, 0.0, t_on),
         })
     }
 
     /// `u` of the way from tick `a` to tick `b`. On a body after `b`, in its frame (`a` carried
-    /// into it exactly at its own tick if it was in another), then put on the body at `t_body`.
-    fn between(&self, a: &Sample, b: &Sample, u: f32, t_body: f64) -> OwnPose {
+    /// into it exactly at its own tick if it was in another), then put on the body at `t_on` it.
+    fn between(&self, a: &Sample, b: &Sample, u: f32, t_on: &dyn Fn(Body) -> f64) -> OwnPose {
         let world = OwnPose::between(a, b, u);
         let Some(body) = b.on() else { return world };
-        let (Some(now), Some(at_a)) = (self.body_pose(body, t_body), self.body_pose(body, f64::from(a.tick)))
+        let (Some(now), Some(at_a)) =
+            (self.body_pose(body, t_on(body)), self.body_pose(body, f64::from(a.tick)))
         else {
             return world;
         };
@@ -808,11 +809,11 @@ impl Predictor {
         self.on_body(world, body, b.footing, &now, local, chord)
     }
 
-    /// `u` ticks on from tick `a`: on a body, carried on over it, on the body at `t_body`.
-    fn ahead(&self, a: &Sample, u: f32, t_body: f64) -> OwnPose {
+    /// `u` ticks on from tick `a`: on a body, carried on over it, on the body at `t_on` it.
+    fn ahead(&self, a: &Sample, u: f32, t_on: &dyn Fn(Body) -> f64) -> OwnPose {
         let world = OwnPose::ahead(a, u);
         let Some(body) = a.on() else { return world };
-        let Some(now) = self.body_pose(body, t_body) else { return world };
+        let Some(now) = self.body_pose(body, t_on(body)) else { return world };
         let local = Local {
             pos: a.local + a.local_vel * (u * DT),
             rot: integrate_rotation(a.local_rot, a.local_ang_vel, u * DT),
@@ -1101,7 +1102,7 @@ mod tests {
         let fornax = |t: f64| p.body_pose(Body::Landmark(0), t).unwrap();
         // Its place on the body at the input clock's time, on the body as at the view clock's.
         for (own_t, view_t) in [(4_008.25, 4_002.5), (4_009.0, 4_001.0), (4_010.4, 4_004.0)] {
-            let pose = p.pose_at_on(own_t, view_t).unwrap();
+            let pose = p.pose_at_on(own_t, &|_| view_t).unwrap();
             let deck = fornax(view_t);
             assert!(pose.pos.distance(deck.to_world(local)) < 1e-3, "at {own_t} on {view_t}");
             assert!(pose.vel.distance(deck.point_vel(pose.pos)) < 1e-3);

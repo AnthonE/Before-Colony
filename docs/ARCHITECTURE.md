@@ -171,6 +171,9 @@ network threads.
     snapping only when more than 4 ticks off, so a correction never makes anything on screen
     lurch. Commands are scheduled on the raw estimate; the view time they carry for lag
     compensation is the eased one that was drawn.
+  - The docking hub, with the bays' doors on it, is drawn on the own suit's clock while the pilot's
+    own launch is watched (`clock::HubClock`), then eases back to the view: a door moves 40 m/s, so on
+    the view clock the suit left it 8 m or more to one side.
 - **Browser network loop.** The browser runs the network loop on an 8 ms timer as well as once per
   rendered frame. Receiving, clock sync, the autopilot and sending inputs therefore keep their
   30 Hz cadence even when rendering is slow. Datagrams are stamped with their arrival time by a

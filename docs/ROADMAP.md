@@ -97,13 +97,9 @@ Built since, each a PR of its own:
   the pilot is (`Request::Eat`, `Update::Body`; with the colony shut, the bay's terminal serves
   them). The on-foot line names the condition, and the cockpit what it does to the G (L2).
 
-Next, each a PR of its own:
+Next:
 
 - **The Blast Hall's floor markings and the gantry's stairs** (`TRAINING.md`'s first ten minutes).
-- **The launch shot's clocks.** The ring is drawn on the view clock and the own suit on the input
-  clock; on the throw the suit's drawn place blends between them (`own.rs`), which shows as a lurch
-  of a door's width if the release lands after the cut. Draw the colony on the own clock during the
-  shot if it shows.
 
 Later:
 

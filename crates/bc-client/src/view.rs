@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use bc_client_core::BodySet;
 use bc_client_core::interp::GroundPose;
+use bc_client_core::own::on_the_hub;
 use bc_proto::{Faction, FrameId, Part, WeaponKind};
 use bc_sim::bodies::{Body, BodyPose, Shape};
 use bevy::prelude::*;
@@ -105,17 +106,30 @@ impl SuitGround {
 
 /// The sector's bodies as drawn this frame, and the view clock's time they're drawn at (ticks).
 /// Every body is drawn on the view clock, as remote suits are, so a suit standing on one is drawn
-/// on it. Game mode: the sector's, at the render tick. Showcase: every landmark, at its clock.
+/// on it; but the docking hub and the bays on it, which turn on a clock of their own while the
+/// pilot's launch is watched (`bc_client_core::clock::HubClock`). Game mode: the sector's, at the
+/// render tick. Showcase: every landmark, at its clock.
 #[derive(Resource, Clone, Default)]
 pub struct DrawnBodies {
     pub set: BodySet,
     pub t: f64,
+    /// The hub's time, ticks.
+    pub hub: f64,
 }
 
 impl DrawnBodies {
     /// Where `b` is drawn this frame.
     pub fn pose(&self, b: Body) -> Option<BodyPose> {
-        self.set.pose_at(b, self.t)
+        self.set.pose_at(b, if on_the_hub(b) { self.hub } else { self.t })
+    }
+
+    /// A pose on body `b` as it is at the view clock's time, on it as drawn: the hub's own clock's.
+    pub fn carried(&self, b: Body, pos: Vec3, rot: Quat) -> (Vec3, Quat) {
+        if self.hub == self.t || !on_the_hub(b) {
+            return (pos, rot);
+        }
+        let (Some(then), Some(now)) = (self.set.pose_at(b, self.t), self.pose(b)) else { return (pos, rot) };
+        (now.to_world(then.to_local(pos)), (now.rot * then.rot.conjugate() * rot).normalize())
     }
 }
 

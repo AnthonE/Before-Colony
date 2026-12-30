@@ -266,6 +266,10 @@ pub struct ClientCore {
     pub true_aim: bool,
     /// The own suit as drawn, between frames.
     drawn: own::Drawn,
+    hub: clock::HubClock,
+    /// The pilot's launch is going on, from the cradle to the end of the shot of it: the docking hub is
+    /// drawn on the own suit's clock ([`clock::HubClock`]). The page's to say.
+    pub launch_watched: bool,
     /// Felt acceleration between the last two snapshots, g: the reading while the Orrery flies the suit
     /// (and the prediction, flying the pilot's commands, is beside the point).
     heard_g: f32,
@@ -308,6 +312,8 @@ impl ClientCore {
             last_cmd: InputCmd::default(),
             true_aim: false,
             drawn: own::Drawn::default(),
+            hub: clock::HubClock::default(),
+            launch_watched: false,
             heard_g: 0.0,
             plaza: plaza::PlazaView::default(),
             pose: None,
@@ -732,7 +738,7 @@ impl ClientCore {
         }
         // The own suit where it was last drawn, from what it was drawn from, before this news.
         let drawn_at = self.drawn.recent(now);
-        let before = drawn_at.and_then(|(o, v)| self.own_source(o, v)).map(|(p, _)| p);
+        let before = drawn_at.and_then(|at| self.own_source(at)).map(|(p, _)| p);
         let life_before = self.world.own.map(|o| (o.slot, o.generation, o.alive));
         // A hold of 255 ms is saturated (the client sent nothing for that long), so the true hold is
         // unknown and the sample would overstate the RTT.
@@ -773,7 +779,7 @@ impl ClientCore {
             self.predict.reconcile(h.tick, &own, &self.inputs);
             self.stats.prediction_error = self.predict.last_error;
             // Keep the suit where it was drawn, and blend what the news changed out.
-            let after = drawn_at.and_then(|(o, v)| self.own_source(o, v)).map(|(p, _)| p);
+            let after = drawn_at.and_then(|at| self.own_source(at)).map(|(p, _)| p);
             if new_life || drawn_at.is_none() {
                 self.drawn.cut();
             } else {
@@ -950,17 +956,18 @@ impl ClientCore {
         );
     }
 
-    /// What the own suit is drawn from at `t` (input-clock ticks), and whether it's alive: the
+    /// What the own suit is drawn from at `at`, and whether it's alive: the
     /// prediction, between the ticks it has flown; or, for the wreck and while the Orrery flies the suit
     /// (not the pilot's commands), the server's word carried on at its velocity and spin. On a
-    /// body, its place on the body then, on the body as drawn at `t_view` (view-clock ticks).
-    fn own_source(&self, t: f64, t_view: f64) -> Option<(OwnPose, bool)> {
+    /// body, its place on the body then, on the body as drawn.
+    fn own_source(&self, at: own::Moment) -> Option<(OwnPose, bool)> {
+        let t = at.own;
         let own = self.world.own?;
         let seized = own.orrery_mode == orrery_mode::SEIZED;
         if own.alive
             && !seized
             && self.predict.initialized
-            && let Some(p) = self.predict.pose_at_on(t, t_view)
+            && let Some(p) = self.predict.pose_at_on(t, &|b| at.of(b))
         {
             return Some((p, true));
         }
@@ -988,7 +995,7 @@ impl ClientCore {
             && let Some(on) = sent.surface
             && let body = Body::from(on.body)
             && let (Some(p), Some(shape)) =
-                (self.world.bodies.pose_at(body, t_view), self.world.bodies.shape(body))
+                (self.world.bodies.pose_at(body, at.of(body)), self.world.bodies.shape(body))
         {
             let local = sent.pos + sent.vel * ahead;
             let probe = shape.probe(local);
@@ -1012,6 +1019,11 @@ impl ClientCore {
         self.drawn.view.as_ref()
     }
 
+    /// The time (ticks) the docking hub was drawn at last, with the bays on it.
+    pub fn hub_tick(&self, now: f64) -> f64 {
+        self.own_view().map_or_else(|| self.render_tick(now), |v| v.t_hub)
+    }
+
     /// Time (ticks) to render remote entities at.
     pub fn render_tick(&self, now: f64) -> f64 {
         self.clock.view_tick(now)
@@ -1025,13 +1037,15 @@ impl ClientCore {
         // A tick behind the input clock, between the last two ticks predicted; on a body, on the
         // body as it's drawn (with everyone else, at the view clock's time).
         let own_t = self.clock.own_tick(now) - 1.0;
-        let at = own::Moment { own: own_t, view: view_t, now };
-        match self.own_source(own_t, view_t) {
+        let launching = self.launch_watched || self.predict.bay().is_some();
+        let hub_t = self.hub.at(launching, own_t, view_t, frame_dt);
+        let at = own::Moment { own: own_t, view: view_t, hub: hub_t, now };
+        match self.own_source(at) {
             Some((src, alive)) => {
                 let rate = self.clock.own_rate(now) as f32;
                 let bodies = &self.world.bodies;
                 self.drawn.reframe(&src, at, &|b, t| bodies.pose_at(b, t));
-                let deck = src.on().and_then(|b| bodies.pose_at(b, view_t)).map(|p| p.rot);
+                let deck = src.on().and_then(|b| bodies.pose_at(b, at.of(b))).map(|p| p.rot);
                 self.drawn.draw(at, &src, alive, frame_dt, rate, deck);
             }
             None => self.drawn.view = None,

@@ -1150,6 +1150,7 @@ fn advance_clock(
     vis.dt = dt as f32;
     // The bodies (every landmark; the colony's spin) on the scene's clock, in ticks.
     bodies.t = vis.now * f64::from(TICK_HZ);
+    bodies.hub = bodies.t;
     show.frames += 1;
     dev.set("mode", "showcase");
     dev.set("scene", show.scene.name());

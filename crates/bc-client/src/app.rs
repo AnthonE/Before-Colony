@@ -132,7 +132,8 @@ pub fn run() {
                     update_pointer,
                     read_input,
                     update_hints,
-                    drive,
+                    // (Which clock the hub's drawn on this frame goes in with it.)
+                    (crate::launch_shot::watch_launch, drive).chain(),
                     tick_vis_time,
                     track_bodies,
                     sync_view,

@@ -13,6 +13,7 @@
 
 use bc_proto::FrameId;
 use bc_sim::bodies::{Body, BodyPose};
+use bc_sim::content::landmarks::DOCKING_HUB;
 use glam::{Quat, Vec3};
 
 use crate::chase::spring;
@@ -28,12 +29,27 @@ const G_SMOOTH: f32 = 0.15;
 const STALE: f64 = 0.25;
 
 /// When a frame is drawn: the input clock's time the own suit is drawn at, the view clock's the
-/// bodies (and everyone else) are drawn at, both in ticks, and the local time, s.
+/// bodies (and everyone else) are drawn at, the docking hub's (`clock::HubClock`), all in ticks, and
+/// the local time, s.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Moment {
     pub own: f64,
     pub view: f64,
+    pub hub: f64,
     pub now: f64,
+}
+
+impl Moment {
+    /// When body `b` is drawn (ticks): what turns with the docking hub on its clock, the rest on the
+    /// view clock.
+    pub fn of(&self, b: Body) -> f64 {
+        if on_the_hub(b) { self.hub } else { self.view }
+    }
+}
+
+/// Whether `b` is the docking hub, or a bay on it.
+pub fn on_the_hub(b: Body) -> bool {
+    matches!(b, Body::Bay(_)) || b == Body::Landmark(DOCKING_HUB)
 }
 
 /// The own suit as drawn this frame.
@@ -43,6 +59,8 @@ pub struct OwnView {
     pub t: f64,
     /// The view clock's time the bodies are drawn at (ticks): a suit on one is drawn on it then.
     pub t_view: f64,
+    /// And the docking hub's, with the bays on it ([`Moment::of`]).
+    pub t_hub: f64,
     pub pos: Vec3,
     pub rot: Quat,
     /// How fast the drawn suit moves, m/s: its flight, the clock's easing and any correction
@@ -85,8 +103,7 @@ pub(crate) struct Drawn {
     turn: Vec3,
     turn_v: Vec3,
     g: f32,
-    /// When the suit was last drawn: the input-clock and view-clock times drawn, and the local
-    /// time (s).
+    /// When the suit was last drawn.
     pub last: Option<Moment>,
     /// The body the suit was last drawn on (and so how it was drawn), if it was on one.
     pub last_frame: Option<Body>,
@@ -96,11 +113,17 @@ pub(crate) struct Drawn {
     pub view: Option<OwnView>,
 }
 
+impl OwnView {
+    /// When body `b` was drawn with it (ticks): [`Moment::of`].
+    pub fn time_of(&self, b: Body) -> f64 {
+        if on_the_hub(b) { self.t_hub } else { self.t_view }
+    }
+}
+
 impl Drawn {
-    /// The input-clock and view-clock times last drawn, if recent enough at `now` to keep what's
-    /// on screen.
-    pub fn recent(&self, now: f64) -> Option<(f64, f64)> {
-        self.last.filter(|m| now - m.now <= STALE).map(|m| (m.own, m.view))
+    /// The moment last drawn, if recent enough at `now` to keep what's on screen.
+    pub fn recent(&self, now: f64) -> Option<Moment> {
+        self.last.filter(|m| now - m.now <= STALE)
     }
 
     /// What the suit is drawn from moved under it (`before` → `after`, both at the time last
@@ -135,14 +158,14 @@ impl Drawn {
         // Where the suit truly is at the input clock's time (off the body it's drawn on)...
         let mut truth = *src;
         if let Some(b) = src.on()
-            && let (Some(drawn), Some(then)) = (pose(b, at.view), pose(b, at.own))
+            && let (Some(drawn), Some(then)) = (pose(b, at.of(b)), pose(b, at.own))
         {
             truth = src.moved_with(&drawn, &then);
         }
         // ...drawn as it was until now: on the body it was on, as that is drawn.
         let mut before = truth;
         if let Some(b) = self.last_frame
-            && let (Some(then), Some(drawn)) = (pose(b, at.own), pose(b, at.view))
+            && let (Some(then), Some(drawn)) = (pose(b, at.own), pose(b, at.of(b)))
         {
             before = truth.moved_with(&then, &drawn);
         }
@@ -185,6 +208,7 @@ impl Drawn {
         let view = OwnView {
             t: at.own,
             t_view: at.view,
+            t_hub: at.hub,
             pos: src.pos + self.err,
             rot: (Quat::from_scaled_axis(self.turn) * src.rot).normalize(),
             vel: src.dpos * rate + self.err_v,
@@ -234,7 +258,8 @@ mod tests {
     }
 
     fn at(t: f32) -> Moment {
-        Moment { own: f64::from(t) * 30.0, view: f64::from(t) * 30.0 - 6.0, now: f64::from(t) }
+        let own = f64::from(t) * 30.0;
+        Moment { own, view: own - 6.0, hub: own - 6.0, now: f64::from(t) }
     }
 
     #[test]
@@ -304,7 +329,8 @@ mod tests {
         let (mut worst_step, mut jump) = (0.0f32, 0.0f32);
         for k in 0..60 {
             let now = f64::from(k) * f64::from(frame_dt);
-            let at = Moment { own: 9_000.0 + now * 30.0, view: 9_000.0 + now * 30.0 - gap, now };
+            let own = 9_000.0 + now * 30.0;
+            let at = Moment { own, view: own - gap, hub: own - gap, now };
             let caught = k >= 20;
             let src = if caught { on_deck(at.own, at.view) } else { world(at.own) };
             d.reframe(&src, at, &|_, t| Some(fornax(t)));
@@ -327,6 +353,71 @@ mod tests {
         // The body's motion over 8 ticks (up to 2.87 m/s on Fornax), blended over many frames.
         assert!(jump > 0.2 && jump < 2.87 * 8.0 / 30.0 + 0.01, "the switch moved it {jump} m");
         assert!(worst_step < 0.1, "a step of {worst_step} m");
+    }
+
+    /// The throw out of a bay's door, drawn at 60 Hz for `gap` ticks between the clocks, the pilot's
+    /// launch watched from the cradle till 3.8 s after (`launch` false: as though it weren't): in the
+    /// door's own frame as drawn, how far across it the suit goes while it's by it and how fast
+    /// (m, m/s); and the slowest and fastest the drawn hub turns, against real time.
+    fn thrown(gap: f64, launch: bool) -> (f32, f32, f64, f64) {
+        use crate::clock::HubClock;
+        use bc_sim::colony::hub::{BAY_LAUNCH_SPEED, BAY_RIDE_LOCAL, bay_pose, bay_ride_rot};
+        let bay = |t: f64| bay_pose(37, t.floor() as u32, t.fract() as f32);
+        let body = Body::Bay(37);
+        let (t0, dt) = (9_000.0f64, 1.0 / 60.0f32);
+        let from = bay(t0).to_world(BAY_RIDE_LOCAL);
+        let v0 = bay(t0).point_vel(from) - Vec3::X * BAY_LAUNCH_SPEED;
+        let (mut d, mut hub) = (Drawn::default(), HubClock::default());
+        d.cut();
+        let (mut across, mut slid, mut slow, mut fast) = (0.0f32, 0.0f32, 1.0f64, 1.0f64);
+        let mut prev: Option<(Vec3, f64)> = None;
+        for k in -60..600 {
+            let own = t0 + f64::from(k) * 0.5;
+            let view = own - gap;
+            let watched = launch && k < 228;
+            let at =
+                Moment { own, view, hub: hub.at(watched, own, view, dt), now: 300.0 + f64::from(k) / 60.0 };
+            let riding = own < t0;
+            let src = if riding {
+                let b = bay(at.of(body));
+                let pos = b.to_world(BAY_RIDE_LOCAL);
+                let ground = GroundPose { body, aloft: false, up: Vec3::Y, rel_vel: Vec3::ZERO, height: 9.1 };
+                OwnPose { rot: b.rot * bay_ride_rot(), ground: Some(ground), ..pose(pos, b.point_vel(pos)) }
+            } else {
+                let s = ((own - t0) / 30.0) as f32;
+                OwnPose { rot: bay(t0).rot * bay_ride_rot(), ..pose(from + v0 * s, v0) }
+            };
+            d.reframe(&src, at, &|_, t| Some(bay(t)));
+            let v = d.draw(at, &src, true, dt, 1.0, riding.then(|| bay(at.of(body)).rot));
+            let local = bay(at.of(body)).to_local(v.pos);
+            if let Some((was, turned)) = prev {
+                if local.x > -40.0 {
+                    across = across.max(local.z.abs());
+                    slid = slid.max((local.z - was.z).abs() / dt);
+                }
+                let rate = (at.hub - turned) / f64::from(dt) / 30.0;
+                (slow, fast) = (slow.min(rate), fast.max(rate));
+            }
+            prev = Some((local, at.hub));
+        }
+        (across, slid, slow, fast)
+    }
+
+    /// Thrown out of its door, a suit is drawn going straight out of it: the hub turns on the suit's
+    /// own clock while its launch is watched, then eases back to everyone else's, never stopping.
+    #[test]
+    fn a_launch_is_drawn_straight_out_of_its_door() {
+        for gap in [6.0, 9.0, 12.0] {
+            // On the view clock throughout, it slid 8 m or more off the middle of its door, 20 m wide, as
+            // it went: into the doorpost, or past it.
+            let (across, slid, ..) = thrown(gap, false);
+            println!("{gap} ticks between the clocks: {across:.1} m across at {slid:.0} m/s unwatched");
+            assert!(across > 7.0 && slid > 30.0, "{across} m at {slid} m/s");
+            let (across, slid, slow, fast) = thrown(gap, true);
+            println!("  watched: {across:.2} m at {slid:.1} m/s, the hub turning at {slow:.2} to {fast:.2}");
+            assert!(across < 1.0 && slid < 3.0, "{across} m across at {slid} m/s");
+            assert!(slow > 0.8 && fast < 1.01, "the hub turns at {slow} to {fast} of real time");
+        }
     }
 
     #[test]
