@@ -136,7 +136,7 @@ pub const BINDINGS: &[Binding] = &[
     b(Group::Flight, "R", "RCS: fast turns, burning propellant (shooter controls turn on it by themselves)"),
     b(Group::Flight, "V", "Flight assist on/off (off: fully Newtonian; shooter controls: hold V)"),
     b(Group::Flight, "Tab / mouse wheel", "Camera: the cockpit (first person) or the chase camera"),
-    b(Group::Flight, "K", "In the cockpit: the framed monitors, or the holo cockpit (see-through all round)"),
+    b(Group::Flight, "K", "In the cockpit: its canopy and dash, or the holo cockpit (see-through all round)"),
     b(Group::Flight, "Alt (held)", "In the cockpit: look round from the seat (the aim stays)"),
     b(
         Group::Flight,

@@ -1,21 +1,22 @@
-//! The cockpit, from the pilot's seat (the first-person view, the default): `bc_model::cockpit`'s
-//! frame of monitors hung on the camera, round the panoramic view of space, and the pilot's hands'
-//! grips, which move with the stick. The holo cockpit (K) turns it see-through all round: the frame
-//! goes, and the monitors hang in the air as holograms.
+//! The cockpit, from the pilot's seat (the first-person view, the default): `bc_model::cockpit`'s open
+//! canopy hung on the camera, the world across the view over its one low dash. The holo cockpit (K)
+//! turns it see-through: the frame goes, and the dash's screens hang in the air as holograms.
 //!
-//! - It's on its own render layer ([`LAYER`]) with its own light, the monitors' glow: the Sun and
+//! - It's on its own render layer ([`LAYER`]) with its own light, the screens' glow: the Sun and
 //!   the battle's lights are outside, and don't reach in.
-//! - Its monitors show the instruments (`hud`), which the UI draws into one texture while the
-//!   cockpit is in view (by a camera of its own, [`Cockpit::screen_camera`]); each monitor shows its
+//! - It keeps its place in the view whatever the camera's field of view (its own setting, a boost's
+//!   widening), and draws its ends in where the view is narrower than it was laid out for.
+//! - Its screens show the instruments (`instruments`), which the UI draws into one texture while the
+//!   cockpit is in view (by a camera of its own, [`Cockpit::screen_camera`]); each screen shows its
 //!   region of it.
-//! - The radar sphere at the bottom holds its bearings in space as the suit turns, with a blip for
+//! - The radar sphere in the dash holds its bearings in space as the suit turns, with a blip for
 //!   every suit round about and every missile.
 //! - The frame lags a touch behind the view as the suit accelerates, so G is felt as well as read;
-//!   a hit flickers the monitors (with flashing effects on), and with the head's main camera gone
+//!   a hit flickers the screens (with flashing effects on), and with the head's main camera gone
 //!   they go grey with static.
-//! - The monitors are glass in the HUD's look (`docs/UI.md`, `shaders/monitor.wgsl`), and power on
+//! - The screens are glass in the HUD's look (`docs/UI.md`, `shaders/monitor.wgsl`), and power on
 //!   as the cockpit comes into view, a line sweeping down each. A warm light from overhead picks out
-//!   the frame's edges against the monitors' cold glow.
+//!   the frame's edges against their cold glow.
 
 use bc_model::cockpit::{self, TEXTURE};
 use bc_proto::snapshot::ent_flags;
@@ -45,9 +46,9 @@ const RADAR_RANGE: f32 = 3_000.0;
 const BLIPS: usize = 32;
 /// The monitors' glow at space's exposure (`sky::EV100`), lm: brighter or dimmer as the camera's
 /// exposure is (the colony's runs from its night's to its noon's), so the frame reads alike.
-const GLOW_LM: f32 = 3.0e5;
+const GLOW_LM: f32 = 0.7e5;
 /// The warm light overhead, as a share of the glow.
-const RIM_SHARE: f32 = 0.35;
+const RIM_SHARE: f32 = 0.3;
 
 /// The glass's tint: the HUD's cyan, linear.
 fn glass_tint() -> Vec3 {
@@ -82,10 +83,9 @@ pub struct MonitorMaterial {
     pane: Vec4,
 }
 
-/// How much of the world behind a monitor's glass it hides: the framed cockpit's panes are dark
-/// enough to read over a sunlit hull, the holo cockpit's barely there. What they show is lit over it
-/// either way.
-const PANE: f32 = 0.6;
+/// How much of what's behind a screen's glass it hides: all of the dash it's let into, and with the holo
+/// cockpit hardly any of the world. What it shows is lit over it either way.
+const PANE: f32 = 0.92;
 const HOLO_PANE: f32 = 0.1;
 
 impl Material for MonitorMaterial {
@@ -128,11 +128,10 @@ pub struct Cockpit {
     /// The monitors as holograms (the holo cockpit), and the faces that show one or the other.
     holo: Handle<MonitorMaterial>,
     faces: Vec<Entity>,
-    /// The grips (left, right), where they rest, and how far each is pushed now (radians: x
-    /// forward, z to the side).
-    grips: [(Entity, Transform); 2],
-    push: [Vec2; 2],
     radar: Entity,
+    /// The radar sphere's radius, m, and how far below the sight it stands, radians.
+    radius: f32,
+    radar_low: f32,
     blips: Vec<Entity>,
     blip_looks: [Handle<StandardMaterial>; 4],
     /// The frame's lag behind the view (m, camera space), and its rate.
@@ -258,24 +257,6 @@ pub fn setup_cockpit(
                 .id(),
         );
     }
-    // The grips, in the pilot's hands.
-    let handle = meshes.add(crate::model::mesh(design.grip));
-    let grips = design.grips.map(|at| {
-        let rest = Transform::from_matrix(Mat4::from(at));
-        let e = commands
-            .spawn((
-                Mesh3d(handle.clone()),
-                MeshMaterial3d(surfaces.armour.clone()),
-                HullTag::livery(paint::WHITE, paint::BLUE, paint::RED, 0, 92).tag(),
-                rest,
-                layer(),
-                NotShadowCaster,
-                NotShadowReceiver,
-                ChildOf(root),
-            ))
-            .id();
-        (e, rest)
-    });
     // The monitors' glow, all the light there is in here. Strong enough to read against the
     // exposure set for sunlight outside (and kept so as the exposure changes: `drive_cockpit`).
     let light = commands
@@ -308,9 +289,13 @@ pub fn setup_cockpit(
         .id();
     // The radar: a glass sphere of light, its rings, and blips.
     let r = design.radar.radius;
-    let radar = commands
-        .spawn((Transform::from_translation(design.radar.centre), Visibility::Inherited, ChildOf(root)))
-        .id();
+    // (Low in the view as it is, it would be drawn taller than it's wide: squashed as much, it's round.)
+    let low = (-design.radar.centre.y).atan2(-design.radar.centre.z);
+    let round = Transform::from_translation(design.radar.centre)
+        .with_rotation(Quat::from_rotation_x(-low))
+        .with_scale(Vec3::new(1.0, low.cos(), 1.0));
+    let squash = commands.spawn((round, Visibility::Inherited, ChildOf(root))).id();
+    let radar = commands.spawn((Transform::default(), Visibility::Inherited, ChildOf(squash))).id();
     commands.spawn((
         Mesh3d(meshes.add(Sphere::new(r).mesh().ico(3).expect("ico sphere"))),
         MeshMaterial3d(shocks.add(ShockMaterial::new(Vec3::new(0.08, 0.4, 0.55), 2.6))),
@@ -392,15 +377,25 @@ pub fn setup_cockpit(
         material,
         holo,
         faces,
-        grips,
-        push: [Vec2::ZERO; 2],
         radar,
+        radius: r,
+        radar_low: low,
         blips,
         blip_looks,
         lag: Vec3::ZERO,
         lag_vel: Vec3::ZERO,
         last_vel: None,
     });
+}
+
+/// The scale that keeps the cockpit where it's laid out in the view (`bc_model::cockpit::VIEW`): nearer
+/// or farther by the camera's field of view, and its ends drawn in where the view's narrower.
+fn held_in_view(projection: &Projection) -> Vec3 {
+    let Projection::Perspective(p) = projection else { return Vec3::ONE };
+    let laid_out = (cockpit::FOV * 0.5).to_radians().tan();
+    let near = (laid_out / (p.fov * 0.5).tan()).clamp(0.6, 2.0);
+    let narrow = p.aspect_ratio * cockpit::VIEW.y / cockpit::VIEW.x;
+    Vec3::new(narrow.clamp(0.5, 1.0), 1.0, near)
 }
 
 /// Where a contact goes in the radar sphere (radar space, world-aligned): its bearing, at a
@@ -419,12 +414,13 @@ pub fn radar_point(rel: Vec3, radius: f32) -> Option<Vec3> {
 #[allow(clippy::too_many_arguments)]
 pub fn drive_cockpit(
     time: Res<VisTime>,
+    indoors: Option<Res<crate::hangar::Indoors>>,
     chase: Res<Chase>,
     prefs: Res<ViewPrefs>,
     feed: Res<MissileFeed>,
     mut cockpit: Option<ResMut<Cockpit>>,
     suits: Query<(&SuitDrive, Option<&SuitVisual>)>,
-    cams: Query<(&GlobalTransform, Option<&Exposure>), With<MainCamera>>,
+    cams: Query<(&GlobalTransform, &Projection, Option<&Exposure>), With<MainCamera>>,
     mut lights: Query<&mut PointLight>,
     mut transforms: Query<&mut Transform>,
     mut vis: Query<&mut Visibility>,
@@ -435,7 +431,8 @@ pub fn drive_cockpit(
     mut faces: Query<&mut MeshMaterial3d<MonitorMaterial>>,
 ) {
     let Some(c) = cockpit.as_deref_mut() else { return };
-    let on = Cockpit::shown(&chase);
+    // (Climbing in, and on the way out of the bay, the camera's outside it.)
+    let on = Cockpit::shown(&chase) && !indoors.is_some_and(|i| i.0);
     if let Ok(mut v) = vis.get_mut(c.root) {
         v.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
     }
@@ -473,24 +470,6 @@ pub fn drive_cockpit(
     let Some((own, visual)) = suits.iter().filter(|(d, _)| d.own).min_by_key(|(d, _)| d.in_bay()) else {
         return;
     };
-    // The grips follow the pilot's hands: the left the throttle (forward, back and to the side,
-    // as the thrusters push), the right the stick (toward where the suit is turning to, the aim).
-    let local_aim = own.rot.inverse() * own.aim;
-    let want = [
-        Vec2::new(own.thrust.z * 0.35, -own.thrust.x * 0.3),
-        Vec2::new(-local_aim.y.clamp(-0.6, 0.6) * 0.6, -local_aim.x.clamp(-0.6, 0.6) * 0.6),
-    ];
-    for (k, (e, rest)) in c.grips.iter().enumerate() {
-        c.push[k] += (want[k] - c.push[k]) * (1.0 - (-12.0 * dt).exp());
-        if let Ok(mut tf) = transforms.get_mut(*e) {
-            *tf = rest.mul_transform(Transform::from_rotation(Quat::from_euler(
-                EulerRot::XYZ,
-                -c.push[k].x,
-                0.0,
-                c.push[k].y,
-            )));
-        }
-    }
     // The livery of the suit the pilot sits in.
     let (body, trim, accent, _) = livery(own.frame, own.faction);
     let want = visual
@@ -500,7 +479,7 @@ pub fn drive_cockpit(
     {
         *t = want.tag();
     }
-    let Ok((cam, exposure)) = cams.single() else { return };
+    let Ok((cam, projection, exposure)) = cams.single() else { return };
     let ev = exposure.map_or(crate::sky::EV100, |e| e.ev100);
     for (e, share) in [(c.light, 1.0), (c.rim, RIM_SHARE)] {
         if let Ok(mut l) = lights.get_mut(e) {
@@ -518,7 +497,7 @@ pub fn drive_cockpit(
         _ => Vec3::ZERO,
     };
     c.last_vel = Some(own.vel);
-    let target = (cam_rot.inverse() * acc * -0.0012).clamp_length_max(0.05) * prefs.shake.clamp(0.0, 1.0);
+    let target = (cam_rot.inverse() * acc * -0.0012).clamp_length_max(0.014) * prefs.shake.clamp(0.0, 1.0);
     // In steps of a sixtieth at most: stepped whole, it ran away under 11 fps (w·dt over 2√2 − 2),
     // and the frame and its monitors swung off the screen.
     let w = 9.0;
@@ -536,6 +515,7 @@ pub fn drive_cockpit(
     };
     let rattle = Vec3::new(n(23.0, 0.0), n(19.0, 1.0), n(17.0, 2.0)) * 0.03 * shake;
     if let Ok(mut tf) = transforms.get_mut(c.root) {
+        tf.scale = held_in_view(projection);
         tf.translation = c.lag + rattle;
         tf.rotation =
             Quat::from_euler(EulerRot::YXZ, n(29.0, 3.0) * 0.02 * shake, n(31.0, 4.0) * 0.02 * shake, 0.0);
@@ -551,9 +531,10 @@ pub fn drive_cockpit(
     }
     // The radar holds its bearings in space: undo the view's turn.
     if let Ok(mut tf) = transforms.get_mut(c.radar) {
-        tf.rotation = cam_rot.inverse();
+        // (And its stand's own turn.)
+        tf.rotation = Quat::from_rotation_x(c.radar_low) * cam_rot.inverse();
     }
-    let radius = 0.17;
+    let radius = c.radius;
     let mut shown = 0;
     let mut place = |at: Vec3, look: usize, shown: &mut usize| {
         let Some(&e) = c.blips.get(*shown) else { return };

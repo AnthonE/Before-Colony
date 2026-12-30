@@ -52,6 +52,11 @@ impl LaunchShot {
         self.t(now).is_some()
     }
 
+    /// The shot has the view: it's not yet halfway to handing over to the pilot's.
+    pub fn holds(&self, now: f64) -> bool {
+        self.active(now) && self.handover(now) < 0.5
+    }
+
     /// How far the shot has handed over to the chase camera at `now`, 0..1.
     fn handover(&self, now: f64) -> f32 {
         let Some(since) = self.since else { return 1.0 };
@@ -182,6 +187,7 @@ pub fn publish_launch_shot(
         shot.off = Some(shot.off.unwrap_or(0.0).max(off));
     }
     dev.set("launch_shot", on);
+    dev.set("launch_holds", shot.holds(crate::net::now_s()));
     dev.set("launch_shots", shot.count);
     dev.set("launch_off", shot.off.map_or(-1.0, f64::from));
 }

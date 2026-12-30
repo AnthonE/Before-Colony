@@ -7,7 +7,7 @@ use crate::dev_hooks::{DevHooksPlugin, publish_game};
 use crate::echo::EchoPlugin;
 use crate::fx::{FxState, setup_fx, update_fx, update_fx_lights};
 use crate::gfx::{Gfx, GfxPlugin};
-use crate::hud::{setup_hud, show_hud, update_hud, update_marks, update_panels, update_spread_ring};
+use crate::hud::{setup_hud, show_hud, update_caution, update_hud, update_marks, update_spread_ring};
 use crate::input::{Aim, Controls, read_input};
 use crate::instruments::place_instruments;
 use crate::net::{LaunchConfigRes, NetPlugin, drive, game_client, start_net_loop};
@@ -96,6 +96,9 @@ pub fn run() {
             .init_resource::<Controls>()
             .init_resource::<Aim>()
             .init_resource::<crate::instruments::Readings>()
+            .init_resource::<crate::instruments::Scales>()
+            .init_resource::<crate::sight::SightAt>()
+            .init_resource::<crate::sight::FocusAt>()
             .init_resource::<Ui>()
             .init_resource::<UiCmds>()
             .init_resource::<PointerRes>()
@@ -171,15 +174,21 @@ pub fn run() {
                 Update,
                 (
                     show_hud,
-                    (update_hud, crate::hud::update_vitals, crate::instruments::update_instruments).chain(),
+                    update_hud,
                     update_spread_ring,
                     crate::hud::update_hit_marker,
                     crate::hud::update_horizon,
                     update_marks,
-                    update_panels,
-                    (place_instruments, crate::instruments::fit_instruments).chain(),
+                    update_caution,
                     crate::map::update_objectives,
-                    crate::map::place_objective,
+                    // What they've read off the suit, drawn: on the dash, and round the sight.
+                    (
+                        place_instruments,
+                        crate::instruments::update_instruments,
+                        crate::sight::update_sight,
+                        crate::instruments::fit_instruments,
+                    )
+                        .chain(),
                     crate::chart::chart_input,
                     crate::chart::nav_key,
                     crate::chart::track_course,
@@ -200,7 +209,8 @@ pub fn run() {
                 crate::hud::keep_clear_of_panels
                     .in_set(Vis::Hud)
                     .after(update_hud)
-                    .after(crate::map::place_objective)
+                    .after(crate::map::update_objectives)
+                    .after(crate::sight::update_sight)
                     .after(crate::chart::show_course),
             )
             .add_systems(

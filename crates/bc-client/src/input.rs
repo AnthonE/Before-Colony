@@ -18,7 +18,7 @@
 //! | V | flight assist on/off · Z the Orrery on/off |
 //! | G / B / T / J | grab on/off, stow what's in hand, throw it, jettison the hold |
 //! | Tab, mouse wheel | the cockpit (the default) or the chase camera (wheel in: the cockpit, out: chasing) |
-//! | K | in the cockpit: the framed monitors or the holo cockpit, see-through all round |
+//! | K | in the cockpit: its canopy and dash or the holo cockpit, see-through all round |
 //! | Alt (held) | in the cockpit: look round from the seat; the aim stays (`Aim::look`) |
 //! | M | the chart: the sector and Earth-Moon space in 3D, the objectives, courses (`chart.rs`) |
 //! | N | the auto-nav on/off: flies the chart's course (`chart.rs`) |
@@ -70,7 +70,7 @@ const SENSITIVITY: f32 = 0.0022;
 const STAND_UP: i8 = 64;
 const _: () = assert!(STAND_UP >= STAND_LEVEL && STAND_UP < bc_sim::ground::JUMP_LEVEL);
 
-/// In the cockpit, switches between its framed monitors and the holo cockpit (see-through all round).
+/// In the cockpit, switches between its canopy and dash and the holo cockpit (see-through all round).
 pub const HOLO_KEY: KeyCode = KeyCode::KeyK;
 /// Switches the flight camera between the chase camera and the cockpit.
 pub const CAMERA_KEY: KeyCode = KeyCode::Tab;
@@ -340,7 +340,7 @@ pub fn toggle_camera(
         ui.toast(if settings.0.cockpit_holo {
             "HOLO COCKPIT: the frame see-through all round (hold Alt to look round)"
         } else {
-            "COCKPIT: the framed monitors"
+            "COCKPIT: the canopy and the dash"
         });
     }
 }

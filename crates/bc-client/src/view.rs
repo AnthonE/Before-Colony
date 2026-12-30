@@ -254,7 +254,7 @@ pub struct ViewPrefs {
     pub shake: f32,
     /// Flying from the cockpit (first person) rather than the chase camera.
     pub cockpit: bool,
-    /// The cockpit see-through all round (the holo cockpit) rather than its framed monitors.
+    /// The cockpit see-through all round (the holo cockpit) rather than its canopy and dash.
     pub holo: bool,
     /// Full-screen flicker and flashes are allowed (off for photosensitive pilots).
     pub flashing: bool,

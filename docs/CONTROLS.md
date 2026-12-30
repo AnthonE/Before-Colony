@@ -81,7 +81,7 @@ simulator's handling.
 
 The cockpit is the default view: the pilot sits in the suit. Tab, or the mouse wheel (in for the
 cockpit, out to chase), switches between the chase camera and the cockpit. K switches the cockpit
-between its framed monitors (the default) and the holo cockpit, which turns the frame see-through
+between its canopy and dash (the default) and the holo cockpit, which turns the frame see-through
 for a view all round, and holding Alt looks round from the seat without moving the aim. The choices
 are settings, so the next sortie starts in the same view.
 
