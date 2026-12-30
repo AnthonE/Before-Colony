@@ -12,11 +12,11 @@ use serde::{Deserialize, Serialize};
 use crate::catalogue::{
     MUNITIONS_ITEM, PROPELLANT_ITEM, Station, munitions_per_load, propellant_item, recipe, value, worth,
 };
-use crate::debrief::{Debrief, Line, stores_worth};
+use crate::debrief::{Debrief, Harm, Line, stores_worth};
 use crate::exchange::{Exchange, Side};
 use crate::fab::{MAX_JOBS, Works};
 use crate::faults::{Faults, overhaul_cost};
-use crate::item::{Item, Material, Ore, is_line, part_name};
+use crate::item::{Item, Material, Ore, is_line, part_name, thousands};
 use crate::stores::{PartUnit, Stores};
 use crate::suit::{MODULE_MOUNTS, Slot, Suit, line_of, repair_cost, scrap_yield};
 use bc_sim::content::System;
@@ -97,10 +97,38 @@ pub struct Hangar {
     /// their suit in (`crate::livery`), and what it shows. The server's word, never the client's.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub cosmetics: u32,
+    /// The suit as it launched, while the one that came home is worse for it: what the bay's crew would
+    /// put it back to ([`Hangar::mend`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trim: Option<Suit>,
 }
 
 fn is_zero(n: &u32) -> bool {
     *n == 0
+}
+
+/// The better of a suit and of itself since (of one line): each part as sound as it was in either, with
+/// what hangs on it.
+fn best_of(mut a: Suit, b: &Suit) -> Suit {
+    for part in Part::ALL {
+        let k = part as usize;
+        if a.parts[k].is_none() {
+            a.faults = a.faults.with_part(part, b.faults.of_part(part));
+        }
+        a.parts[k] = a.parts[k].max(b.parts[k]);
+    }
+    for sys in System::ALL {
+        if b.parts[sys.part() as usize].is_some() {
+            a.faults.set(sys, a.faults.level(sys).min(b.faults.level(sys)));
+        }
+    }
+    for m in 0..3 {
+        a.mounts[m] |= b.mounts[m];
+    }
+    for (x, y) in a.modules.iter_mut().zip(b.modules) {
+        *x = x.or(y);
+    }
+    a
 }
 
 /// How a request went: what to tell the pilot.
@@ -328,7 +356,28 @@ impl Hangar {
     /// auxiliary or extended tank, or the part it's on) leaves what no longer fits pumped back to
     /// the stores.
     pub fn strip(&mut self, slot: Slot) -> Done {
+        let before = self.suit().cloned();
         let done = self.strip_off(slot)?;
+        // (What the pilot takes off themselves, the crew don't put back.)
+        if let (Some(trim), Some(before)) = (&mut self.trim, before) {
+            let Bay::Docked { suit: now } = &self.bay else {
+                self.trim = None;
+                return Ok(done);
+            };
+            for p in 0..Part::COUNT {
+                if before.parts[p].is_some() && now.parts[p].is_none() {
+                    trim.parts[p] = None;
+                }
+            }
+            for m in 0..3 {
+                trim.mounts[m] &= now.mounts[m] || !before.mounts[m];
+            }
+            for k in 0..MODULE_MOUNTS {
+                if before.modules[k].is_some() && now.modules[k].is_none() {
+                    trim.modules[k] = None;
+                }
+            }
+        }
         Ok(match self.settle_tank() {
             0 => done,
             kg => format!("{done} · {kg} KG PROPELLANT BACK TO THE STORES"),
@@ -447,6 +496,62 @@ impl Hangar {
             }
         }
         self.strip(Slot::Part { part: Part::Torso })
+    }
+
+    /// What the bay's crew ask to put the suit in the bay back as it launched, CR: what was done to it
+    /// ([`Harm`]), as its sortie's sheet said. 0 with nothing to mend.
+    pub fn mend_cr(&self) -> u64 {
+        match (&self.bay, &self.trim) {
+            (Bay::Docked { suit }, Some(trim)) if trim.line == suit.line => Harm::between(trim, suit).total(),
+            _ => 0,
+        }
+    }
+
+    /// Has the bay's crew put the suit back as it launched, for credits and nothing from the stores: its
+    /// armour, the systems that are worse, and what was shot off it. (A pilot with the materials repairs
+    /// it for less: [`Hangar::repair`].)
+    pub fn mend(&mut self) -> Done {
+        let ask = self.mend_cr();
+        if ask == 0 {
+            self.suit_mut()?;
+            return refuse("there's nothing to mend: it stands as it launched");
+        }
+        if self.credits < ask {
+            return refuse(format!(
+                "mending it is {} CR and you have {}: repair what you can from the stores",
+                thousands(ask),
+                thousands(self.credits)
+            ));
+        }
+        let Some(trim) = self.trim.take() else { return refuse("there's nothing to mend") };
+        let suit = self.suit_mut()?;
+        for part in Part::ALL {
+            let k = part as usize;
+            let Some(was) = trim.parts[k] else { continue };
+            if suit.parts[k].is_none() {
+                suit.faults = suit.faults.with_part(part, trim.faults.of_part(part));
+                for sys in System::ALL.into_iter().filter(|s| s.part() == part) {
+                    suit.wear.reset(sys, suit.line);
+                }
+            }
+            suit.parts[k] = suit.parts[k].max(Some(was));
+        }
+        for sys in System::ALL {
+            if suit.faults.level(sys) > trim.faults.level(sys) && suit.parts[sys.part() as usize].is_some() {
+                suit.faults.set(sys, OK);
+                suit.wear.reset(sys, suit.line);
+            }
+        }
+        for m in 0..3 {
+            if trim.mounts[m] && !suit.mounts[m] {
+                (suit.mounts[m], suit.ammo[m]) = (true, 0);
+            }
+        }
+        for (now, was) in suit.modules.iter_mut().zip(trim.modules) {
+            *now = now.or(was);
+        }
+        self.credits -= ask;
+        Ok(format!("MENDED: AS IT LAUNCHED · {} CR", thousands(ask)))
     }
 
     /// Repairs `part` on the suit in the bay (or every part) as far as the stores allow.
@@ -700,6 +805,14 @@ impl Hangar {
             _ => &out,
         };
         let mut debrief = Debrief::docked(&out, back, &kits_back, home.bounty, ore_worth, salvage_worth);
+        // What the crew would put it back to: as it launched, or as it did before that, if it went out
+        // unmended.
+        let trim = match self.trim.take() {
+            Some(t) if t.line == out.line => best_of(t, &out),
+            _ => out.clone(),
+        };
+        let harmed = Harm::between(&trim, back).total() > 0;
+        self.trim = harmed.then_some(trim);
         self.first_drone(home.bounty, debrief.harm());
         self.drain_sortie_pay(&mut debrief);
         (notes.join(" · "), debrief)
@@ -717,6 +830,7 @@ impl Hangar {
             Bay::Out { suit } => Some(suit),
             _ => None,
         };
+        self.trim = None;
         let mut debrief = Debrief::lost(out.as_ref(), bounty);
         self.first_drone(bounty, 0);
         self.drain_sortie_pay(&mut debrief);
@@ -1139,6 +1253,63 @@ mod tests {
 
     /// A sortie's payout sheet (`debrief`): the ore and salvage at the colony's values, the bounty,
     /// and what it cost, from the suit as it went out and as it came home; a loss writes it off.
+    /// The first sortie, whole: the Board makes the harm good, and that's what the bay's crew ask to put
+    /// the suit back, so a new pilot ends it with their suit as it launched and their pay in hand.
+    #[test]
+    fn the_crew_mend_a_suit_as_it_launched_for_what_the_sheet_says() {
+        let mut h = Hangar::starter();
+        h.fit(FIRST_RIFLE).unwrap();
+        assert_eq!(h.mend_cr(), 0);
+        assert!(h.mend().is_err(), "nothing to mend");
+        let _ = h.launch().unwrap();
+        let Bay::Out { suit: out } = h.bay.clone() else { panic!() };
+        let mut home = home_as(&out);
+        home.bounty = 250;
+        // Home without its legs or its right arm (and the rifle on it), its left arm in rags.
+        home.parts[Part::Legs as usize] = 0.0;
+        home.parts[Part::ArmR as usize] = 0.0;
+        home.parts[Part::ArmL as usize] *= 0.1;
+        let (_, d) = h.came_home_debriefed(&home);
+        assert_eq!(h.suit().unwrap().lacks(), ["RIGHT ARM", "LEGS"]);
+        assert!(d.harm() > 0 && h.mend_cr() == d.harm(), "{} of {d:?}", h.mend_cr());
+        let mended = h.clone();
+        assert_eq!(h.mend().unwrap(), format!("MENDED: AS IT LAUNCHED · {} CR", thousands(d.harm())));
+        let suit = h.suit().unwrap();
+        assert_eq!((suit.parts, suit.mounts, suit.faults), (out.parts, out.mounts, out.faults));
+        assert!(suit.lacks().is_empty() && h.mend_cr() == 0);
+        assert_eq!(h.credits, 2_000 + 250 + FIRST_DRONE_CR, "and their pay in hand");
+        // It launches, its guns loaded again.
+        h.stores.add(MUNITIONS_ITEM, 1_000);
+        assert!(h.launch().is_ok());
+
+        // Without the credits: refused, whole.
+        let mut h = mended.clone();
+        h.credits = d.harm() - 1;
+        let before = h.clone();
+        assert!(h.mend().unwrap_err().contains("repair what you can"));
+        assert_eq!(h, before);
+
+        // Flown again unmended, and home as it went: the crew still know how it stood at first.
+        let mut h = mended.clone();
+        let ask = h.mend_cr();
+        let _ = h.launch().unwrap();
+        let Bay::Out { suit } = h.bay.clone() else { panic!() };
+        let (_, d) = h.came_home_debriefed(&home_as(&suit));
+        assert_eq!((d.harm(), h.mend_cr()), (0, ask));
+
+        // What the pilot repairs themselves, or takes off, isn't asked for.
+        let mut h = mended;
+        h.stores.add(Item::Material(Material::Steel), 10_000);
+        for m in Material::ALL {
+            h.stores.add(Item::Material(m), 10_000);
+        }
+        h.repair(Some(Part::ArmL)).unwrap();
+        let less = h.mend_cr();
+        assert!(less < ask);
+        h.strip(Slot::Part { part: Part::Head }).unwrap();
+        assert_eq!(h.mend_cr(), less, "the head they took off themselves");
+    }
+
     #[test]
     fn a_sortie_is_debriefed() {
         let mut h = Hangar::starter();

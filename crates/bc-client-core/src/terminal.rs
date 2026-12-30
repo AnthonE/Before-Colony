@@ -390,6 +390,9 @@ fn console(v: &HangarView, side: bc_proto::Faction) -> Value {
     let (refit, spares) = refit(v, suit);
     json!({
         "launch": launch,
+        // What it would launch without, and what the crew ask to put it back as it launched, CR.
+        "lacks": suit.lacks(),
+        "mend": v.mend,
         "repairs": repairs,
         "overhauls": overhauls,
         "fits": fits,

@@ -38,6 +38,7 @@ The owner's decisions made before this page are in the area docs that asked for 
 | What's sold and what's only earned | Paint, palettes and decals sold; a suit's frame, parts, credits and anything with stats only earned | `PHASES.md`, "The business" |
 | Paying players from play | Reviewed season prizes from the boards (no wipes but the one at listing) | `PHASES.md`, "The business" |
 | Ducking into the colony's reach mid-fight | Safe at once: no engaged timer yet (Gates and Rust hold an attacker hostile for 5 minutes) | `docs/ROADMAP.md`, "PvP in space" |
+| What the bay's crew charge to put a suit back as it launched | What the payslip said was done to it, at the colony's values, and nothing from the stores. Repairing from the pilot's own stores stays the cheaper way | `bc-econ/src/hangar.rs`, `mend` |
 | Cabs | Three stand each side of every lift, free to take and to leave anywhere, and the whole fare is the driver's | `colony/street.rs`, `cab` |
 | What being stopped at one ◆ costs | A ticket: the fine, and they drive on. From two, the car and whoever's riding go too | `colony/watch.rs`, `TICKET` |
 | PvP under arcade rules | Off: arcade spawns every side together for the combat suites (`--pvp` turns it on) | `crates/bc-server/src/config.rs` |

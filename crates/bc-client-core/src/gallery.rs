@@ -446,6 +446,21 @@ pub fn gallery() -> Gallery {
                 let _ = h.paint(p, own);
             },
         ),
+        suit(
+            "suit-mend",
+            "The suit's console after a hard sortie: no legs or right arm, the left in rags, and what the crew ask to mend it.",
+            "legs",
+            |h| {
+                if let Bay::Docked { suit } = &mut h.bay {
+                    suit.mounts[0] = true;
+                    h.trim = Some(suit.clone());
+                    suit.parts[Part::Legs as usize] = None;
+                    suit.parts[Part::ArmR as usize] = None;
+                    suit.parts[Part::ArmL as usize] = Some(5);
+                    suit.mounts[0] = false;
+                }
+            },
+        ),
         suit("suit-empty", "The suit's console with the gantry empty.", "torso", |h| {
             let _ = h.dismantle();
         }),

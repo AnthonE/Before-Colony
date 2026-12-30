@@ -1011,6 +1011,9 @@ html.front-up #boot { display: none; }
 .refit-launch { display: flex; flex-direction: column; gap: 2px; font-size: var(--t-small); padding-left: var(--s4); border-left: 1px solid var(--hair); color: color-mix(in srgb, var(--white) 75%, transparent); max-width: 34ch; }
 .refit-launch .lbl { color: var(--cyan); }
 .refit-launch.bad, .refit-launch.bad .lbl { color: var(--red); }
+.refit-launch.warn .lbl { color: var(--amber); }
+.refit-mend { display: flex; flex-direction: column; gap: 2px; font-size: var(--t-small); color: color-mix(in srgb, var(--white) 75%, transparent); }
+.refit .refit-top .refit-mend .cap { margin-right: var(--s2); color: #14181f; border-color: rgba(20, 24, 31, 0.6); background: none; }
 .refit-totals { margin-left: auto; display: flex; gap: var(--s5); }
 .refit-totals > div { display: flex; flex-direction: column; align-items: flex-end; }
 .refit-totals b { font-weight: normal; font-size: 24px; color: var(--white); line-height: 1.1; }

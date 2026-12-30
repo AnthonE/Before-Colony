@@ -187,6 +187,11 @@ impl HangarState {
         }
     }
 
+    /// Whether a suit stands in the bay as it launched, nothing for the crew to mend.
+    pub fn sound(&self) -> bool {
+        self.view.as_ref().is_some_and(|v| matches!(v.bay, Bay::Docked { .. }) && v.mend == 0)
+    }
+
     /// The pilot's standing with the colony, as the Charter Board last told it.
     pub fn standing(&self) -> u64 {
         self.charter.as_ref().map_or(0, |c| c.standing)

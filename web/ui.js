@@ -1074,6 +1074,8 @@
     show(use, playing && !!v.prompt && v.panel === "none" && !v.help);
     // A terminal: opened on the tab of the one used; the book stops coming when it closes.
     const termOpen = playing && v.panel === "terminal";
+    // Stepped away from: the suit's console opens on what needs doing first again.
+    if (!termOpen && !$("terminal").classList.contains("hidden")) suitSlot = "";
     show($("terminal"), termOpen);
     if (termOpen && !terminalShown) {
       terminalShown = true;
@@ -1731,7 +1733,7 @@
           rows: [],
           about: `Nothing on the ${esc(partName(p))}: what it carries (${inside.map((x) => esc(x.name)).join(", ") || "nothing inside"}) is missing, and so is whatever hangs on it.`,
           act: fits.has(item) ? ["FIT", { act: "fit", item }] : null,
-          notes: fits.has(item) ? [] : [`No ${esc(lineName)} ${esc(partName(p))} in the stores: make one at the fabricator, or buy one at the Exchange.`],
+          notes: fits.has(item) ? [] : [`${con.mend ? "The crew put it back with the rest (M). Or yourself: no" : "No"} ${esc(lineName)} ${esc(partName(p))} in the stores, so make one at the fabricator, or buy one at the Exchange.`],
         });
       }
       if (spare) {
@@ -1967,15 +1969,21 @@
     suitPick[pickKey] = chosen?.key;
     const st = con.stats || {};
 
-    // The top: the suit, whether it would launch (and without its main weapon), and its totals.
-    const unarmed = line?.mounts?.[0] && !suit.mounts[0] ? line.mounts[0] : null;
+    // The top: the suit, whether it would launch (and without what), what mending it takes, and its
+    // totals.
+    const lacks = con.lacks || [];
+    const mend = con.mend || 0;
     let out = `<div class="refit"><header class="refit-top">` +
       `<div class="refit-name"><span class="lbl">SUIT MAINTENANCE</span><b>${esc((line?.name || suit.line).toUpperCase())}</b><span class="des">${esc(line?.designation || "")}${line?.lodestar ? " · LODESTAR" : ""}</span></div>` +
       (con.launch
         ? `<div class="refit-launch bad"><span class="lbl">NOT READY TO LAUNCH</span>${esc(con.launch)}</div>`
-        : unarmed
-          ? `<div class="refit-launch bad"><span class="lbl">NO ${esc(unarmed.name.toUpperCase())} ON IT</span>it would launch without one</div>`
-          : `<div class="refit-launch"><span class="lbl">READY TO LAUNCH</span>board at the cockpit hatch (E), up the stairs</div>`) +
+        : lacks.length
+          ? `<div class="refit-launch bad"><span class="lbl">NO ${esc(lacks.join(", "))} ON IT</span>it would launch without</div>`
+          : mend
+            ? `<div class="refit-launch warn"><span class="lbl">DAMAGED</span>it would launch as it stands</div>`
+            : `<div class="refit-launch"><span class="lbl">READY TO LAUNCH</span>board at the cockpit hatch (E), up the stairs</div>`) +
+      // The crew's one job: back as it launched, at the payslip's price.
+      (mend ? `<div class="refit-mend">${button(`${cap("M")}MEND IT ALL · ${fmt(mend)} CR`, { act: "mend" }, "primary")}<span>${mend > v.credits ? `you have ${fmt(v.credits)} CR` : "the crew put it back as it launched"}</span></div>` : "") +
       `<div class="refit-totals">` +
       [["MASS", `${((st.mass_kg || 0) / 1000).toFixed(1)}`, "t"], ["DELTA-V", fmt(Math.round(st.delta_v || 0)), "m/s"], ["ACCEL", (st.accel_g || 0).toFixed(1), "g"], ["DAMAGE TAKEN", `×${(st.armour || 0).toFixed(2)}`, ""]]
         .map(([k, n, u]) => `<div><span class="lbl">${k}</span><b>${n}</b><span class="u">${u}</span></div>`).join("") +
@@ -2049,7 +2057,7 @@
   }
 
   // The console's keys: 1-9 a slot, ↑↓ a card, ←→ the equipment's mount, Enter the card's one
-  // thing to do. Only with its tab open, and not while typing.
+  // thing to do, M the crew's mending. Only with its tab open, and not while typing.
   function suitKey(e) {
     if (tab !== "suit" || !suitViewOn || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return false;
     const cards = [...document.querySelectorAll("#term-body .rc")];
@@ -2065,6 +2073,9 @@
       suitMount = (suitMount + (e.key === "ArrowRight" ? 1 : n - 1)) % Math.max(1, n);
     } else if (e.key === "Enter") {
       document.querySelector("#term-body .refit-detail button.primary")?.click();
+      return true;
+    } else if (e.key === "m" || e.key === "M") {
+      document.querySelector("#term-body .refit-mend button")?.click();
       return true;
     } else {
       return false;
@@ -2447,6 +2458,9 @@
         return;
       case "repair":
         ask(d.part ? { t: "repair", part: d.part } : { t: "repair" });
+        return;
+      case "mend":
+        ask({ t: "mend" });
         return;
       case "overhaul":
         ask(d.part ? { t: "overhaul", part: d.part } : { t: "overhaul" });

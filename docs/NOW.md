@@ -204,3 +204,4 @@ closed them:
 | fh-fare (people hailing at the kerb, marked), fh-law (the first car is a cab, and nobody's crime) | "Cabs to take and fares to find", 2026-12-29 |
 | fh-wake (the first view: the lifts' squares dressed, the First Argo on Hub Gate's) | "The First Argo", 2026-12-30 |
 | peers-p0 (the objective's next door marked in the view on foot: the town, the bay, Bay Row) | "The way through the bay, marked", 2026-12-30 |
+| fh-mend (home, paid and mended: the bay's crew put the suit back in one step) | "The crew mend it", 2026-12-30 |

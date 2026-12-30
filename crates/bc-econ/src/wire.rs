@@ -44,6 +44,8 @@ pub enum Request {
         #[serde(default, with = "opt_part")]
         part: Option<Part>,
     },
+    /// Have the bay's crew put the suit back as it launched, for credits (`Hangar::mend`).
+    Mend,
     /// Restore the damaged and failed systems inside a part (none: every part) as far as the
     /// stores allow.
     Overhaul {
@@ -627,6 +629,13 @@ pub struct HangarView {
     /// The cosmetics the pilot's wallet holds (`Hangar::cosmetics`): what the console may offer.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub cosmetics: u32,
+    /// What the bay's crew ask to put the suit back as it launched, CR (`Hangar::mend_cr`).
+    #[serde(default, skip_serializing_if = "none_owed")]
+    pub mend: u64,
+}
+
+fn none_owed(cr: &u64) -> bool {
+    *cr == 0
 }
 
 impl HangarView {
@@ -659,6 +668,7 @@ impl HangarView {
             bay: h.bay.clone(),
             jobs,
             cosmetics: h.cosmetics,
+            mend: h.mend_cr(),
         }
     }
 }
@@ -722,6 +732,7 @@ pub fn apply(
         Request::Strip { slot } => hangar.strip(*slot),
         Request::Dismantle => hangar.dismantle(),
         Request::Repair { part } => hangar.repair(*part),
+        Request::Mend => hangar.mend(),
         Request::Overhaul { part } => hangar.overhaul(*part),
         Request::Scrap { item } => hangar.scrap(*item),
         Request::Fuel { grade } => hangar.fuel(*grade),
@@ -922,6 +933,7 @@ mod tests {
                 Request::Strip { slot: Slot::Mount { mount: 2 } },
             ),
             (r#"{"t":"repair"}"#, Request::Repair { part: None }),
+            (r#"{"t":"mend"}"#, Request::Mend),
             (r#"{"t":"fuel","grade":"refined"}"#, Request::Fuel { grade: Grade::Refined }),
             (r#"{"t":"fuel","grade":"ultra"}"#, Request::Fuel { grade: Grade::UltraPure }),
             (r#"{"t":"repair","part":"torso"}"#, Request::Repair { part: Some(Part::Torso) }),

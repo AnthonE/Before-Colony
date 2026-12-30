@@ -623,13 +623,10 @@ fn holds_the_bay(seq: Seq, t: f32) -> bool {
 /// What using a place is called on the prompt.
 fn verb(spot: Spot, bay: Option<&Bay>) -> String {
     match (spot, bay) {
-        (Spot::Cockpit, Some(Bay::Docked { suit })) => match suit.weapon_on(0).filter(|_| !suit.mounts[0]) {
-            // (A sortie without it is a short one.)
-            Some(w) => format!(
-                "BOARD & LAUNCH INTO SPACE · NO {} ON IT",
-                bc_econ::Item::Weapon(w).name().to_uppercase()
-            ),
-            None => "BOARD & LAUNCH INTO SPACE".into(),
+        (Spot::Cockpit, Some(Bay::Docked { suit })) => match suit.lacks() {
+            lacks if lacks.is_empty() => "BOARD & LAUNCH INTO SPACE".into(),
+            // (A sortie without them is a short one.)
+            lacks => format!("BOARD & LAUNCH INTO SPACE · NO {} ON IT", lacks.join(", ")),
         },
         (Spot::Cockpit, Some(Bay::Out { .. })) => "COCKPIT: YOUR SUIT IS OUT".into(),
         (Spot::Cockpit, _) => "COCKPIT: THE GANTRY IS EMPTY".into(),
@@ -1689,8 +1686,10 @@ pub fn drive_onfoot(
         });
         let hp =
             g.core.hangar.hurt.as_ref().and_then(|h| h.tag()).map_or(String::new(), |t| format!(" · {t}"));
+        // The suit in the bay, if it came home the worse.
+        let suit = g.core.hangar.view.as_ref().filter(|v| v.mend > 0).map_or("", |_| " · SUIT DAMAGED");
         format!(
-            "BAY {:02} · {} CR{fed}{hp}{heat}{lift}",
+            "BAY {:02} · {} CR{fed}{hp}{suit}{heat}{lift}",
             g.core.hangar.bay,
             thousands(g.core.hangar.credits())
         )

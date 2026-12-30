@@ -77,6 +77,8 @@ pub enum Objective {
     UpToYourSuit = 21,
     /// Come home from a sortie that earned a bounty, and be paid it.
     GetPaid = 22,
+    /// Paid for one, have the suit in the bay as sound as it launched (the bay's crew mend it).
+    Mend = 23,
 }
 
 /// Where an objective is done.
@@ -118,7 +120,7 @@ pub enum Waypoint {
 }
 
 impl Objective {
-    pub const ALL: [Objective; 16] = [
+    pub const ALL: [Objective; 17] = [
         Objective::LandStation,
         Objective::Hide,
         Objective::Mine,
@@ -135,19 +137,21 @@ impl Objective {
         Objective::CarryAFare,
         Objective::UpToYourSuit,
         Objective::GetPaid,
+        Objective::Mend,
     ];
 
     /// Survival's order. The first hour: the street a new pilot wakes in (`docs/FREE_ROAM.md`), a car,
     /// a fare, and up the spoke to the suit; its rifle on it, a drone down (the scout off the dock:
-    /// `bc_sim::sim::scouts`), and home, paid. Then standing at the bay's terminals, out to mine,
+    /// `bc_sim::sim::scouts`), and home, paid, the suit mended for the next. Then standing at the bay's terminals, out to mine,
     /// the ore brought home and sold; then the patrols and their aces.
-    const SURVIVAL: [Objective; 16] = [
+    const SURVIVAL: [Objective; 17] = [
         Objective::TakeACar,
         Objective::CarryAFare,
         Objective::UpToYourSuit,
         Objective::Arm,
         Objective::Bounty,
         Objective::GetPaid,
+        Objective::Mend,
         Objective::Standing,
         Objective::LandStation,
         Objective::Hide,
@@ -161,7 +165,7 @@ impl Objective {
     ];
     /// Arcade's: a pilot launches by the field, in whatever suit they like, among the drones (and
     /// what's the bay's or the town's doesn't show).
-    const ARCADE: [Objective; 16] = [
+    const ARCADE: [Objective; 17] = [
         Objective::Bounty,
         Objective::Mine,
         Objective::Deliver,
@@ -178,6 +182,7 @@ impl Objective {
         Objective::CarryAFare,
         Objective::UpToYourSuit,
         Objective::GetPaid,
+        Objective::Mend,
     ];
 
     pub fn bit(self) -> u32 {
@@ -185,7 +190,7 @@ impl Objective {
     }
 
     /// In the order the rules show them.
-    pub fn order(survival: bool) -> &'static [Objective; 16] {
+    pub fn order(survival: bool) -> &'static [Objective; 17] {
         if survival { &Self::SURVIVAL } else { &Self::ARCADE }
     }
 
@@ -203,7 +208,8 @@ impl Objective {
             | Objective::TakeACar
             | Objective::CarryAFare
             | Objective::UpToYourSuit
-            | Objective::GetPaid => i.survival,
+            | Objective::GetPaid
+            | Objective::Mend => i.survival,
             Objective::Deliver | Objective::Bounty | Objective::FiveDrones => true,
         }
     }
@@ -220,7 +226,11 @@ impl Objective {
             | Objective::FiveDrones
             | Objective::AlmagestAce
             | Objective::GetPaid => Realm::Space,
-            Objective::Sell | Objective::Standing | Objective::Arm | Objective::Siderium => Realm::Bay,
+            Objective::Sell
+            | Objective::Standing
+            | Objective::Arm
+            | Objective::Siderium
+            | Objective::Mend => Realm::Bay,
             Objective::TakeACar | Objective::CarryAFare | Objective::UpToYourSuit => Realm::Town,
         }
     }
@@ -246,6 +256,7 @@ impl Objective {
             Objective::CarryAFare => "CARRY A FARE".into(),
             Objective::UpToYourSuit => "GO UP TO YOUR SUIT".into(),
             Objective::GetPaid => "COME HOME AND GET PAID".into(),
+            Objective::Mend => "MEND YOUR SUIT".into(),
         }
     }
 
@@ -320,6 +331,10 @@ impl Objective {
                 "Your {} stands in your bay up the spoke, worn but yours. E at any spoke lift's door rides up: the radar's LIFT points to the nearest, and Hub Gate's stands over the boulevard.",
                 argo()
             ),
+            Objective::Mend => {
+                "At the suit's console in your bay (E at its feet), M has the crew put it back as it launched, for what the payslip said was done to it. With the materials in your stores you can repair it yourself for less, a part at a time."
+                    .into()
+            }
             Objective::GetPaid => {
                 "The Board pays a bounty as you dock. Come to rest inside the dock's ring of lights and press Enter: the ◆ is on it."
                     .into()
@@ -364,7 +379,7 @@ impl Objective {
         match (self.realm(), self) {
             (Realm::Space, _) => Spot::Cockpit,
             (Realm::Town, _) => Spot::Airlock,
-            (Realm::Bay, Objective::Arm) => Spot::Suit,
+            (Realm::Bay, Objective::Arm | Objective::Mend) => Spot::Suit,
             (Realm::Bay, Objective::Siderium) => Spot::Fabricator,
             // (The Charter Board's contracts are a tab away.)
             (Realm::Bay, _) => Spot::Exchange,
@@ -384,7 +399,8 @@ impl Objective {
             | Objective::TakeACar
             | Objective::CarryAFare
             | Objective::UpToYourSuit
-            | Objective::GetPaid => Waypoint::Dock,
+            | Objective::GetPaid
+            | Objective::Mend => Waypoint::Dock,
             Objective::Bounty | Objective::FiveDrones => Waypoint::Drones,
             Objective::AlmagestAce => Waypoint::Ace,
             Objective::Hermit => Waypoint::Landmark(1),
@@ -449,6 +465,8 @@ pub struct ObjectiveInput {
     pub fares: u32,
     /// Sorties this session that paid a bounty (`HangarState::bounties`).
     pub bounties: u32,
+    /// The suit stands in the bay with nothing for the crew to mend (`HangarState::sound`).
+    pub sound: bool,
 }
 
 /// What the objectives remember between frames.
@@ -499,6 +517,9 @@ impl Objectives {
         mark(Objective::GetPaid, i.bounties > 0);
         // (Only where there's a town to come up from.)
         mark(Objective::UpToYourSuit, i.here == Here::Bay && Objective::UpToYourSuit.available(i));
+        if *done & Objective::GetPaid.bit() != 0 && i.sound && i.here == Here::Bay {
+            *done |= Objective::Mend.bit();
+        }
         if *downed >= 1 {
             *done |= Objective::Bounty.bit();
         }
@@ -516,7 +537,9 @@ impl Objectives {
     /// else is open (a pilot who went straight up the spoke isn't sent back down for a car).
     pub fn current(done: u32, i: &ObjectiveInput) -> Option<Objective> {
         let order = Objective::order(i.survival);
-        let open = |o: &Objective| done & o.bit() == 0 && o.available(i);
+        // (Nothing to mend before there's been a sortie to be paid for.)
+        let paid = done & Objective::GetPaid.bit() != 0;
+        let open = |o: &Objective| done & o.bit() == 0 && o.available(i) && (paid || *o != Objective::Mend);
         let space = |o: &Objective| o.realm() == Realm::Space;
         let elsewhere = |o: &Objective| o.realm() == Realm::Town && i.here != Here::Town;
         let shown = match i.here {
@@ -627,13 +650,14 @@ mod tests {
     }
 
     /// The first hour, waking to paid.
-    const HOUR: [Objective; 6] = [
+    const HOUR: [Objective; 7] = [
         Objective::TakeACar,
         Objective::CarryAFare,
         Objective::UpToYourSuit,
         Objective::Arm,
         Objective::Bounty,
         Objective::GetPaid,
+        Objective::Mend,
     ];
 
     #[test]
@@ -642,7 +666,7 @@ mod tests {
         assert_eq!(all.count_ones() as usize, Objective::ALL.len());
         // The bits never move: old settings keep their meanings (the retired city's are left empty).
         let kept: Vec<u32> = Objective::ALL.iter().map(|o| o.bit().trailing_zeros()).collect();
-        assert_eq!(kept, [0, 1, 2, 3, 4, 5, 6, 9, 13, 14, 16, 18, 19, 20, 21, 22]);
+        assert_eq!(kept, [0, 1, 2, 3, 4, 5, 6, 9, 13, 14, 16, 18, 19, 20, 21, 22, 23]);
         for survival in [true, false] {
             let order = Objective::order(survival);
             assert_eq!(bits(order), all);
@@ -705,7 +729,8 @@ mod tests {
             done |= space.bit();
         }
         assert_eq!(Objectives::current(done, &i), Some(Objective::Arm));
-        assert_eq!(Objectives::current(done | Objective::Arm.bit(), &i), Some(Objective::Standing));
+        let ready = done | bits(&[Objective::Arm, Objective::Mend]);
+        assert_eq!(Objectives::current(ready, &i), Some(Objective::Standing));
         assert!(Objective::Standing.how_from(true, Here::Space).starts_with("Home first: dock at the ◆. "));
     }
 
@@ -764,9 +789,9 @@ mod tests {
     }
 
     /// The first hour in its order, from the bay: the rifle on the suit, out to the drone, and home,
-    /// paid (`docs/NOW.md`).
+    /// paid, and the suit mended (`docs/NOW.md`).
     #[test]
-    fn the_first_hour_goes_arm_launch_down_a_drone_and_home_to_be_paid() {
+    fn the_first_hour_goes_arm_launch_down_a_drone_home_to_be_paid_and_mended() {
         let (mut o, mut done, mut downed) = (Objectives::default(), bits(&HOUR[..2]), 0u32);
         let (bay, out) = (in_bay(flying(true)), flying(true));
         assert_eq!(o.step(&mut done, &mut downed, &bay), Some(Objective::Arm));
@@ -779,8 +804,20 @@ mod tests {
         let kill = |i| ObjectiveInput { drone_kills: 1, ..armed(i) };
         assert_eq!(o.step(&mut done, &mut downed, &kill(out)), Some(Objective::GetPaid));
         let paid = ObjectiveInput { bounties: 1, ..kill(bay) };
-        assert_eq!(o.step(&mut done, &mut downed, &paid), Some(Objective::Standing));
+        // Paid, the suit the worse for it: mended, at its console.
+        assert_eq!(o.step(&mut done, &mut downed, &paid), Some(Objective::Mend));
+        assert_eq!(Objective::Mend.spot(), Spot::Suit);
+        let mended = ObjectiveInput { sound: true, ..paid };
+        assert_eq!(o.step(&mut done, &mut downed, &mended), Some(Objective::Standing));
         assert_eq!(done, bits(&HOUR));
+        // One who came home without a scratch has nothing to mend.
+        let (mut o, mut done, mut downed) = (Objectives::default(), bits(&HOUR[..5]), 1u32);
+        assert_eq!(o.step(&mut done, &mut downed, &mended), Some(Objective::Standing));
+        // And a sound suit isn't a job done before there's been a payday.
+        let (mut o, mut done, mut downed) = (Objectives::default(), bits(&HOUR[..3]), 0u32);
+        let fresh = ObjectiveInput { sound: true, ..bay };
+        assert_eq!(o.step(&mut done, &mut downed, &fresh), Some(Objective::Arm));
+        assert_eq!(done & Objective::Mend.bit(), 0);
     }
 
     /// After the first hour, on foot in the bay: standing at its terminals, out to mine, and home to

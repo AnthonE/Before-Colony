@@ -793,6 +793,7 @@ held at the edge of the view while it's off it.
 | ARM YOUR SUIT (survival) | every weapon mount of the bay's suit filled (the worn Argo's beam rifle is in the stores, not on it) | in the bay, the suit's console; flying, the dock |
 | DOWN A DRONE | a drone downed (survival: the scout off the dock, below) | the nearest drone in sight, else their patrols over the field |
 | COME HOME AND GET PAID (survival) | a sortie home, or lost, with a bounty on its sheet | the dock |
+| MEND YOUR SUIT (survival) | paid for a sortie, the suit in the bay as sound as it launched | in the bay, the suit's console |
 | EARN STANDING WITH THE COLONY (survival) | standing above 0: a delivery to one of the colony's contracts or a great work | flying, the dock |
 | LAND ON FORNAX | standing on it | Fornax |
 | HIDE IN THE AFT WELL | hidden in it (the server's word) | the Aft Well |
@@ -1156,8 +1157,10 @@ a bounty on it (1,500 to 4,000 CR).
   that ends, docked or lost, comes with its payout sheet under the news, and line by line in the
   terminals' log. What it earned: the bounties, the hold's ore and what was in hand, at the
   colony's values. What it cost: the propellant burnt, the rounds fired (or lost with their mount),
-  what the rack used, what the armour that came home takes to repair, and the parts, weapons and
-  equipment shot off; a suit lost is written off whole. Then the net: a sortie that earns 2,000 in
+  what the rack used, what the armour and the systems that came home worse take to put right, and the
+  parts, weapons and equipment shot off; a suit lost is written off whole. The bay's crew put the suit
+  back as it launched for that same sum (M at its console, `Hangar::mend`), however many sorties it's
+  gone unmended; a pilot with the materials repairs it for less. Then the net: a sortie that earns 2,000 in
   bounties and comes home with 2,500 of armour to mend lost money. The Charter Board's pay for the
   sortie is on it among the earnings: a patrol flown (`PATROL #3`) and an ace's bounty (`ACE
   LYRA`), each with ` · AT THE BOARD` when it waits at its desk. They count in the net.
