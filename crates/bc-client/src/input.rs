@@ -185,7 +185,8 @@ impl Controls {
         let lift = if self.standing_up && self.thrust.y == 0.0 { STAND_UP } else { q(self.thrust.y) };
         InputCmd {
             aim,
-            thrust: [q(self.thrust.x), lift, q(self.thrust.z)],
+            // (The suit's own x is to its left: it faces +z with y up. The pilot's keys say right.)
+            thrust: [q(-self.thrust.x), lift, q(self.thrust.z)],
             roll: q(self.roll),
             buttons,
             lock_target: lock.unwrap_or(NO_SLOT),

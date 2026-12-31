@@ -69,6 +69,23 @@ test("title, launch, menu, reconnect, disconnect", async ({ page, request }, inf
   );
   await wait("a sound", "window.__bc?.audio_started > 0");
 
+  // W flies ahead and D strafes to the right of it, as the view has them (they were once swapped).
+  const fly = async (key: string) => {
+    const at = async () => String((await bc(page)).pos).split(",").map(Number);
+    const from = await at();
+    await page.keyboard.down(key);
+    await expect.poll(async () => Math.hypot(...(await at()).map((x, i) => x - from[i])), { timeout: 60_000 }).toBeGreaterThan(400);
+    const d = (await at()).map((x, i) => x - from[i]);
+    await page.keyboard.up(key);
+    await expect.poll(async () => (await bc(page)).speed, { timeout: 60_000 }).toBeLessThan(5);
+    return d;
+  };
+  await page.focus("#bc");
+  const ahead = await fly("KeyW");
+  const aside = await fly("KeyD");
+  // (Right is ahead × up, the world's up being y.)
+  expect(aside[0] * -ahead[2] + aside[2] * ahead[0]).toBeGreaterThan(0);
+
   // F1, or ? for keyboards without a function row: the controls sheet, over the world. ? goes to
   // the page only: the game never reads the / under it, so the radio stays shut. (The game says
   // what's shown on its next frame, and it starts in the cockpit, whose pipelines take a software
