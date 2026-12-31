@@ -587,7 +587,8 @@ html.front-up #boot { display: none; }
 .prompt {
   position: fixed;
   left: 50%;
-  top: 76%;
+  /* Inside the ring round the sight: over it are the cautions, then the dash. */
+  top: 60%;
   transform: translateX(-50%);
   color: var(--cyan);
   text-align: center;

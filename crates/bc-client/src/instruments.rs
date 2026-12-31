@@ -82,7 +82,7 @@ const SMALL_TEXT: f32 = 1.45;
 
 /// A text's place and size (px at a scale of 1).
 #[derive(Component, Clone, Copy)]
-pub struct Font(pub Place, pub f32);
+pub struct TextSize(pub Place, pub f32);
 /// A box's place and size (px at a scale of 1; 0 leaves that side as it is), or its least width.
 #[derive(Component, Clone, Copy)]
 pub struct Sized(pub Place, pub Vec2);
@@ -169,7 +169,7 @@ pub fn words(place: Place, font: TextFont, size: f32, color: Color, justify: Jus
     (
         Text::new(""),
         font,
-        Font(place, size),
+        TextSize(place, size),
         TextColor(color),
         SHADOW,
         TextLayout::new(justify, LineBreak::NoWrap),
@@ -439,7 +439,7 @@ pub fn fit_instruments(
     bodies: Query<(&ScreenBody, &ComputedNode)>,
     camera: Query<&Camera, With<MainCamera>>,
     mut scales: ResMut<Scales>,
-    mut texts: Query<(Ref<Font>, &mut TextFont)>,
+    mut texts: Query<(Ref<TextSize>, &mut TextFont)>,
     mut boxes: Query<(Option<Ref<Sized>>, Option<Ref<Least>>, &mut Node), Or<(With<Sized>, With<Least>)>>,
     mut gaps: Query<(Ref<Gap>, &mut Node), (Without<Sized>, Without<Least>, Without<Large>)>,
     mut large: Query<&mut Node, (With<Large>, Without<Sized>, Without<Least>)>,
@@ -532,7 +532,7 @@ pub fn update_instruments(
     scales: Res<Scales>,
     mut nodes: Query<(Option<&ColumnOf>, Option<&RowOf>, &mut Node), Or<(With<ColumnOf>, With<RowOf>)>>,
     mut cells: Query<
-        (Option<&ColumnCell>, Option<&RowCell>, &mut Text, &mut TextColor, &mut Font, &mut Node),
+        (Option<&ColumnCell>, Option<&RowCell>, &mut Text, &mut TextColor, &mut TextSize, &mut Node),
         (Or<(With<ColumnCell>, With<RowCell>)>, Without<ColumnOf>, Without<RowOf>, Without<Word>),
     >,
     mut bars: Query<

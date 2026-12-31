@@ -17,7 +17,7 @@ use bevy::ui_render::prelude::MaterialNode;
 use crate::camera::{Chase, MainCamera};
 use crate::hud::{AMBER, LABEL, RED, UiFont, WHITE};
 use crate::instruments::{
-    Font, Gap, List, Place, Readings, SMALL_VIEW, Word, columns, goal, put, silhouette, table, words,
+    Gap, List, Place, Readings, SMALL_VIEW, TextSize, Word, columns, goal, put, silhouette, table, words,
 };
 use crate::ui_panel::PanelMaterial;
 
@@ -334,7 +334,7 @@ pub fn update_sight(
     camera: Query<&Camera, With<MainCamera>>,
     mut pieces: Query<(&Piece, &mut Node, &mut Visibility, Option<&mut UiTransform>), Without<Say>>,
     rings: Query<(&Piece, &MaterialNode<PanelMaterial>)>,
-    mut said: Query<(&Say, &mut Text, &mut TextColor, &mut Node, &mut Font), Without<Piece>>,
+    mut said: Query<(&Say, &mut Text, &mut TextColor, &mut Node, &mut TextSize), Without<Piece>>,
     mut mats: ResMut<Assets<PanelMaterial>>,
     mut drawn: Local<[Option<(u32, Color, u32)>; 4]>,
 ) {

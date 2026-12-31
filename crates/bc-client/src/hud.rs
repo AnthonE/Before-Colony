@@ -51,7 +51,7 @@ use bevy::ui_render::prelude::MaterialNode;
 
 use crate::camera::{Chase, MainCamera};
 use crate::input::{Aim, Controls};
-use crate::instruments::{Instruments, Readings, spawn_instruments};
+use crate::instruments::{Instruments, Place, Readings, TextSize, spawn_instruments};
 use crate::net::{GameClient, now_s};
 use crate::sight::{Covers, FocusAt, PLATE, Sight, SightAt, spawn_sight};
 use crate::suits_vis::pilot_tag;
@@ -494,7 +494,8 @@ pub fn setup_hud(mut commands: Commands, font: Res<UiFont>, mut panels: ResMut<A
                         t.spawn((
                             HudText::Alert,
                             Text::new(""),
-                            f.heading(20.0),
+                            f.heading(21.0),
+                            TextSize(Place::Sight, 21.0),
                             TextColor(RED),
                             SHADOW,
                             TextLayout::justify(Justify::Center),
@@ -619,6 +620,7 @@ pub fn setup_hud(mut commands: Commands, font: Res<UiFont>, mut panels: ResMut<A
                             ..default()
                         },
                         BackgroundColor(PLATE),
+                        Covers,
                     ));
                 });
             }
