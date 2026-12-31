@@ -176,8 +176,7 @@ pub struct Settings {
     pub invert_y: bool,
     /// Where the camera sits in flight.
     pub camera: CameraView,
-    /// In the cockpit: its frame and monitors see-through, a holographic view all round, rather
-    /// than the framed monitors.
+    /// In the cockpit: see-through, a holographic view all round, rather than its canopy and dash.
     pub cockpit_holo: bool,
     /// Field of view, degrees.
     pub fov: f32,

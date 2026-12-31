@@ -4,7 +4,7 @@
 //!   with the suit as drawn, so it sits still at any cruising speed and swings only with
 //!   acceleration and turns (`bc_client_core::chase`, exact at any frame rate);
 //! - the cockpit (first person): the view from the head's main camera, which is what the cockpit's
-//!   monitors show, riding the head as it turns (the head itself isn't drawn; Aquila's looks out
+//!   canopy shows, riding the head as it turns (the head itself isn't drawn; Aquila's looks out
 //!   over its nose). A wreck is watched from the chase camera, which keeps pace all along so the
 //!   switch between them is a clean cut. With the head shot off, the sub-camera's picture is
 //!   duller;

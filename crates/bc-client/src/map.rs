@@ -84,14 +84,14 @@ pub fn setup_objectives(
 ) {
     let f = &*font;
     let plate = panels.add(PanelMaterial::glass(GLASS_DEEP, TICK));
-    // The objective, top left under the status lines.
+    // The objective on foot, top left. (In a suit it's a line of the HUD's: `instruments::Readings::goal`.)
     commands
         .spawn((
             ObjectivePanel,
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px(14.0),
-                top: Val::Px(84.0),
+                top: Val::Px(40.0),
                 // A set width, not a max_width: the plate is measured round its text at the width
                 // the text wraps to (under a max_width alone it came out a line or more short).
                 width: Val::Px(380.0),
@@ -163,37 +163,6 @@ pub fn toggle_map(
     }
 }
 
-/// Where the objective's panel goes: the screen's top left (chasing, on foot), or, from the seat,
-/// where the cockpit's monitors hang there, in the windscreen's lower left corner (the clear
-/// box's, `bc_model::cockpit::CLEAR_YAW`/`CLEAR_PITCH`), narrower.
-pub fn place_objective(
-    chase: Res<crate::camera::Chase>,
-    camera: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
-    mut panel: Query<(&mut Node, &mut UiTransform), With<ObjectivePanel>>,
-) {
-    use bc_model::cockpit::{CLEAR_PITCH, CLEAR_YAW};
-    let corner = camera.single().ok().filter(|_| chase.in_cockpit()).and_then(|(cam, tf)| {
-        let ahead = Vec3::new(-CLEAR_YAW.tan(), -CLEAR_PITCH.tan(), -1.0) * 10.0;
-        cam.world_to_viewport(tf, tf.transform_point(ahead)).ok()
-    });
-    // (Up from the corner: its foot on it.)
-    let (left, top, width, lift) = match corner {
-        Some(c) => (Val::Px(c.x.round()), Val::Px(c.y.round()), Val::Px(300.0), -100.0),
-        None => (Val::Px(14.0), Val::Px(84.0), Val::Px(380.0), 0.0),
-    };
-    let lift = Val2::percent(0.0, lift);
-    for (mut node, mut ui) in &mut panel {
-        if node.left != left || node.top != top || node.width != width {
-            node.left = left;
-            node.top = top;
-            node.width = width;
-        }
-        if ui.translation != lift {
-            ui.translation = lift;
-        }
-    }
-}
-
 /// Checks the objectives against what the pilot is doing, keeps what's done, and draws the
 /// current one and its waypoint.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
@@ -214,6 +183,12 @@ pub fn update_objectives(
         Res<crate::town::TownAt>,
         Res<crate::town::TownCars>,
     ),
+    (chase, mut readings, focus): (
+        Res<crate::camera::Chase>,
+        ResMut<crate::instruments::Readings>,
+        Res<crate::sight::FocusAt>,
+    ),
+    mut since: Local<(Option<Objective>, f64)>,
 ) {
     let g = game.borrow();
     let core = &g.core;
@@ -322,8 +297,12 @@ pub fn update_objectives(
     });
     state.foot_mark = mark.as_ref().map(|m| m.1.clone());
     let shown = settings.0.objectives && ((in_sector && own.is_some()) || (afoot && current.is_some()));
-    // The panel: hidden under the map, which lists them all.
-    let want = if shown && current.is_some() && !open.0 { Visibility::Inherited } else { Visibility::Hidden };
+    // The panel, on foot: hidden under the map, which lists them all.
+    let want = if shown && afoot && current.is_some() && !open.0 {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    };
     for mut v in &mut panel {
         v.set_if_neq(want);
     }
@@ -334,6 +313,19 @@ pub fn update_objectives(
         let progress =
             o.progress(&input, downed).map_or(String::new(), |(a, b)| format!("   {a}/{b}{}", unit(o)));
         let far = state.waypoint.as_ref().map(|(p, _)| p.distance(from)).or(mark.as_ref().map(|m| m.2));
+        // In the suit, a line; how, for a while as it changes or as the pilot gets in.
+        if shown && !afoot {
+            if since.0 != current {
+                *since = (current, now);
+            }
+            readings.goal = bc_client_core::instruments::Goal {
+                title: format!("{}{progress}", o.title(survival)),
+                far: far.map_or(String::new(), km),
+                how: if now - since.1 < HOW_SECS { o.how_from(survival, here) } else { String::new() },
+            };
+        } else {
+            since.0 = None;
+        }
         let dist = far.map_or(String::new(), |d| format!("   {}", km(d)));
         for (which, mut text) in &mut texts {
             let s = match which {
@@ -362,8 +354,16 @@ pub fn update_objectives(
         return;
     };
     let Some(rect) = cam.logical_viewport_rect() else { return };
+    let rect = crate::hud::clear_view(rect, chase.in_cockpit() && !afoot);
     let words = format!("{name} {}", km(far));
     let on_screen = cam.world_to_viewport(cam_tf, p).ok().filter(|v| rect.contains(*v));
+    // The drone the HUD's focus is on: its plate says as much.
+    if let (Some(at), Some((_, _, middle))) = (on_screen, focus.0)
+        && at.distance(middle) < 24.0
+    {
+        vis.set_if_neq(Visibility::Hidden);
+        return;
+    }
     let spot = on_screen.unwrap_or_else(|| {
         let local = cam_tf.affine().inverse().transform_point3(p);
         let d = Vec2::new(local.x, -local.y).try_normalize().unwrap_or(Vec2::Y);
@@ -382,6 +382,9 @@ pub fn update_objectives(
     }
     vis.set_if_neq(Visibility::Inherited);
 }
+
+/// How long the HUD says how to do what's next, s.
+const HOW_SECS: f64 = 12.0;
 
 /// About how wide a letter of a mark's words is, px.
 const MARK_CHAR: f32 = 8.0;

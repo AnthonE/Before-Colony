@@ -4,8 +4,8 @@
 //! doesn't, and the tags pile on top of each other.
 //!
 //! - One **focus**: the pilot's own lock-on, else their missile lock, else the Orrery's pick, else
-//!   the nearest hostile locking on to them, else the nearest hostile. It gets the full tag and the
-//!   bright bracket; the others' brackets are dimmed.
+//!   the nearest hostile locking on to them, else the nearest hostile. It gets a plate on its bracket
+//!   with its armour, and the bright corners; the others' brackets are dimmed.
 //! - Anyone within [`CLOSE`] is named in full too (someone near enough to talk to or to fight).
 //! - A suit locking on to the pilot, and the nearest [`RANGED`] others, carry their range (and the
 //!   lock: `LOCK 2.1 km`).
@@ -28,6 +28,8 @@ pub struct Seen {
     pub orrery: bool,
     /// It is locking on to the pilot.
     pub locked_on_you: bool,
+    /// Half as far as its bracket's corners are apart, px.
+    pub half: f32,
 }
 
 /// How much a bracket's tag says.
@@ -58,8 +60,11 @@ pub const RANGED: usize = 3;
 /// range's one.
 const FULL: [f32; 2] = [170.0, 44.0];
 const RANGE: [f32; 2] = [84.0, 15.0];
-/// Where a tag starts, from its bracket's centre (the bracket is 34 px, its tag 5 px right of it).
-const OFFSET: [f32; 2] = [22.0, -19.0];
+/// The focus's plate, which stands on its bracket.
+const PLATE: [f32; 2] = [240.0, 46.0];
+/// The least a bracket's corners are from its middle, and its tag right of them.
+const LEAST: f32 = 17.0;
+const GAP: f32 = 5.0;
 
 fn rank(s: &Seen) -> Option<u8> {
     if s.wreck {
@@ -81,9 +86,15 @@ fn rank(s: &Seen) -> Option<u8> {
 }
 
 fn rect(s: &Seen, size: [f32; 2]) -> [f32; 4] {
-    let x = s.at[0] + OFFSET[0];
-    let y = s.at[1] + OFFSET[1];
+    let half = s.half.max(LEAST);
+    let (x, y) = (s.at[0] + half + GAP, s.at[1] - half - 2.0);
     [x, y, x + size[0], y + size[1]]
+}
+
+/// The room the focus's plate takes, over its bracket.
+fn plate(s: &Seen) -> [f32; 4] {
+    let (x, foot) = (s.at[0] - PLATE[0] * 0.5, s.at[1] - s.half.max(LEAST) - GAP);
+    [x, foot - PLATE[1], x + PLATE[0], foot]
 }
 
 fn overlaps(a: [f32; 4], b: [f32; 4]) -> bool {
@@ -118,7 +129,7 @@ pub fn choose(seen: &[Seen], out: &mut [Shown]) {
             }
         }
         match tag {
-            Tag::Full => placed.push(rect(s, FULL)),
+            Tag::Full => placed.push(if is_focus { plate(s) } else { rect(s, FULL) }),
             Tag::Range => placed.push(rect(s, RANGE)),
             Tag::Bare => {}
         }
@@ -163,6 +174,7 @@ mod tests {
             .iter()
             .zip(&out)
             .filter_map(|(s, o)| match o.tag {
+                Tag::Full if o.focus => Some(plate(s)),
                 Tag::Full => Some(rect(s, FULL)),
                 Tag::Range => Some(rect(s, RANGE)),
                 Tag::Bare => None,

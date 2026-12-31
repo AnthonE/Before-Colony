@@ -1261,7 +1261,7 @@ in other games. `docs/CONTROLS.md` compares this scheme with what players of oth
 and lists what they'll ask for.
 
 **The cockpit.** The pilot flies from the cockpit: the view from the head's main camera (exactly the
-simulation's eye, `FrameSpec::eye`), which is what a suit's cockpit monitors show. Tab (or the mouse
+simulation's eye, `FrameSpec::eye`), which is what a suit's canopy shows. Tab (or the mouse
 wheel) switches to the chase camera and back. It looks along the aim, as the chase camera does, so
 the crosshair is the aim either way and the suit turns after it. It's rolled to the view's up: the
 suit's own under simulator controls, the ground's under shooter controls. What's at the eye (the head, a
@@ -1270,24 +1270,20 @@ shoulder coming round shows. Aquila's view is from over its canopy, along its no
 shot off the picture comes from the sub-camera, greyer and fringed. A wreck is watched from the
 chase camera. The view is a setting, so the next sortie starts in it; the cockpit is the default.
 
-From the cockpit the pilot sits inside the suit, as in the anime: the middle of the view is the
-panoramic monitor (the world, with nothing of the cockpit across the crosshair), and round it a
-fan of monitors on a dark frame, a wide one across the top, two down each side, with the control
-grips and the console below. The instruments move onto the monitors: the Orrery across the top, the
-suit and its damage silhouette upper left, arms upper right, flight lower left, the hold lower
-right. What marks the world stays over the view: the crosshair, the target corners, the edge
-chevrons and the cautions. In the console, a radar sphere holds its bearings in space as the suit
-turns: hostiles red, friends green, missiles amber, the pilot's suit at its heart (out to 3 km, on
-a log scale). The cockpit is trimmed in the suit's livery, sways a little under G, and its monitors
-flicker when the suit is hit (with flashing effects on) and fill with static on the sub-camera.
+From the cockpit the pilot sits inside the suit, as in the anime, under an open canopy: the world is the
+whole width of the view, over one low dash with the suit on its left wing and its arms on its right, and a
+rail across the top that says what to do. In the dash's middle a radar sphere holds its bearings in space as
+the suit turns: hostiles red, friends green, missiles amber, the pilot's suit at its heart (out to 3 km, on
+a log scale). The cockpit is trimmed in the suit's light, sways a little under G, and its screens flicker
+when the suit is hit (with flashing effects on) and fill with static on the sub-camera.
 
-**The HUD** is drawn as a suit's monitor: translucent plates with two corners cut, labels in
-Chakra Petch over readouts in Share Tech Mono, white for the suit's own values, amber for what
-wants attention, red for danger, pink for the Orrery. Cautions (LOCK WARNING, MISSILE) come up in a
-hazard-striped banner. Targets get amber corners with a name and range tag (red for hostiles, green
-for friends, pink for the Orrery's pick); what's off the view gets a chevron at its edge. The suit's
-damage silhouette colours each part by its armour: white, amber, red, and an outline once it's
-gone. Chasing, the panels sit in the screen's corners.
+**The HUD** (`UI.md`, "The HUD in a suit") is quiet until it matters: labels in Chakra Petch over readouts in
+Share Tech Mono, white for the suit's own values, amber for what wants attention, red for danger, pink for the
+Orrery. From outside the suit, a fight's readings ring the crosshair. Cautions (LOCKED ON, MISSILE) come up
+in a hazard-striped banner, with which way it is. Targets get corners with a name and range tag (red for
+hostiles, green for friends, pink for the Orrery's pick); what's off the view gets a chevron at its edge. The
+suit's silhouette colours each part by its armour: dim whole, white, amber, red, and an outline once it's
+gone.
 
 **Where the guns point.** The crosshair is the line from the pilot's eye (the cockpit's camera, in
 the head) along the aim, and the guns aim at the first thing on it: the client says how far off

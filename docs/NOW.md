@@ -46,23 +46,17 @@ seven nights running.
 
 `PHASES.md`, 0.2: a new pilot's first hour as good as anything in the genre. Only this is being built.
 
-## ui-rework · The UI, reworked *(page and client lanes)* — next
+## ui-rework · The UI, reworked *(page and client lanes)*
 
-The owner, 2026-12-30: "we need some kinda of major UI rework next". Its scope isn't chosen yet: settle that
-with them first (the cockpit's HUD, the page's screens, or both), then split it into items of its own.
+The owner, 2026-12-30: "we need some kinda of major UI rework next", the cockpit's HUD first. That's done:
+an open canopy from the seat, a ring round the sight from outside (`UI.md`, "The HUD in a suit").
 
-- **Read first:** `UI.md`, all of it: the rework changes its rules or keeps to them, on purpose either way.
-  §ui-next's list goes into this one.
-- **Seen so far:**
-  - The flight panels stay up through the launch shot and cover the suit (`launch_shot.rs`;
-    `camera::Chase` knows when it's on). They should come up when the pilot gets the controls, or on
-    the first flight key.
-  - In a small window (800×450) the panels run into each other: ARMS over FLIGHT, L - GRIP over the
-    objective.
-  - The objective's panel sits in the middle of the cockpit's window, under the crosshair.
-- **Look check:** the gallery, and the HUD in the showcase's `chase` and `duel` and in a launch, before and
-  after, at 1440×810 and in a small window.
-- **Wire:** not known until it's scoped.
+- **Read first:** `UI.md`, all of it.
+- **Left:** the page's menus and screens. Their direction isn't chosen: draw a few for the owner to pick from, as
+  the HUD's was. The objective's panel on foot (top left) goes with them.
+- **Machine check:** `scripts/build-web.sh page`, `scripts/e2e.sh gallery`, `scripts/quick.sh bc-client-core`.
+- **Look check:** the gallery, before and after.
+- **Wire:** no.
 
 ## fr-v1 · The town far round the ring, steady *(client lane)*
 
@@ -136,9 +130,8 @@ with them first (the cockpit's HUD, the page's screens, or both), then split it 
 
 - **Read first:** `UI.md`, its rules and "Next".
 - **Left:** the HUD's scale and opacity as settings (`crates/bc-client-core/src/settings.rs`'s
-  `KNOBS`); the Orrery's panel as instruments; at the suit's console, the chosen slot's part lit on
-  the suit itself (its paint is house work: §livery); the objective's marker in the view kept clear
-  of the focus tags in flight (in the bay it steps aside for the prompt). One a PR.
+  `KNOBS`); at the suit's console, the chosen slot's part lit on the suit itself (its paint is house
+  work: §livery). One a PR.
 - **Machine check:** `scripts/build-web.sh page`, `scripts/e2e.sh gallery`, and
   `scripts/quick.sh bc-client-core` (`page_contract.rs` reads `web/ui.js` against the page's types).
 - **Look check:** the gallery's shots of the screens it touched, before and after.

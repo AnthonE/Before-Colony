@@ -1,12 +1,11 @@
-//! The instruments' readings (`docs/UI.md`, rule 9): what the cockpit's monitors and, chasing, the
-//! panels in the screen's corners show, as numbers and gauges, apart from how they're drawn
-//! (`bc-client`'s `hud::update_instruments`). The game reads them off the suit (`hud::update_hud`),
-//! the showcase makes them up.
+//! The instruments' readings (`docs/UI.md`, "The HUD in a suit"): what the cockpit's dash and, seen
+//! from outside, the rings round the sight show, as numbers and gauges, apart from how they're drawn
+//! (`bc-client`'s `instruments` and `sight`). The game reads them off the suit (`hud::update_hud`), the
+//! showcase makes them up.
 //!
-//! A panel is a heading (with a word on its right: the frame's name, whether the weapons are safe),
-//! then its dials (the flight's speed and G, after a car's), a table of rows (a key, a label, a bar,
-//! a number, a state: MechWarrior's weapon table, the armour of each part) and notes under it. The
-//! gauges are lit segments: a bar's along it, a dial's round its ring.
+//! What's read is a table's rows (a key, a label, a bar, a number, a state). What's drawn is less: a
+//! weapon is a [`Column`] ([`Readings::columns`]), the suit its worst parts ([`Readings::hurt`]) and
+//! the gauges that matter ([`Readings::gauges`]). The gauges are lit segments.
 
 /// What a colour means (`docs/UI.md`, rule 2): cyan what is, amber what to do, red what's wrong,
 /// green what was gained; the label blue and white for the rest.
@@ -153,11 +152,6 @@ impl Tone {
     }
 }
 
-/// The most rows a panel's table has (the arms': three mounts, the special, the lock, the Orrery).
-pub const ROWS: usize = 8;
-/// The most dials a panel has.
-pub const DIALS: usize = 2;
-
 /// One panel's reading.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reading {
@@ -179,9 +173,178 @@ pub struct Readings {
     pub hold: Reading,
     /// Each part's armour, for the suit's silhouette (`bc_proto::Part`'s order).
     pub parts: [f32; 6],
+    /// In a fight, or just out of one ([`Fight`]): what it needs is up; else the HUD is quiet.
+    pub fight: bool,
+    /// The suit the HUD's focus is on (`tags`).
+    pub target: Option<Target>,
+    /// What to do next, and how far off it is.
+    pub goal: Goal,
+    /// What to press here, now (the dock's way in): its key, and what it does.
+    pub prompt: Option<(&'static str, String)>,
+    /// The law here, while it matters ([`reach_heading`], near its line or past it).
+    pub law: Option<(String, Tone)>,
+    /// What the Orrery makes of it, in a line.
+    pub orrery: String,
 }
 
-/// The scales a panel's content is drawn at on its monitor, and the steps between them.
+/// The suit the HUD's focus is on: its name, its torso's armour (it's lost with it) and how far.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Target {
+    pub name: String,
+    pub armour: f32,
+    pub range: String,
+    /// What's going on with it: a lock on it, how it closes, its balance.
+    pub said: String,
+}
+
+/// The objective: what, how far, and how (said for a while when it changes).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Goal {
+    pub title: String,
+    pub far: String,
+    pub how: String,
+}
+
+/// A row where there's only room for a column: a key and a word over a large number (or `RDY`) and
+/// its bar.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Column {
+    pub key: &'static str,
+    pub head: String,
+    pub head_tone: Tone,
+    pub big: String,
+    pub big_tone: Tone,
+    pub gauge: Option<Gauge>,
+}
+
+/// The most columns drawn (three mounts, the special, the lock, the hold and the credits), the most of the
+/// suit's hurt parts, and of its gauges.
+pub const COLUMNS: usize = 7;
+pub const HURT: usize = 3;
+pub const GAUGES: usize = 4;
+
+/// A name in a word: a weapon's last (`MACHINE CANNON`: `CANNON`), a short one whole.
+pub fn short_name(label: &str) -> &str {
+    if label.ends_with(" IN HAND") {
+        return "IN HAND";
+    }
+    if label.chars().count() <= 9 { label } else { label.rsplit(' ').next().unwrap_or(label) }
+}
+
+impl Column {
+    /// A row as a column: its number large, or its state if that's a word; what holds it up (a state
+    /// too long to be large, unless it doesn't matter now) in place of its name.
+    pub fn of(row: &Row) -> Self {
+        let ready = matches!(row.state.as_str(), "RDY" | "READY");
+        let idle = row.state.is_empty() || row.state == "---";
+        let word = row.state.chars().count() <= 6;
+        let said = !ready && !idle && row.state_tone != Tone::Dim && !(word && row.value.is_empty());
+        let (head, head_tone) = if said {
+            (row.state.clone(), row.state_tone)
+        } else {
+            (short_name(&row.label).to_string(), Tone::Label)
+        };
+        let (big, big_tone) = if !row.value.is_empty() {
+            (row.value.clone(), row.value_tone)
+        } else if ready {
+            ("RDY".to_string(), Tone::Plain)
+        } else if word && !idle {
+            (row.state.clone(), row.state_tone)
+        } else if said && row.state_tone == Tone::Cyan {
+            ("ON".to_string(), Tone::Plain)
+        } else {
+            ("--".to_string(), Tone::Dim)
+        };
+        Self { key: row.key, head, head_tone, big, big_tone, gauge: row.gauge }
+    }
+}
+
+impl Readings {
+    /// The weapons, the special and the lock as columns; `whole`, with the target after them in a fight,
+    /// out of one the hold. (The Orrery has its own line.)
+    pub fn columns(&self, whole: bool) -> Vec<Column> {
+        let mut out: Vec<Column> =
+            self.arms.rows.iter().filter(|r| r.label != "ORRERY").map(Column::of).collect();
+        if whole {
+            match self.target.as_ref().filter(|_| self.fight) {
+                Some(t) => out.push(Column {
+                    head: "TARGET".into(),
+                    head_tone: Tone::Amber,
+                    big: format!("{:.0}%", clamp01(t.armour) * 100.0),
+                    big_tone: Tone::Amber,
+                    gauge: Some(Gauge::new(t.armour, 12, Tone::Amber)),
+                    ..Column::default()
+                }),
+                // (The credits once there's something to say of them: a bounty to be paid.)
+                None => out.extend(
+                    (self.hold.rows.iter().enumerate())
+                        .filter(|(i, r)| *i == 0 || !r.state.is_empty())
+                        .map(|(_, r)| Column::of(r)),
+                ),
+            }
+        }
+        out.truncate(COLUMNS);
+        out
+    }
+
+    /// The suit's parts that aren't whole, the worst first.
+    pub fn hurt(&self) -> Vec<Row> {
+        let mut out: Vec<Row> =
+            self.suit.rows.iter().filter(|r| r.gauge.is_some_and(|g| g.full < 0.995)).cloned().collect();
+        out.sort_by(|a, b| full(a).total_cmp(&full(b)));
+        out.truncate(HURT);
+        out
+    }
+
+    /// The flight's gauges: the tank, the heat and the energy always, the rest once there's something
+    /// in them.
+    pub fn gauges(&self) -> Vec<Row> {
+        let rows = self.flight.rows.iter().enumerate();
+        rows.filter(|(i, r)| *i < 3 || full(r) > 0.05).map(|(_, r)| r.clone()).take(GAUGES).collect()
+    }
+}
+
+fn full(r: &Row) -> f32 {
+    r.gauge.map_or(0.0, |g| g.full)
+}
+
+/// Whether the pilot is in a fight, and for a while after: what a fight needs stays up between
+/// one shot and the next.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Fight {
+    until: f64,
+}
+
+/// How long after its last blow a fight's over, s.
+pub const CALM_AFTER: f64 = 6.0;
+/// A hostile this near (m) makes it one.
+pub const FIGHT_RANGE: f32 = 1_500.0;
+
+impl Fight {
+    /// At `now` (s), with something of a fight going on (`hot`) or not.
+    pub fn step(&mut self, now: f64, hot: bool) -> bool {
+        if hot {
+            self.until = now + CALM_AFTER;
+        }
+        now < self.until
+    }
+}
+
+/// Which way something is, `local` to the view (x right, y up, −z ahead), in a word.
+pub fn bearing(local: glam::Vec3) -> &'static str {
+    let a = local.abs();
+    if a.z >= a.x && a.z >= a.y {
+        if local.z < 0.0 { "AHEAD" } else { "BEHIND" }
+    } else if a.x >= a.y {
+        if local.x < 0.0 { "LEFT" } else { "RIGHT" }
+    } else if local.y < 0.0 {
+        "BELOW"
+    } else {
+        "ABOVE"
+    }
+}
+
+/// The scales a screen's content is drawn at, and the steps between them.
 pub const MIN_SCALE: f32 = 1.0;
 pub const MAX_SCALE: f32 = 3.0;
 const STEP: f32 = 0.1;
@@ -189,7 +352,7 @@ const STEP: f32 = 0.1;
 /// jitter.
 const GROW: f32 = 0.15;
 
-/// The scale a panel's content is drawn at on its monitor: as large as it fits its `room` (px), in
+/// The scale a screen's content is drawn at: as large as it fits its `room` (px), in
 /// tenths. Drawn at `scale`, it measured `size`; it shrinks as soon as it overflows, and grows only
 /// once there's room for it to grow by more than a step.
 pub fn fit(scale: f32, size: [f32; 2], room: [f32; 2]) -> f32 {
@@ -230,7 +393,7 @@ pub fn cause_and_cure(words: &str) -> (&str, Option<&str>) {
     }
 }
 
-/// The arms heading in space under the sector's law (`bc_sim::colony::reach`), for a pilot at
+/// The law in space under the sector's (`bc_sim::colony::reach`), for a pilot at
 /// `pos`: which side of the colony's reach they're on, and how far the line is, with its tone.
 /// Nothing under sides, where nowhere is different.
 pub fn reach_heading(law: bc_sim::colony::reach::Law, pos: glam::Vec3) -> Option<(String, Tone)> {
@@ -245,6 +408,15 @@ pub fn reach_heading(law: bc_sim::colony::reach::Law, pos: glam::Vec3) -> Option
     } else {
         (format!("COLONY'S REACH · PILOTS SAFE · OPEN SPACE {km:.1} KM"), Tone::Dim)
     })
+}
+
+/// How near the reach's line (m) it's worth saying which side of it the pilot is on, inside it.
+pub const NEAR_LINE: f32 = 1_500.0;
+
+/// [`reach_heading`], while it matters: out in open space, or near enough the line to cross it.
+pub fn law_here(law: bc_sim::colony::reach::Law, pos: glam::Vec3) -> Option<(String, Tone)> {
+    let past = bc_sim::colony::reach::past_line(pos);
+    reach_heading(law, pos).filter(|_| past > -NEAR_LINE)
 }
 
 /// What the pilot is told crossing the colony's reach's line (`open`: out into open space).
@@ -276,6 +448,10 @@ mod tests {
         let (inside, tone) = reach_heading(Law::OpenSpace, off_hull(REACH_M - 800.0)).unwrap();
         assert_eq!(inside, "COLONY'S REACH · PILOTS SAFE · OPEN SPACE 0.8 KM");
         assert_eq!(tone, Tone::Dim);
+        // Said while it matters: out there, or near the line.
+        assert!(law_here(Law::OpenSpace, off_hull(REACH_M + 9_000.0)).is_some());
+        assert!(law_here(Law::OpenSpace, off_hull(REACH_M - 800.0)).is_some());
+        assert_eq!(law_here(Law::OpenSpace, off_hull(REACH_M - NEAR_LINE - 100.0)), None);
         assert!(reach_crossed(true).starts_with("OPEN SPACE"));
         assert!(reach_crossed(false).starts_with("THE COLONY'S REACH"));
     }
@@ -333,7 +509,7 @@ mod tests {
     }
 
     #[test]
-    fn a_panel_fits_its_monitor_without_jitter() {
+    fn what_a_screen_shows_fits_it_without_jitter() {
         // Half the room it has, at 1: twice as large.
         assert!((fit(1.0, [100.0, 50.0], [200.0, 400.0]) - 2.0).abs() < 1e-4);
         // A hair too large: a step smaller, and there it stays.
@@ -346,6 +522,107 @@ mod tests {
         assert!((fit(2.0, [100.0, 50.0], [200.0, 400.0]) - 3.0).abs() < 1e-4);
         // Nothing measured yet: as it is.
         assert_eq!(fit(1.7, [0.0, 0.0], [200.0, 400.0]), 1.7);
+    }
+
+    fn row(label: &str, value: &str, state: &str, tone: Tone) -> Row {
+        Row { label: label.into(), value: value.into(), ..Row::default() }.with_state(state, tone)
+    }
+
+    #[test]
+    fn a_weapon_is_a_word_and_a_number() {
+        let c = |r: Row| {
+            let c = Column::of(&r);
+            (c.head, c.head_tone, c.big, c.big_tone)
+        };
+        let (label, plain, dim) = (Tone::Label, Tone::Plain, Tone::Dim);
+        // Ready: its rounds, or RDY.
+        let got = c(row("MACHINE CANNON", "212", "RDY", Tone::Cyan));
+        assert_eq!(got, ("CANNON".into(), label, "212".into(), plain));
+        assert_eq!(c(row("BEAM RIFLE", "", "RDY", Tone::Cyan)), ("RIFLE".into(), label, "RDY".into(), plain));
+        // Held up: what by, over its rounds.
+        let got = c(row("BEAM RIFLE", "", "OVERHEATED", Tone::Amber));
+        assert_eq!(got, ("OVERHEATED".into(), Tone::Amber, "--".into(), dim));
+        let got = c(row("MACHINE CANNON", "0", "NO ROUNDS", Tone::Red));
+        assert_eq!(got, ("NO ROUNDS".into(), Tone::Red, "0".into(), plain));
+        // Between shots its name stays put.
+        let got = c(row("BEAM RIFLE", "", "CYCLING 0.4 s", dim));
+        assert_eq!(got, ("RIFLE".into(), label, "--".into(), dim));
+        // A short state is the large word; a long one that's on, over ON.
+        let got = c(row("BEAM RIFLE", "", "FULL", Tone::Amber));
+        assert_eq!(got, ("RIFLE".into(), label, "FULL".into(), Tone::Amber));
+        assert_eq!(c(row("WARDS", "", "RACKED", dim)), ("WARDS".into(), label, "RACKED".into(), dim));
+        let got = c(row("ECLIPSE", "", "JAMMING", Tone::Cyan));
+        assert_eq!(got, ("JAMMING".into(), Tone::Cyan, "ON".into(), plain));
+        // A lock with nothing under it keeps its name.
+        let got = c(row("LOCK", "--", "aim at a hostile", dim));
+        assert_eq!(got, ("LOCK".into(), label, "--".into(), plain));
+        assert_eq!(short_name("BEAM RIFLE IN HAND"), "IN HAND");
+        assert_eq!(short_name("SUIT MODE"), "SUIT MODE");
+    }
+
+    #[test]
+    fn the_target_takes_the_holds_place() {
+        let mut r = Readings::default();
+        r.arms.rows = vec![row("BEAM RIFLE", "", "RDY", Tone::Cyan), row("ORRERY", "", "STANDBY", Tone::Dim)];
+        r.hold.rows = vec![
+            Row::meter("HOLD", Gauge::new(0.2, 12, Tone::Cyan), "0.6/3.0 t"),
+            row("CR", "20", "", Tone::Plain),
+        ];
+        let heads = |r: &Readings, whole| r.columns(whole).into_iter().map(|c| c.head).collect::<Vec<_>>();
+        assert_eq!(heads(&r, true), ["RIFLE", "HOLD"]);
+        r.hold.rows[1] = row("CR", "20", "+250 BOUNTY", Tone::Green);
+        assert_eq!(heads(&r, true), ["RIFLE", "HOLD", "+250 BOUNTY"]);
+        assert_eq!(heads(&r, false), ["RIFLE"]);
+        r.target =
+            Some(Target { name: "ARGO".into(), armour: 0.38, range: "60 m".into(), ..Target::default() });
+        assert_eq!(heads(&r, true), ["RIFLE", "HOLD", "+250 BOUNTY"], "out of a fight it can wait");
+        r.fight = true;
+        assert_eq!(heads(&r, true), ["RIFLE", "TARGET"]);
+        assert_eq!(r.columns(true)[1].big, "38%");
+    }
+
+    #[test]
+    fn only_what_matters_of_the_suit_is_said() {
+        let mut r = Readings::default();
+        let part = |n: &str, f| Row::meter(n, Gauge::store(f, 10), "");
+        r.suit.rows = vec![
+            part("HEAD", 0.9),
+            part("TORSO", 1.0),
+            part("L-ARM", 0.2),
+            part("LEGS", 0.6),
+            part("PACK", 0.95),
+        ];
+        let hurt: Vec<_> = r.hurt().into_iter().map(|r| r.label).collect();
+        assert_eq!(hurt, ["L-ARM", "LEGS", "HEAD"], "the worst first, the whole not at all");
+        let load = |n: &str, f| Row::meter(n, Gauge::load(f, 20), "");
+        r.flight.rows = vec![
+            load("BOOST", 0.0),
+            load("HEAT", 0.0),
+            load("ENERGY", 0.0),
+            load("BALANCE", 0.0),
+            load("STRAIN", 0.4),
+        ];
+        let gauges: Vec<_> = r.gauges().into_iter().map(|r| r.label).collect();
+        assert_eq!(gauges, ["BOOST", "HEAT", "ENERGY", "STRAIN"]);
+    }
+
+    #[test]
+    fn a_fight_lingers_after_its_last_blow() {
+        let mut f = Fight::default();
+        assert!(!f.step(10.0, false));
+        assert!(f.step(11.0, true) && f.step(11.0 + CALM_AFTER - 0.1, false));
+        assert!(!f.step(11.0 + CALM_AFTER, false));
+    }
+
+    #[test]
+    fn a_threat_is_somewhere() {
+        use glam::Vec3;
+        assert_eq!(bearing(Vec3::new(1.0, 2.0, -9.0)), "AHEAD");
+        assert_eq!(bearing(Vec3::new(1.0, 2.0, 9.0)), "BEHIND");
+        assert_eq!(bearing(Vec3::new(-5.0, 2.0, 1.0)), "LEFT");
+        assert_eq!(bearing(Vec3::new(5.0, 2.0, 1.0)), "RIGHT");
+        assert_eq!(bearing(Vec3::new(1.0, -5.0, 1.0)), "BELOW");
+        assert_eq!(bearing(Vec3::new(1.0, 5.0, 1.0)), "ABOVE");
     }
 
     #[test]

@@ -152,6 +152,11 @@ test("a pilot works their bay, launches through its doors, and docks home", asyn
   await until(page, "the stairs marked", (s) => String(s.waypoint).startsWith("COCKPIT"), 60_000);
   // Up the stairs to the hatch, and out through the bay doors: the suit rides its bay's cradle
   // in the door on the spinning ring until the catapult fires, and is thrown out of it.
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__hudOverShot = 0;
+    setInterval(() => (w.__hudOverShot += w.__bc?.launch_holds && w.__bc?.hud_shown ? 1 : 0), 20);
+  });
   await use(page, "cockpit");
   s = await until(page, "the launch", (s) => s.place === "space", 60_000);
   expect(s.bay).toBe("out");
@@ -166,6 +171,9 @@ test("a pilot works their bay, launches through its doors, and docks home", asyn
   await page.screenshot({ path: "artifacts/hangar-launch.png" });
   s = await until(page, "thrown out of the door", (s) => s.footing === "free" && s.launch_shots >= 1, 10_000);
   // Out of the middle of it, as drawn: the door and the suit on one clock (they were 8 to 16 m apart).
+  // The shot has the view to itself; the HUD comes up as the pilot gets the controls.
+  await until(page, "the HUD up after it", (s) => !s.launch_holds && s.hud_shown, 30_000);
+  expect(await page.evaluate("window.__hudOverShot")).toBe(0);
   s = await until(page, "the shot drawn", (s) => s.launch_off >= 0, 30_000);
   console.log(`drawn ${Number(s.launch_off).toFixed(2)} m off its place by its door`);
   expect(s.launch_off).toBeLessThan(0.5);

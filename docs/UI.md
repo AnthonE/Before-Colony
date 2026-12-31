@@ -3,8 +3,8 @@
 What the page around the game (`web/ui.js`, `web/style.css`) and the cockpit HUD (`bc-client`'s `hud.rs`,
 `instruments.rs`, `ui_panel.rs`) look like, why, and the rules a new screen keeps to. Read it before
 adding a panel or a readout; check the result in the gallery (`scripts/build-web.sh page`, then
-`/?gallery`) and, for the HUD, the showcase's `chase` and `duel` scenes
-(`scripts/e2e.sh gfx webgl2 --grep "chase|duel"`).
+`/?gallery`) and, for the HUD, the showcase's `chase` scene, from
+outside (camera 1) and from the seat (2) (`scripts/e2e.sh gfx webgl2 --grep chase`).
 
 ## What the nearest games teach
 
@@ -46,36 +46,40 @@ Sources: [Steam store pages](https://store.steampowered.com) of each; [The Gemsb
    (your lock-on, else your missile lock, the Orrery's pick, the nearest hostile locking on to you, the nearest
    hostile); anyone within 600 m is named too, a few others and whoever is locking on to you carry their range
    (`LOCK 2.1 km`), the rest are dimmed brackets, and no tag lands on another (`bc_client_core::tags`).
-   The **vitals** sit either side of the crosshair, as Armored Core VI and Mecha BREAK keep them: the torso's
-   armour on the left (the suit is lost with it), the propellant on the right, quarter rings of ten segments
-   named under their ends, dimmed while full, amber under half, red under a quarter (`hud::update_vitals`).
 7. **Fast.** Nothing animates for longer than a quarter of a second or stands between a key and what it does
    (Mecha BREAK's and Armored Core VI's slow menus); motion stops when the browser asks for less.
 8. **Keys as caps.** What to press is drawn as a key (`E`), then what it does.
-9. **The cockpit is the same glass** (`bc_model::cockpit`, `shaders/monitor.wgsl`): dark gunmetal, and the
-   monitors digital panes of see-through glass, nothing solid behind them, held at their rails and corner
-   brackets on arms, the world and the frame showing through (the framed cockpit's panes hide 60% of it,
-   the holo cockpit's 10%), what they show lit over it, a soft sheen and a lit rim. The side monitors sit
-   inside a 16:9 view. Each panel is drawn as large as it fits its monitor, measured
-   (`instruments::fit_instruments`, in steps so a line coming and going doesn't make it jitter). The
-   suit's own light (its eye colour) runs in thin lines: one under each monitor, the panoramic window's
-   four corners lit as the HUD's panels have their ticks, the radar's quarter marks, a band round each
-   grip. Switching into the cockpit powers the monitors on, a line sweeping down each. A warm light
-   overhead picks out the frame.
-10. **Instruments, not lines of text.** What has a measure is drawn as one, in lit segments
-    (`bc_client_core::instruments::Gauge`, `ui_panel.wgsl`): the flight's speed and G as dials, the
-    speed round to boost's cruise and marked at the cruise, G round to half again what the pilot
-    bears, marked there and red past it; every store (armour, propellant, energy, rounds) and load
-    (heat, the blows, strain) as a bar, a store amber under half and red under a quarter, a load amber
-    over 60% and red over 85%. A panel is a table under its heading (MechWarrior's weapon table): a
-    key, a label, a bar, its number, its state; what's broken and what to do about it in notes under
-    it. What a panel shows is its readings (`instruments::Readings`), apart from how they're drawn
-    (`instruments::update_instruments`): the game reads them off the suit, the showcase makes them
-    up, and a new readout is a row, not a new layout. In space under open space (`--pvp`) the arms
-    heading says which side of the colony's reach the pilot is on and how far its line is
-    (`instruments::reach_heading`: amber out in open space, dim inside it), a toast says so as they
-    cross it, and another why a trigger pulled on a pilot the reach shelters harms nobody; a pilot
-    of their own side who is fair game out there has an amber bracket tagged OPEN.
+9. **Numbers, not tables.** What's shown in a suit is its readings (`bc_client_core::instruments::Readings`),
+   apart from how they're drawn: the game reads them off the suit, the showcase makes them up. A weapon is a
+   column (its key, a word, a large number or `RDY`, a bar), what holds it up in place of its name; the suit
+   is its silhouette and its three worst parts; a gauge is a bar of lit segments, white, a store amber under
+   half and red under a quarter, a load amber over 60% and red over 85%.
+
+## The HUD in a suit
+
+Reworked 2026-12-30, after the owner picked it from three directions drawn over the game: **an open canopy
+from the seat, and a ring round the sight from outside**. Nothing is ever a panel floating over the world.
+
+- **From the seat** (`bc_model::cockpit`, `instruments`): the world the whole width of the view, two slim struts,
+  and one low dash. The radar's sphere is in its middle with the speed and the G either side; the suit
+  runs along the left wing (silhouette, what's hurt, boost, heat, energy), the arms along the right, with the
+  target after them in a fight and the hold out of one. The rail across the top says what to do, and under it
+  the Orrery's word, or the law's near the reach's line. It's laid out in the view's own pixels
+  (`cockpit::VIEW`), its screens square to the eye so they read straight, and stays put whatever the field of
+  view; in a narrower window its ends draw in. The holo cockpit (K) is the same dash without the frame.
+- **From outside** (`sight`): no dash, so in a fight a ring round the crosshair (the torso's armour on the left,
+  the boost on the right, the heat under it), the speed and the G at its feet, the weapons in a row at the
+  foot of the view and the silhouette in the corner. Out of a fight: how fast, the hold, and what to do.
+- **Quiet until it matters** (rule 6): a fight is a trigger down, a lock either way, a hit, a hostile inside
+  1.5 km, and six seconds after (`instruments::Fight`). The armour's arc shows then, or under half; the boost's
+  whenever it's being spent. The status lines say only what's wrong (the autopilot, FA OFF, a slow link).
+- **The focus** has a plate standing on its corners: its name, its torso's armour, its range, and what's going
+  on with it. A suit's corners grow with it as it nears. Tags and plates are dark behind their words, so a
+  beam or a sunlit hull doesn't wash them out, and the marks on the world keep clear of what's written.
+- **A caution** comes up between the sight and the dash, and says which way (`LOCKED ON · BEHIND`).
+- **A small window** (under 620 px high): the dash leaves out the names and numbers its bars and silhouette
+  say already, and draws the rest larger.
+- **The launch shot** has the view to itself; the HUD comes up as the pilot gets the controls.
 
 ## The front screen
 
@@ -137,7 +141,6 @@ agent.
 
 ## Next
 
-- The Orrery's panel as instruments too: its picks' confidence and the threat as bars.
 - HUD options: its scale and opacity as settings (`settings::KNOBS`), as Titanic Scion has them.
 - The suit's console: light the chosen slot's part on the suit itself.
-- The objective's marker in the view (`DRONE 1.5 km`) can sit under a focus tag: let `tags` keep clear of it.
+- The page's screens and menus, in the same spirit (`NOW.md`, §ui-rework).

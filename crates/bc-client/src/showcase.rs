@@ -535,13 +535,17 @@ impl Plugin for ShowcasePlugin {
                 (chase_view, follow, pilot_effects).chain().in_set(crate::view::Vis::Camera),
             )
             .init_resource::<crate::instruments::Readings>()
+            .init_resource::<crate::instruments::Scales>()
+            .init_resource::<crate::sight::SightAt>()
+            .init_resource::<crate::sight::FocusAt>()
             .add_systems(Startup, spawn_instruments)
             .add_systems(
                 Update,
                 (
                     demo_instruments,
-                    crate::instruments::update_instruments,
                     crate::instruments::place_instruments,
+                    crate::instruments::update_instruments,
+                    crate::sight::update_sight,
                     crate::instruments::fit_instruments,
                 )
                     .chain()
@@ -1208,30 +1212,32 @@ fn controls(
     }
 }
 
-/// The cockpit's instruments in the chase scene, showing what the scene flies.
+/// The suit's instruments in the chase scene, on the dash and round the sight, showing what the scene
+/// flies.
 fn spawn_instruments(
     mut commands: Commands,
     font: Res<crate::hud::UiFont>,
     mut panels: ResMut<Assets<crate::ui_panel::PanelMaterial>>,
 ) {
-    let looks = crate::hud::HudLooks::new(&mut panels);
-    crate::instruments::spawn_instruments(&mut commands, &font, &looks, &mut panels);
-    commands.insert_resource(looks);
+    crate::instruments::spawn_instruments(&mut commands, &font, &mut panels);
+    crate::sight::spawn_sight(&mut commands, &font, &mut panels);
 }
 
-/// Readouts for the chase scene's flight: its speed and G, the two hits (the torso's armour),
-/// the Orrery from 13 s. Shown only from the cockpit.
+/// Readouts for the chase scene's flight: its speed and G, the two hits (the torso's armour) and the
+/// fight round them, the Orrery from 13 s. (`?clean=1`: none over the view.)
 fn demo_instruments(
     vis: Res<VisTime>,
-    prefs: Res<ViewPrefs>,
-    mut root: Query<&mut Visibility, With<crate::instruments::Instruments>>,
-    mut texts: Query<(&crate::hud::HudText, &mut Text)>,
+    show: Res<Show>,
+    mut dash: Query<&mut Visibility, (With<crate::instruments::Instruments>, Without<crate::sight::Sight>)>,
+    mut sight: Query<&mut Visibility, With<crate::sight::Sight>>,
     mut readings: ResMut<crate::instruments::Readings>,
 ) {
-    use crate::hud::HudText;
-    use bc_client_core::instruments::{Dial, Gauge, Readings, Row, Tone};
-    for mut v in &mut root {
-        v.set_if_neq(if prefs.cockpit { Visibility::Inherited } else { Visibility::Hidden });
+    use bc_client_core::instruments::{Dial, Gauge, Goal, Readings, Row, Target, Tone};
+    for mut v in &mut dash {
+        v.set_if_neq(Visibility::Inherited);
+    }
+    for mut v in &mut sight {
+        v.set_if_neq(if show.clean { Visibility::Hidden } else { Visibility::Inherited });
     }
     let t = vis.now;
     let u = (t % CHASE_CYCLE) as f32;
@@ -1253,8 +1259,29 @@ fn demo_instruments(
         1.0
     };
     let orrery = u >= 13.0;
+    let heat = if u >= 5.0 { 0.72 } else { 0.18 };
     let pct = |f: f32| format!("{:.0}%", f * 100.0);
-    let mut r = Readings { parts: [1.0, torso, 1.0, 1.0, 1.0, 1.0], ..Readings::default() };
+    let fight = u >= 5.0;
+    let arm = if fight { 0.18 } else { 1.0 };
+    let mut r = Readings { parts: [1.0, torso, arm, 1.0, 1.0, 0.55], fight, ..Readings::default() };
+    r.goal = Goal {
+        title: "COME HOME AND GET PAID".into(),
+        far: "10.2 km".into(),
+        how: if u < 3.0 {
+            "Come to rest in the ring of lights off the hub's mouth.".into()
+        } else {
+            String::new()
+        },
+    };
+    r.target = fight.then(|| Target {
+        name: "AL-04S ARGO".into(),
+        armour: 0.38,
+        range: "640 m".into(),
+        ..Target::default()
+    });
+    if orrery {
+        r.orrery = "ORRERY  AL-04S ARGO 78%  ·  BREAK-HIGH 64%  ·  THREAT HIGH  ·  FLANKED 12%".into();
+    }
     // An Altair's: cruise 60 m/s, a pilot bearing 12 g under anime rules.
     r.flight.title = "PX-00 ALTAIR".into();
     r.flight.dials = vec![
@@ -1274,15 +1301,15 @@ fn demo_instruments(
     r.flight.notes = "LOCKED ON".into();
     r.flight.rows = vec![
         Row::meter("BOOST", Gauge::store(prop, 20), pct(prop)).with_state("STEP", Tone::Label),
-        Row::meter("HEAT", Gauge::load(0.18, 20), pct(0.18)),
-        Row::meter("ENGY", Gauge::store(0.93, 20), pct(0.93)),
-        Row::meter("ATT", Gauge::load(0.0, 20), pct(0.0)),
+        Row::meter("HEAT", Gauge::load(heat, 20), pct(heat)),
+        Row::meter("ENERGY", Gauge::store(0.93, 20), pct(0.93)),
+        Row::meter("BALANCE", Gauge::load(0.0, 20), pct(0.0)),
         Row::meter("STRAIN", Gauge::load(0.0, 20), pct(0.0)),
     ];
-    for (n, f) in ["HEAD", "TORSO", "L-ARM", "R-ARM", "LEGS", "BPACK"].into_iter().zip(r.parts) {
+    for (n, f) in ["HEAD", "TORSO", "L-ARM", "R-ARM", "LEGS", "PACK"].into_iter().zip(r.parts) {
         r.suit.rows.push(Row::meter(n, Gauge::store(f, 10), pct(f)));
     }
-    let arm = |key, name: &str, gauge, value: &str, state: &str| Row {
+    let mount = |key, name: &str, gauge, value: &str, state: &str| Row {
         key,
         label: name.into(),
         label_tone: Tone::Plain,
@@ -1293,10 +1320,10 @@ fn demo_instruments(
         ..Row::default()
     };
     r.arms.rows = vec![
-        arm("LMB", "HEAVY BEAM RIFLE", None, "", "RDY"),
-        arm("RMB", "MACHINE CANNON", Some(Gauge::store(380.0 / 400.0, 12)), "380", "RDY"),
-        arm("F", "BEAM SABER", None, "", "RDY"),
-        arm("H", "AQUILA", None, "", "READY"),
+        mount("LMB", "HEAVY BEAM RIFLE", None, "", "RDY"),
+        mount("RMB", "MACHINE CANNON", Some(Gauge::store(380.0 / 400.0, 12)), "380", "RDY"),
+        mount("F", "BEAM SABER", None, "", "RDY"),
+        mount("H", "AQUILA", None, "", "READY"),
         Row { key: "Z", ..Row::meter("ORRERY", Gauge::load(if orrery { 0.3 } else { 0.0 }, 12), "") }
             .with_state(
                 if orrery { "ACTIVE" } else { "STANDBY" },
@@ -1304,31 +1331,13 @@ fn demo_instruments(
             ),
     ];
     r.hold.rows = vec![
-        Row::meter("HOLD", Gauge::new(0.0, 12, Tone::Cyan), "0 kg/1.5 t"),
-        Row {
-            label: "CR".into(),
-            label_tone: Tone::Label,
-            value: "1 250".into(),
-            value_tone: Tone::Amber,
-            ..Row::default()
-        },
+        Row::meter("HOLD", Gauge::new(0.4, 12, Tone::Cyan), "0.6/1.5 t"),
+        Row { label: "CR".into(), label_tone: Tone::Label, value: "1250".into(), ..Row::default() },
     ];
-    r.hold.notes = "G grab   J jettison".into();
+    r.hold.notes = "J jettison".into();
     r.hold.notes_tone = Tone::Amber;
     if readings.0 != r {
         readings.0 = r;
-    }
-    for (h, mut text) in &mut texts {
-        let s = match h {
-            HudText::Orrery if orrery => {
-                "TARGET   AL-04S ARGO  78%\nMANEUVER BREAK-HIGH  64%\nTHREAT   HIGH  (conf 0.81)\nFLANKED  12%"
-            }
-            HudText::Orrery => "STANDBY",
-            _ => continue,
-        };
-        if text.0 != s {
-            text.0 = s.into();
-        }
     }
 }
 

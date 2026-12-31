@@ -1,12 +1,11 @@
-//! Cockpit HUD, drawn as a suit's monitor: flight and armour readouts with the suit's damage
-//! silhouette, weapons and the frame's special, missile lock, amber target corners and markers on
-//! missiles tracking you, chevrons at the view's edge on what's off it, kill feed, the Orrery
-//! System's recommendations, and cautions in a hazard-striped banner. In the page's fonts
-//! (`UiFont`) and palette (`bc_client_core::palette`), on the page's glass (`ui_panel`, `docs/UI.md`).
+//! The HUD's marks on the world: the crosshair, corners round the suits in view and markers on
+//! missiles tracking you, chevrons at the view's edge on what's off it, the kill feed, and cautions in a
+//! hazard-striped banner. In the page's fonts (`UiFont`) and palette (`bc_client_core::palette`,
+//! `docs/UI.md`).
 //!
-//! The instruments (the panels) are one tree: chasing, it's drawn in the screen's corners; from the
-//! cockpit, into the texture the cockpit's monitors show (`instruments`, `cockpit`). The HUD reads
-//! what they show off the suit ([`update_hud`] fills the `instruments::Readings`).
+//! And what the suit's instruments show, read off the suit ([`update_hud`] and [`update_marks`] fill the
+//! `instruments::Readings`): drawn on the cockpit's dash from the seat (`instruments`), and round the
+//! sight from outside (`sight`).
 //!
 //! The crosshair is the aim. A weapon bears only within its mount's reach of the body's axis (a
 //! hand's 50°, Aquila's nose 2°), so while the suit is still turning onto the aim the crosshair
@@ -21,7 +20,7 @@
 //! how the suit stands, and its speed is over the body; the alerts say how well hidden it is.
 
 use bc_client_core::holdup::{Holdup, drain, holdup};
-use bc_client_core::instruments::{self, Dial, Gauge, Row, Tone};
+use bc_client_core::instruments::{self, Dial, Fight, Gauge, Row, Target, Tone};
 use bc_client_core::palette;
 use bc_client_core::surface::{LetGo, SurfaceHint, let_go, lifted_off, range_rate, surface_hint};
 use bc_client_core::tags::{self, Seen, Shown, Tag};
@@ -47,13 +46,14 @@ use bc_sim::sim::LURK_SETTLE_TICKS;
 use bevy::prelude::*;
 use bevy::text::LetterSpacing;
 
-use bc_model::cockpit::Show;
+use bc_model::cockpit::{DASH_TOP, RAIL_FOOT};
 use bevy::ui_render::prelude::MaterialNode;
 
 use crate::camera::{Chase, MainCamera};
 use crate::input::{Aim, Controls};
-use crate::instruments::{Instruments, Panel, Readings, spawn_instruments};
+use crate::instruments::{Instruments, Place, Readings, TextSize, spawn_instruments};
 use crate::net::{GameClient, now_s};
+use crate::sight::{Covers, FocusAt, PLATE, Sight, SightAt, spawn_sight};
 use crate::suits_vis::pilot_tag;
 use crate::ui_panel::{GLASS, PanelMaterial, TICK};
 use crate::view::DrawnBodies;
@@ -76,13 +76,8 @@ const MISSILE_MARKERS: usize = 8;
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub enum HudText {
     Status,
-    Flight,
-    Armor,
-    Weapons,
     Feed,
-    Orrery,
     Alert,
-    Salvage,
 }
 
 /// The HUD's root: shown only in the world.
@@ -225,16 +220,6 @@ fn tonnes(kg: u32) -> String {
 #[derive(Component)]
 pub struct Reticle;
 
-/// A vital's gauge beside the crosshair (`true`: the right one, the propellant), and its label.
-#[derive(Component)]
-pub struct Vital(bool);
-#[derive(Component)]
-pub struct VitalLabel(bool);
-
-/// The vitals' node (px square, centred on the crosshair) and their ring's thickness.
-const VITAL: f32 = 150.0;
-const VITAL_THICK: f32 = 3.0;
-
 /// The hit marker round the reticle: four ticks that flash as a shot of the pilot's lands.
 #[derive(Component)]
 pub struct HitMarker;
@@ -362,9 +347,11 @@ fn abs(left: Option<f32>, right: Option<f32>, top: Option<f32>, bottom: Option<f
 #[derive(Component)]
 pub struct ClearOfPanels;
 
-/// The caution banner the alerts come up in.
+/// The caution banner the alerts come up in, and where it stands.
 #[derive(Component)]
 pub struct Caution;
+#[derive(Component)]
+pub struct CautionAt;
 
 /// A target bracket's corners and its tag (by the bracket's index).
 #[derive(Component)]
@@ -381,8 +368,6 @@ const EDGE_MARKERS: usize = 12;
 /// The looks the HUD's panels and cautions are drawn with.
 #[derive(Resource, Clone)]
 pub struct HudLooks {
-    pub(crate) plate: Handle<PanelMaterial>,
-    pub(crate) orrery: Handle<PanelMaterial>,
     caution: Handle<PanelMaterial>,
     notice: Handle<PanelMaterial>,
 }
@@ -390,15 +375,14 @@ pub struct HudLooks {
 impl HudLooks {
     pub fn new(panels: &mut Assets<PanelMaterial>) -> Self {
         Self {
-            plate: panels.add(PanelMaterial::glass(GLASS, TICK)),
-            // The Orrery's: the glass tinted its pink, and its ticks pink.
-            orrery: panels
-                .add(PanelMaterial::glass(Color::srgba(0.09, 0.02, 0.08, 0.72), ORRERY_PINK.with_alpha(0.7))),
             caution: panels.add(PanelMaterial::stripes(AMBER, INK, 6.0)),
             notice: panels.add(PanelMaterial::glass(GLASS, TICK)),
         }
     }
 }
+
+/// A link slower than this (ms) is said.
+const SLOW_PING: f64 = 200.0;
 
 /// The panels' labels.
 pub(crate) const LABEL: Color = colour(palette::LABEL);
@@ -492,10 +476,11 @@ pub fn setup_hud(mut commands: Commands, font: Res<UiFont>, mut panels: ResMut<A
                     ));
                 }
             }
-            // Cautions, centred below the top of the view: hazard stripes round a dark plate.
-            p.spawn(banner(Val::Percent(20.0))).with_children(|row| {
+            // Cautions, centred under the sight: hazard stripes round a dark plate.
+            p.spawn((CautionAt, banner(Val::Percent(69.0)))).with_children(|row| {
                 row.spawn((
                     Caution,
+                    Covers,
                     Node { padding: UiRect::all(Val::Px(5.0)), ..default() },
                     MaterialNode(looks.caution.clone()),
                     Visibility::Hidden,
@@ -503,13 +488,14 @@ pub fn setup_hud(mut commands: Commands, font: Res<UiFont>, mut panels: ResMut<A
                 .with_children(|b| {
                     b.spawn((
                         Node { padding: UiRect::axes(Val::Px(18.0), Val::Px(5.0)), ..default() },
-                        BackgroundColor(Color::srgba(0.02, 0.03, 0.05, 0.88)),
+                        BackgroundColor(Color::srgba(0.02, 0.03, 0.05, 0.97)),
                     ))
                     .with_children(|t| {
                         t.spawn((
                             HudText::Alert,
                             Text::new(""),
-                            f.heading(20.0),
+                            f.heading(21.0),
+                            TextSize(Place::Sight, 21.0),
                             TextColor(RED),
                             SHADOW,
                             TextLayout::justify(Justify::Center),
@@ -533,47 +519,6 @@ pub fn setup_hud(mut commands: Commands, font: Res<UiFont>, mut panels: ResMut<A
                 ),
                 centred(),
             ));
-            // The vitals either side of it (`update_vitals`): the torso on the left, the propellant
-            // on the right, each named under the bottom end of its arc.
-            let end = (VITAL * 0.5 - VITAL_THICK) * std::f32::consts::FRAC_1_SQRT_2;
-            for right in [false, true] {
-                let side = if right { 1.0 } else { -1.0 };
-                p.spawn((
-                    Vital(right),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: Val::Percent(50.0),
-                        top: Val::Percent(50.0),
-                        width: Val::Px(VITAL),
-                        height: Val::Px(VITAL),
-                        ..default()
-                    },
-                    centred(),
-                    MaterialNode(panels.add(PanelMaterial::arc(CYAN, LABEL, 1.0, side, VITAL_THICK))),
-                    Visibility::Hidden,
-                ));
-                p.spawn((
-                    VitalLabel(right),
-                    Text::new(""),
-                    f.heading(10.0),
-                    TextColor(CYAN),
-                    SHADOW,
-                    LetterSpacing::Px(1.5),
-                    TextLayout::new(if right { Justify::Left } else { Justify::Right }, LineBreak::NoWrap),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: Val::Percent(50.0),
-                        top: Val::Percent(50.0),
-                        width: Val::Px(96.0),
-                        ..default()
-                    },
-                    UiTransform {
-                        translation: Val2::px(if right { end - 4.0 } else { 4.0 - end - 96.0 }, end + 2.0),
-                        ..default()
-                    },
-                    Visibility::Hidden,
-                ));
-            }
             for pitch in RUNGS {
                 let horizon = pitch == 0;
                 p.spawn((
@@ -642,7 +587,7 @@ pub fn setup_hud(mut commands: Commands, font: Res<UiFont>, mut panels: ResMut<A
             ));
             // Target corners, each with its tag to the right.
             for i in 0..BRACKETS + MISSILE_MARKERS {
-                let size = if i < BRACKETS { 34.0 } else { 20.0 };
+                let size = if i < BRACKETS { BRACKET } else { 20.0 };
                 p.spawn((
                     Bracket(i),
                     Node {
@@ -662,15 +607,20 @@ pub fn setup_hud(mut commands: Commands, font: Res<UiFont>, mut panels: ResMut<A
                         BracketTag(i),
                         Text::new(""),
                         TextLayout::default().with_no_wrap(),
-                        f.heading(11.0),
+                        f.heading(12.0),
                         TextColor(AMBER),
                         SHADOW,
+                        // (A dark plate behind it: over a beam or a sunlit hull the words would wash out.)
                         Node {
                             position_type: PositionType::Absolute,
                             left: Val::Px(size + 5.0),
                             top: Val::Px(-2.0),
+                            padding: UiRect::axes(Val::Px(4.0), Val::Px(1.0)),
+                            display: Display::None,
                             ..default()
                         },
+                        BackgroundColor(PLATE),
+                        Covers,
                     ));
                 });
             }
@@ -691,8 +641,13 @@ pub fn setup_hud(mut commands: Commands, font: Res<UiFont>, mut panels: ResMut<A
                 ));
             }
         });
-    spawn_instruments(&mut commands, f, &looks, &mut panels);
+    spawn_instruments(&mut commands, f, &mut panels);
+    spawn_sight(&mut commands, f, &mut panels);
 }
+
+/// The least a suit's corners are apart (px), and how tall a suit is (m), which they grow with as it nears.
+const BRACKET: f32 = 34.0;
+const TALL: f32 = 20.0;
 
 pub(crate) fn bar(f: f32, n: usize) -> String {
     let k = ((f.clamp(0.0, 1.0) * n as f32).round() as usize).min(n);
@@ -792,6 +747,9 @@ fn special_row(spec: &FrameSpec, o: &OwnState, asked: bool) -> Option<Row> {
 pub struct Said {
     sheltered: f64,
     open: Option<bool>,
+    /// Whether they're in a fight, and the hits they'd taken last.
+    fight: Fight,
+    hits_taken: u32,
 }
 
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
@@ -799,7 +757,7 @@ pub fn update_hud(
     game: NonSend<GameClient>,
     controls: Res<Controls>,
     aim: Res<Aim>,
-    chase: Res<Chase>,
+    (chase, mut crosshair): (Res<Chase>, ResMut<SightAt>),
     mut texts: Query<(&HudText, &mut Text, &mut TextColor)>,
     mut reticle: Query<
         (&mut Node, &mut Text, &mut TextColor),
@@ -879,29 +837,22 @@ pub fn update_hud(
         Some(_) if core.inputs.newest != 0 => core.last_cmd.buttons & FLIGHT_ASSIST != 0,
         _ => controls.flight_assist,
     };
-    let fa = if assisted { "FA ON" } else { "FA OFF" };
     // The grip, likewise armed or not as flown.
     let grip = if core.inputs.newest != 0 { core.last_cmd.buttons & GRIP != 0 } else { controls.grip };
-    let mode = if game.autopilot { format!("AUTOPILOT ({})", game.brain.name()) } else { "MANUAL".into() };
-    // The ping is a default until the first snapshot measures it.
-    let ping =
-        if core.clock.synced() { format!("{:.0} ms", core.clock.rtt * 1_000.0) } else { "--".to_string() };
-    // Terse and in capitals, as the HUD is (`docs/STORY.md`, "Voice and naming"); the server's tick
-    // is the devtools' (`window.__bc`), not the pilot's.
-    set(
-        HudText::Status,
-        format!(
-            "BEFORE COLONY  L1 COLONY CLUSTER\nLINK OK  PING {}\n{}  {}\nCONTACTS {}  HITS {}  KILLS {}  DEATHS {}",
-            ping,
-            mode,
-            fa,
-            world.entities.iter().flatten().count(),
-            world.my_hits,
-            world.my_kills,
-            world.my_deaths
-        ),
-        None,
-    );
+    // Only what isn't as it should be: the autopilot has it, flight assist is off, the link's slow. (The
+    // rest is the devtools', `window.__bc`.)
+    let mut status = Vec::new();
+    if game.autopilot {
+        status.push(format!("AUTOPILOT ({})", game.brain.name()));
+    }
+    if !assisted && own.is_some() {
+        status.push("FA OFF".into());
+    }
+    let ping = core.clock.rtt * 1_000.0;
+    if core.clock.synced() && ping > SLOW_PING {
+        status.push(format!("PING {ping:.0} ms"));
+    }
+    set(HudText::Status, status.join("\n"), None);
 
     // --- Flight, armour, weapons (bottom). ---
     if let Some(o) = own {
@@ -981,22 +932,22 @@ pub fn update_hud(
         // it's past what the suit stands, as flown.
         let impact = f32::from(o.impact) / f32::from(IMPACT_MAX);
         let attitude = if core.predict.stagger > 0 {
-            Row::meter("ATT", Gauge::new(1.0, 20, Tone::Red), "").with_state("STAGGERED", Tone::Red)
+            Row::meter("BALANCE", Gauge::new(1.0, 20, Tone::Red), "").with_state("STAGGERED", Tone::Red)
         } else {
-            Row::meter("ATT", Gauge::load(impact, 20), pct(impact))
+            Row::meter("BALANCE", Gauge::load(impact, 20), pct(impact))
         };
         r.flight.rows = vec![
             Row::meter(if anime { "BOOST" } else { "PROP" }, Gauge::store(full, 20), pct(full))
                 .with_state(step, step_tone),
             Row::meter("HEAT", Gauge::load(o.heat, 20), pct(o.heat)),
-            Row::meter("ENGY", Gauge::store(o.energy, 20), pct(o.energy)),
+            Row::meter("ENERGY", Gauge::store(o.energy, 20), pct(o.energy)),
             attitude,
             Row::meter("STRAIN", Gauge::load(strain, 20), pct(strain)),
         ];
         r.flight.notes = stands;
 
         // --- The suit: each part's armour, what's broken inside it, what it's under. ---
-        let names = ["HEAD", "TORSO", "L-ARM", "R-ARM", "LEGS", "BPACK"];
+        let names = ["HEAD", "TORSO", "L-ARM", "R-ARM", "LEGS", "PACK"];
         let systems = Systems(o.systems);
         let gone = bc_sim::tuning::own_gone(&o);
         let mut faults = Vec::new();
@@ -1061,11 +1012,9 @@ pub fn update_hud(
         // pilot is on and how far its line is, said again as they cross it; and why a trigger
         // pulled on a pilot it shelters harms nobody.
         let flying = core.own_view().filter(|v| v.alive);
-        match flying
-            .and_then(|v| bc_client_core::instruments::reach_heading(world.law, v.pos).map(|h| (v, h)))
-        {
-            Some((v, heading)) => {
-                (r.arms.title, r.arms.title_tone) = heading;
+        r.law = flying.and_then(|v| instruments::law_here(world.law, v.pos));
+        match flying.filter(|_| world.law == bc_sim::colony::reach::Law::OpenSpace) {
+            Some(v) => {
                 let open = !bc_sim::colony::reach::in_reach(v.pos);
                 if said.open.is_some_and(|was| was != open) {
                     ui.toast(bc_client_core::instruments::reach_crossed(open));
@@ -1176,17 +1125,16 @@ pub fn update_hud(
                     .with_state(z, t),
             );
         }
-        // The rack (survival): keys 1-4.
-        if core.hangar.place.is_some() {
-            let rack = Kits(o.kits);
-            let line: Vec<String> = Kit::ALL
-                .iter()
-                .enumerate()
-                .map(|(k, kit)| format!("{} {} {}", k + 1, kit.tag(), rack.get(*kit)))
-                .collect();
-            cures.insert(0, format!("RACK {}", line.join("  ")));
+        // The rack (survival): keys 1-4, what's in it.
+        let rack = Kits(o.kits);
+        let line: Vec<String> = (Kit::ALL.iter().enumerate())
+            .filter(|(_, kit)| core.hangar.place.is_some() && rack.get(**kit) > 0)
+            .map(|(k, kit)| format!("{} {} {}", k + 1, kit.tag(), rack.get(*kit)))
+            .collect();
+        if !line.is_empty() {
+            cures.push(line.join("  "));
         }
-        r.arms.notes = cures.join("\n");
+        r.arms.notes = cures.join("   ");
         r.arms.notes_tone = Tone::Label;
 
         // --- The hold: what's in it, the credits, what's in hand. ---
@@ -1197,7 +1145,7 @@ pub fn update_hud(
             Row::meter(
                 "HOLD",
                 Gauge::new(full, 12, if full > 0.95 { Tone::Amber } else { Tone::Cyan }),
-                format!("{}/{}", tonnes(cargo), tonnes(hold)),
+                format!("{:.1}/{:.1} t", (cargo as f32 / 100.0).ceil() / 10.0, hold as f32 / 1_000.0),
             )
         } else {
             Row {
@@ -1213,8 +1161,9 @@ pub fn update_hud(
         if survival {
             // The hangar's credits; what this sortie has earned in bounties is paid on docking.
             credits.value = core.hangar.credits().to_string();
+            credits.value_tone = Tone::Plain;
             if o.credits > 0 {
-                credits = credits.with_state(format!("+{} bounty", o.credits), Tone::Green);
+                credits = credits.with_state(format!("+{} BOUNTY", o.credits), Tone::Green);
             }
         } else {
             credits.value = o.credits.to_string();
@@ -1248,65 +1197,63 @@ pub fn update_hud(
                     if accel < 0.995 { format!("   accel {:.0}%", accel * 100.0) } else { String::new() }
                 ));
             }
-            None => sv.push_str(if controls.grab {
-                "GRAB ON (G)  free hand reaching"
-            } else {
-                "G grab   J jettison"
-            }),
+            None if controls.grab => sv.push_str("G GRAB ON · free hand reaching"),
+            None if cargo > 0 => sv.push_str("J jettison"),
+            None => {}
         }
         if o.flags & own_flags::DOCKED != 0 {
             let on_hub = o.surface.is_some_and(|s| {
                 s.body == bc_proto::BodyRef::Landmark(bc_sim::content::landmarks::DOCKING_HUB)
             });
-            sv.push('\n');
-            sv.push_str(if survival && on_hub {
-                "ON THE DECK HATCH  ENTER: into your bay"
-            } else if survival {
-                "IN THE DOCK  ENTER: into your bay"
+            if survival {
+                let at = if on_hub { "ON THE DECK HATCH" } else { "IN THE DOCK" };
+                r.prompt = Some(("ENTER", format!("{at} · INTO YOUR BAY")));
             } else {
-                "DOCKED  colony salvage yard"
-            });
+                sv.push_str("   DOCKED · colony salvage yard");
+            }
         }
-        r.hold.notes = sv;
+        r.hold.notes = sv.trim().replace('\n', "   ");
         r.hold.notes_tone = Tone::Amber;
-        readings.0 = r;
-    } else {
-        readings.0 = default();
-    }
-
-    // --- The Orrery panel. ---
-    match orrery {
-        Some(z) => {
-            let target =
-                if z.rec_target != bc_proto::NO_SLOT { world.name_of(z.rec_target) } else { "-".into() };
+        // In a fight: a trigger down, a lock either way, a hit taken, a hostile near.
+        let warned = own_flags::LOCKED_ON | own_flags::MISSILE_LOCK | own_flags::MISSILE_INCOMING;
+        let from = core.own_view().map_or(o.pos, |v| v.pos);
+        let near = || {
+            world.entities.iter().enumerate().any(|(slot, track)| {
+                track.as_ref().is_some_and(|tr| {
+                    tr.latest.flags & ent_flags::WRECK == 0
+                        && tr.sample(t, &world.bodies).pos.distance(from) < instruments::FIGHT_RANGE
+                        && world.foe(slot as u16, from, t)
+                })
+            })
+        };
+        let hot = o.alive
+            && (controls.buttons & (FIRE_PRIMARY | FIRE_SECONDARY | MELEE) != 0
+                || locked.is_some()
+                || o.lock_target != NO_SLOT
+                || o.flags & warned != 0
+                || o.doom > 0
+                || world.hits_taken != said.hits_taken
+                || near());
+        said.hits_taken = world.hits_taken;
+        r.fight = said.fight.step(now, hot);
+        if !o.alive {
+            r.flight.rows.clear();
+        }
+        r.orrery = orrery.map_or(String::new(), |z| {
+            let target = if z.rec_target == NO_SLOT { "-".into() } else { world.name_of(z.rec_target) };
             let level = ["LOW", "MODERATE", "HIGH", "LETHAL"][z.threat_level.min(3) as usize];
-            let mut s = format!(
-                "{}TARGET   {target}  {:.0}%\nMANEUVER {}  {:.0}%\nTHREAT   {level}  (conf {:.2})\nFLANKED  {:.0}%\n",
-                if z.source_jev { "[Jev]\n" } else { "" },
+            format!(
+                "ORRERY{}  {target} {:.0}%  ·  {} {:.0}%  ·  THREAT {level}  ·  FLANKED {:.0}%",
+                if z.source_jev { " [Jev]" } else { "" },
                 z.rec_target_p * 100.0,
                 Maneuver::from_index(z.rec_maneuver as usize).own_label(),
                 z.rec_maneuver_p * 100.0,
-                z.threat_confidence,
                 z.flanked * 100.0
-            );
-            for th in &z.threats[..z.threat_count as usize] {
-                let mut best = 0;
-                for k in 1..7 {
-                    if th.probs[k] > th.probs[best] {
-                        best = k;
-                    }
-                }
-                s.push_str(&format!(
-                    "{:<14} next {} {:.0}%\n",
-                    world.name_of(th.slot),
-                    Maneuver::from_index(best).label(),
-                    th.probs[best] * 100.0
-                ));
-            }
-            set(HudText::Orrery, s, None);
-        }
-        // On the cockpit's top monitor, idle; chasing, the panel isn't shown.
-        None => set(HudText::Orrery, if chase.cockpit() { "STANDBY".into() } else { String::new() }, None),
+            )
+        });
+        readings.0 = r;
+    } else {
+        readings.0 = default();
     }
 
     // --- Kill feed. ---
@@ -1341,6 +1288,13 @@ pub fn update_hud(
     // --- Alerts. ---
     let drawn = core.own_view().copied();
     let own_pos = drawn.map_or(Vec3::ZERO, |v| v.pos);
+    // Which way something is from the view, for a caution about it.
+    let way = |p: Vec3| {
+        camera.single().map_or(String::new(), |(_, cam)| {
+            let local = cam.rotation().inverse() * (p - own_pos);
+            format!(" · {}", instruments::bearing(local))
+        })
+    };
     // Missiles tracking the pilot, nearest first.
     let mut incoming: Vec<(f32, Vec3)> = world
         .missiles()
@@ -1474,10 +1428,17 @@ pub fn update_hud(
         Some(o) if o.alive && drawn.is_some_and(|v| v.blackout) => ("G-LOC  BLACKOUT".into(), RED),
         Some(o) if o.flags & own_flags::MISSILE_INCOMING != 0 => {
             let near = incoming.first().map_or(String::new(), |(d, _)| format!("  {}", km(*d)));
-            (format!("MISSILE{near}"), RED)
+            (format!("MISSILE{near}{}", incoming.first().map_or(String::new(), |(_, p)| way(*p))), RED)
         }
         Some(o) if o.flags & own_flags::MISSILE_LOCK != 0 => ("MISSILE LOCK".into(), RED),
-        Some(o) if o.flags & own_flags::LOCKED_ON != 0 => ("LOCK WARNING".into(), RED),
+        Some(o) if o.flags & own_flags::LOCKED_ON != 0 => {
+            // By whom: the nearest who is.
+            let by = (world.entities.iter().flatten())
+                .filter(|tr| tr.latest.flags & ent_flags::LOCKED_ON_YOU != 0)
+                .map(|tr| tr.sample(t, &world.bodies).pos)
+                .min_by(|a, b| a.distance(own_pos).total_cmp(&b.distance(own_pos)));
+            (format!("LOCKED ON{}", by.map_or(String::new(), way)), RED)
+        }
         // A blow just got through to something inside: say what (for two seconds).
         Some(o)
             if o.alive
@@ -1548,6 +1509,7 @@ pub fn update_hud(
             node.left = left;
             node.top = top;
         }
+        crosshair.set_if_neq(SightAt { left, top, on: !r.0.is_empty() });
     }
 
     // --- Screen-space markers. ---
@@ -1745,40 +1707,39 @@ pub fn update_hud(
 }
 
 /// After everything that places the labels over the world: one that would cover what's written
-/// over the view (the instruments in the chase view's corners, the objective's panel, the
-/// Orrery's, the status lines and the kill feed) moves the shortest way clear of it, staying on
-/// the screen. Labels passing behind them were text over text. (From the seat the instruments are
-/// the cockpit's monitors, and aren't over the view.)
+/// over the view (what's round the sight, the objective's panel, the status lines and the kill feed) or,
+/// from the seat, the cockpit's dash and its rail, moves the shortest way clear of it, staying on the
+/// screen. Labels passing behind them were text over text.
 #[allow(clippy::type_complexity)]
 pub fn keep_clear_of_panels(
     chase: Res<Chase>,
     panels: Query<
-        (&ComputedNode, &UiGlobalTransform, &InheritedVisibility, Has<Panel>, Option<&HudText>),
-        Or<(With<Panel>, With<crate::map::ObjectivePanel>, With<HudText>)>,
+        (&ComputedNode, &UiGlobalTransform, &InheritedVisibility, Option<&HudText>),
+        Or<(With<Covers>, With<crate::map::ObjectivePanel>, With<HudText>)>,
     >,
     mut labels: Query<
         (&mut Node, &ComputedNode, Option<&UiTransform>),
-        (With<ClearOfPanels>, Without<Panel>),
+        (With<ClearOfPanels>, Without<Covers>),
     >,
     camera: Query<&Camera, With<MainCamera>>,
 ) {
     let Some(view) = camera.single().ok().and_then(Camera::logical_viewport_size) else { return };
-    let seat = chase.in_cockpit();
-    let boxes: Vec<Rect> = panels
+    let mut boxes: Vec<Rect> = panels
         .iter()
-        .filter(|(n, _, shown, instrument, text)| {
-            let what = match text {
-                // The status lines and the feed, of the HUD's own texts (the panels' are inside them).
-                Some(t) => matches!(t, HudText::Status | HudText::Feed),
-                None => !(seat && *instrument),
-            };
-            what && shown.get() && n.size() != Vec2::ZERO
+        // (The caution comes up in its own plate.)
+        .filter(|(n, _, shown, text)| {
+            text.is_none_or(|t| *t != HudText::Alert) && shown.get() && n.size() != Vec2::ZERO
         })
         .map(|(n, at, ..)| {
             let s = n.inverse_scale_factor();
             Rect::from_center_size(at.translation * s, n.size() * s)
         })
         .collect();
+    if chase.in_cockpit() {
+        let clear = clear_view(Rect::from_corners(Vec2::ZERO, view), true);
+        boxes.push(Rect::new(0.0, clear.max.y, view.x, view.y * 1.2));
+        boxes.push(Rect::new(0.0, -view.y * 0.2, view.x, clear.min.y));
+    }
     const GAP: f32 = 4.0;
     for (mut node, computed, shift) in &mut labels {
         let (Val::Px(left), Val::Px(top)) = (node.left, node.top) else { continue };
@@ -1822,9 +1783,15 @@ pub fn keep_clear_of_panels(
     }
 }
 
-/// Sizes the [`SpreadRing`] to the widest cone of the suit's guns (`bc_sim::tuning::scatter`), as
-/// the camera draws it round the aim; hidden without a gun that spreads, or one so tight the
-/// crosshair covers it.
+/// The view the world's marks have, of `view`: from the seat, between the cockpit's rail and its dash.
+pub fn clear_view(view: Rect, seat: bool) -> Rect {
+    if !seat {
+        return view;
+    }
+    let h = view.height();
+    Rect::new(view.min.x, view.min.y + h * RAIL_FOOT, view.max.x, view.min.y + h * DASH_TOP)
+}
+
 /// The pitch ladder in the cockpit wherever there's a down (on a body: its ground's): the horizon across the view and a rung every 10°, rolled as the view is,
 /// so a pilot flying from the seat always knows which way is down.
 pub fn update_horizon(
@@ -1890,85 +1857,9 @@ pub fn update_hit_marker(
     }
 }
 
-/// The vitals beside the crosshair (`docs/UI.md`, after Armored Core VI and Mecha BREAK): the
-/// torso's armour on the left (the suit is lost with it) and the propellant on the right (under
-/// anime rules, the boost gauge), each a quarter ring of ten segments that follows the crosshair,
-/// named with its value under its end. Full, they're dimmed (quiet until it matters); under half
-/// amber, under a quarter red.
-#[allow(clippy::type_complexity)]
-pub fn update_vitals(
-    game: NonSend<GameClient>,
-    reticle: Query<(&Node, &Text), (With<Reticle>, Without<Vital>, Without<VitalLabel>)>,
-    mut gauges: Query<
-        (&Vital, &MaterialNode<PanelMaterial>, &mut Node, &mut Visibility),
-        Without<VitalLabel>,
-    >,
-    mut labels: Query<
-        (&VitalLabel, &mut Node, &mut Text, &mut TextColor, &mut Visibility),
-        (Without<Vital>, Without<Reticle>),
-    >,
-    mut panels: ResMut<Assets<PanelMaterial>>,
-    mut drawn: Local<[Option<(u32, Color)>; 2]>,
-) {
-    let game = game.borrow();
-    let core = &game.core;
-    let Ok((at, mark)) = reticle.single() else { return };
-    let own = core.world.own.filter(|o| o.alive && !mark.0.is_empty());
-    // How full each is, 0..1, and its name.
-    let reading = own.map(|o| {
-        let form = core.own_view().map_or(o.frame, |v| v.frame);
-        let tank = bc_sim::tuning::tank_cap(frame(form), &bc_sim::tuning::own_tuning(&o));
-        let anime = core.welcome.is_some_and(|w| w.anime);
-        [
-            ("TORSO", o.parts[Part::Torso as usize]),
-            (if anime { "BOOST" } else { "PROP" }, core.predict.state.propellant / tank.max(1.0)),
-        ]
-    });
-    let look = |full: f32| {
-        let c = if full < 0.25 {
-            RED
-        } else if full < 0.5 {
-            AMBER
-        } else {
-            CYAN
-        };
-        if full >= 0.98 { c.with_alpha(0.35) } else { c }
-    };
-    let want = if reading.is_some() { Visibility::Inherited } else { Visibility::Hidden };
-    for (v, mat, mut node, mut vis) in &mut gauges {
-        vis.set_if_neq(want);
-        if node.left != at.left || node.top != at.top {
-            node.left = at.left;
-            node.top = at.top;
-        }
-        let Some(r) = reading else { continue };
-        let full = r[usize::from(v.0)].1.clamp(0.0, 1.0);
-        let color = look(full);
-        let now = ((full * 100.0).round() as u32, color);
-        if drawn[usize::from(v.0)] != Some(now) {
-            drawn[usize::from(v.0)] = Some(now);
-            if let Some(mut m) = panels.get_mut(&mat.0) {
-                m.set_arc(color, LABEL.with_alpha(if full >= 0.98 { 0.08 } else { 0.18 }), full);
-            }
-        }
-    }
-    for (l, mut node, mut text, mut tc, mut vis) in &mut labels {
-        vis.set_if_neq(want);
-        if node.left != at.left || node.top != at.top {
-            node.left = at.left;
-            node.top = at.top;
-        }
-        let Some(r) = reading else { continue };
-        let (name, full) = r[usize::from(l.0)];
-        let full = full.clamp(0.0, 1.0);
-        let s = format!("{name} {:.0}%", full * 100.0);
-        if text.0 != s {
-            text.0 = s;
-        }
-        tc.0 = look(full);
-    }
-}
-
+/// Sizes the [`SpreadRing`] to the widest cone of the suit's guns (`bc_sim::tuning::scatter`), as
+/// the camera draws it round the aim; hidden without a gun that spreads, or one so tight the
+/// crosshair covers it.
 pub fn update_spread_ring(
     game: NonSend<GameClient>,
     aim: Res<Aim>,
@@ -2006,17 +1897,22 @@ pub fn update_spread_ring(
     }
 }
 
-/// The HUD is the cockpit's: hidden on the title and while the link is down.
+/// The HUD is the suit's: hidden on the title, while the link is down, and while the launch shot holds
+/// (`launch_shot`): it comes up as the pilot gets the controls.
 #[allow(clippy::type_complexity)]
 pub fn show_hud(
     ui: Res<crate::page::Ui>,
     indoors: Res<crate::hangar::Indoors>,
     map: Res<crate::map::MapOpen>,
-    mut root: Query<&mut Visibility, Or<(With<HudRoot>, With<Instruments>)>>,
+    shot: Res<crate::launch_shot::LaunchShot>,
+    mut dev: ResMut<crate::dev_hooks::DevStatus>,
+    mut root: Query<&mut Visibility, Or<(With<HudRoot>, With<Instruments>, With<Sight>)>>,
 ) {
     // On foot in the bay the page draws what the pilot needs; the map, when it's open, takes the
     // screen (it marks the suits in sight itself).
-    let want = if ui.playing() && !indoors.0 && !map.0 { Visibility::Inherited } else { Visibility::Hidden };
+    let on = ui.playing() && !indoors.0 && !map.0 && !shot.holds(now_s());
+    dev.set("hud_shown", on);
+    let want = if on { Visibility::Inherited } else { Visibility::Hidden };
     for mut v in &mut root {
         v.set_if_neq(want);
     }
@@ -2027,24 +1923,33 @@ struct Mark {
     at: Vec2,
     tag: String,
     color: Color,
+    /// How far apart its corners are, px.
+    size: f32,
 }
 
 /// Target brackets on the nearest suits and on missiles tracking the pilot, and chevrons at the
 /// edge of the view on what's off it that matters: a missile tracking them, whoever is locking on
 /// to them, a hostile within [`NEAR`].
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn update_marks(
     game: NonSend<GameClient>,
     camera: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
     mut brackets: Query<(&Bracket, &mut Node, &mut Visibility), Without<EdgeMarker>>,
     mut corners: Query<(&BracketCorner, &mut BorderColor), Without<EdgeMarker>>,
-    mut tags: Query<(&BracketTag, &mut Text, &mut TextColor)>,
+    mut tags: Query<
+        (&BracketTag, &mut Text, &mut TextColor, &mut Node),
+        (Without<Bracket>, Without<EdgeMarker>),
+    >,
     mut edges: Query<
         (&EdgeMarker, &mut Node, &mut UiTransform, &mut BorderColor, &mut Visibility),
         (Without<Bracket>, Without<BracketCorner>),
     >,
+    chase: Res<Chase>,
+    mut readings: ResMut<Readings>,
+    mut focus: ResMut<FocusAt>,
 ) {
     const NEAR: f32 = 2_000.0;
+    focus.0 = None;
     let game = game.borrow();
     let core = &game.core;
     let world = &core.world;
@@ -2053,7 +1958,9 @@ pub fn update_marks(
     let orrery = world.orrery;
     let own_pos = core.own_view().map_or(Vec3::ZERO, |v| v.pos);
     let Ok((cam, cam_tf)) = camera.single() else { return };
-    let Some(rect) = cam.logical_viewport_rect() else { return };
+    let Some(rect) = cam.logical_viewport_rect().map(|r| clear_view(r, chase.in_cockpit())) else { return };
+    // How large a metre is a metre away, px.
+    let metre = cam.logical_viewport_size().map_or(0.0, |v| v.y * 0.5) * cam.clip_from_view().y_axis.y;
     // On the screen (in front and within the view), or off it.
     let project = |p: Vec3| cam.world_to_viewport(cam_tf, p).ok().filter(|v| rect.contains(*v));
     let mut marks: [Option<Mark>; BRACKETS + MISSILE_MARKERS] = std::array::from_fn(|_| None);
@@ -2070,7 +1977,7 @@ pub fn update_marks(
     for (k, &(d, p)) in incoming.iter().enumerate() {
         match project(p) {
             Some(at) if k < MISSILE_MARKERS => {
-                marks[BRACKETS + k] = Some(Mark { at, tag: format!("MSL {}", km(d)), color: RED })
+                marks[BRACKETS + k] = Some(Mark { at, tag: format!("MSL {}", km(d)), color: RED, size: 20.0 })
             }
             Some(_) => {}
             None => off.push((p, RED)),
@@ -2091,7 +1998,7 @@ pub fn update_marks(
     // The brackets on screen, each with its full tag, its range tag and its colour, for
     // `bc_client_core::tags` to choose what each says.
     let mut seen: Vec<Seen> = Vec::with_capacity(BRACKETS);
-    let mut said: Vec<(usize, Vec2, String, String, Color)> = Vec::with_capacity(BRACKETS);
+    let mut said: Vec<(usize, Vec2, String, String, Color, f32, Target)> = Vec::with_capacity(BRACKETS);
     for (k, &(dist, slot)) in shown.iter().enumerate() {
         let Some(track) = world.entity(slot) else { continue };
         let e = &track.latest;
@@ -2132,7 +2039,7 @@ pub fn update_marks(
             .and_then(|o| match o.target_impact {
                 TARGET_STAGGERED => Some("\nSTAGGERED".to_string()),
                 0 => None,
-                n => Some(format!("\nATT {}", bar(f32::from(n) / f32::from(IMPACT_MAX), 6))),
+                n => Some(format!("\nBALANCE {}", bar(f32::from(n) / f32::from(IMPACT_MAX), 6))),
             })
             .or_else(|| (!wreck && world.is_staggered(slot, t)).then(|| "\nSTAGGERED".to_string()));
         // Locked on: how fast it closes (+) or opens.
@@ -2153,6 +2060,32 @@ pub fn update_marks(
             closing.as_deref().unwrap_or(""),
             impact.as_deref().unwrap_or("")
         );
+        // What the Orrery thinks it does next.
+        let next = orrery.and_then(|z| {
+            let th = z.threats[..z.threat_count as usize].iter().find(|th| th.slot == slot)?;
+            let best = (0..7).max_by(|a, b| th.probs[*a].total_cmp(&th.probs[*b]))?;
+            Some(format!("NEXT {} {:.0}%", Maneuver::from_index(best).label(), th.probs[best] * 100.0))
+        });
+        let doing = [
+            warn,
+            locking.as_deref().unwrap_or(""),
+            closing.as_deref().unwrap_or(""),
+            impact.as_deref().unwrap_or(""),
+            next.as_deref().unwrap_or(""),
+        ];
+        let target = Target {
+            name: format!(
+                "{}{}{}{}",
+                world.name_of(slot),
+                pilot_tag(e.pilot),
+                if open_foe && !wreck { " OPEN" } else { "" },
+                if asleep { " ASLEEP" } else { "" }
+            ),
+            armour: f32::from(track.state_at(t).parts[Part::Torso as usize]) / 7.0,
+            range: km(dist),
+            said: doing.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join("  ·  "),
+        };
+        let size = (TALL * metre / dist.max(1.0)).clamp(BRACKET, rect.height() * 0.6);
         let range = if locked_on_you { format!("LOCK {}", km(dist)) } else { km(dist) };
         let color = if wreck {
             Color::srgb(0.5, 0.5, 0.5)
@@ -2180,27 +2113,35 @@ pub fn update_marks(
             locking: locking.is_some() || impact.is_some(),
             orrery: orrery_target,
             locked_on_you,
+            half: size * 0.5,
         });
-        said.push((k, at, full, range, color));
+        said.push((k, at, full, range, color, size, target));
     }
     // One focus named in full and bright, anyone close named, a few ranges, no tag on another;
     // the other brackets dimmed (`docs/UI.md`: quiet until it matters).
     let mut chosen = [Shown::default(); BRACKETS];
     tags::choose(&seen, &mut chosen);
-    for ((k, at, full, range, color), shown) in said.into_iter().zip(chosen) {
+    for ((k, at, full, range, color, size, target), shown) in said.into_iter().zip(chosen) {
+        // The focus has a plate of its own, on its corners (`sight`), and the dash its armour.
+        if shown.focus {
+            focus.0 = Some((Vec2::new(at.x, (at.y - size * 0.5 - 8.0).max(rect.min.y + 24.0)), color, at));
+            readings.target = Some(target);
+        }
         let tag = match shown.tag {
+            _ if shown.focus => String::new(),
             Tag::Full => full,
             Tag::Range => range,
             Tag::Bare => String::new(),
         };
         let color = if shown.focus { color } else { color.with_alpha(0.6) };
-        marks[k] = Some(Mark { at, tag, color });
+        marks[k] = Some(Mark { at, tag, color, size });
     }
     for (b, mut node, mut vis) in &mut brackets {
         match &marks[b.0] {
             Some(m) => {
                 node.left = Val::Px(m.at.x);
                 node.top = Val::Px(m.at.y);
+                (node.width, node.height) = (Val::Px(m.size), Val::Px(m.size));
                 vis.set_if_neq(Visibility::Inherited);
             }
             None => {
@@ -2213,8 +2154,10 @@ pub fn update_marks(
             *border = BorderColor::all(m.color);
         }
     }
-    for (tag, mut text, mut color) in &mut tags {
+    for (tag, mut text, mut color, mut node) in &mut tags {
         if let Some(m) = &marks[tag.0] {
+            node.left = Val::Px(m.size + 5.0);
+            node.display = if m.tag.is_empty() { Display::None } else { Display::Flex };
             if text.0 != m.tag {
                 text.0.clone_from(&m.tag);
             }
@@ -2243,17 +2186,21 @@ pub fn update_marks(
     }
 }
 
-/// The caution banner (hazard stripes for a warning, a plain plate for a notice, hidden without
-/// one), and the suit's damage silhouette.
-#[allow(clippy::type_complexity)]
-pub fn update_panels(
-    game: NonSend<GameClient>,
+/// The caution banner: hazard stripes for a warning, a plain plate for a notice, hidden without one.
+pub fn update_caution(
     looks: Res<HudLooks>,
     alert: Query<(&HudText, &Text, &TextColor)>,
     mut caution: Query<(&mut MaterialNode<PanelMaterial>, &mut Visibility), With<Caution>>,
-    mut panels: Query<(&Panel, &mut Visibility), Without<Caution>>,
     chase: Res<Chase>,
+    mut at: Query<&mut Node, With<CautionAt>>,
 ) {
+    // Between the sight and the dash; from outside, between it and the weapons.
+    let top = Val::Percent(if chase.in_cockpit() { 69.0 } else { 75.5 });
+    for mut n in &mut at {
+        if n.top != top {
+            n.top = top;
+        }
+    }
     let (text, color) = alert
         .iter()
         .find(|(h, ..)| **h == HudText::Alert)
@@ -2264,12 +2211,6 @@ pub fn update_panels(
         if look.0 != *want {
             look.0 = want.clone();
         }
-    }
-    let game = game.borrow();
-    let orrery = game.core.world.orrery.is_some();
-    for (p, mut vis) in &mut panels {
-        let shown = p.0 != Show::Top || orrery || chase.cockpit();
-        vis.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
     }
 }
 

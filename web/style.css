@@ -587,7 +587,8 @@ html.front-up #boot { display: none; }
 .prompt {
   position: fixed;
   left: 50%;
-  top: 76%;
+  /* Inside the ring round the sight: over it are the cautions, then the dash. */
+  top: 60%;
   transform: translateX(-50%);
   color: var(--cyan);
   text-align: center;
@@ -658,7 +659,8 @@ html.front-up #boot { display: none; }
 .setting select option { background: var(--ink); }
 .hint {
   position: fixed;
-  top: 96px;
+  /* Under the suit's objective and how to do it, across the top. */
+  top: 16.5vh;
   left: 50%;
   transform: translateX(-50%);
   /* Clear of the objective's panel, top left (14 px in, 380 wide): centred no wider than the room

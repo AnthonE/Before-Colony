@@ -52,7 +52,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let noise = monitor.params.y;
     let tint = glass.look.yzw;
     // The picture, its red and blue drawn a hair apart towards the edges (a lens's fringe).
-    let out = (face - 0.5) * 0.0024;
+    let out = (face - 0.5) * 0.001;
     var c = vec3(
         textureSample(screen, screen_sampler, uv + out).r,
         textureSample(screen, screen_sampler, uv).g,
