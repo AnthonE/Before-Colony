@@ -36,7 +36,8 @@ Sources: [Steam store pages](https://store.steampowered.com) of each; [The Gemsb
    the button to press, the money); red is what's wrong; green what was gained; pink the Orrery. The rest is
    the label blue. Two gauges never differ by colour alone: each is labelled (Armored Core VI's fault).
 3. **Chosen is inverted.** The choice, the row, the chip or the tag that's chosen is a light plate with dark text
-   (Armored Core VI's garage, Titanic Scion's hangar). The open tab is underlined.
+   (Armored Core VI's garage, Titanic Scion's hangar); one that's only pointed at is tinted. The open tab is
+   underlined.
 4. **Large, and in words.** Nothing is smaller than 15 px in a 1600 × 900 window, and everything on the page
    scales with the window (`rem`), as the HUD does. A label is small beside the number it names. A button says
    what it does and for how much: SELL FOR 882 CR, not ORDER.

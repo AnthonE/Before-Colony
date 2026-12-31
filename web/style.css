@@ -239,6 +239,8 @@ kbd {
 .big.danger:hover, .big.danger:focus-visible { color: var(--ink); background: var(--bad); }
 .big:disabled, .big:disabled:hover { color: var(--label); background: var(--tint); opacity: 1; }
 .big:disabled kbd { display: none; }
+/* Where one of a set is chosen already, the one pointed at is tinted, not lit: only one looks chosen. */
+:is(.chips, .spots, .others, .duo, .frames, .report-kinds, .side) > button:is(:hover, :focus-visible):not(.active, .chosen, [aria-checked="true"]) { color: var(--white); background: color-mix(in srgb, var(--label) 32%, var(--ink)); border-color: transparent; }
 /* Kinds, or places to jump to: a row of chips. */
 .chips { flex: none; display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: var(--s4); }
 .chips button { padding: 0.6rem 0.85rem; border-color: transparent; font-size: var(--t-small); letter-spacing: 0.02em; }
@@ -283,8 +285,8 @@ kbd {
 .frame { display: flex; flex-direction: column; gap: 1px; text-align: left; padding: 0.55rem 0.85rem; border-color: transparent; }
 .frame .name { font-size: 1.2rem; }
 .frame .designation { font-family: var(--mono); font-weight: 400; font-size: var(--t-label); letter-spacing: 0; color: var(--label); }
-.frame.chosen, .frame:hover, .frame:focus-visible { color: var(--ink); background: var(--white); }
-.frame.chosen .designation, .frame:hover .designation, .frame:focus-visible .designation { color: var(--ink); }
+.frame.chosen { color: var(--ink); background: var(--white); }
+.frame.chosen .designation { color: var(--ink); }
 .frame-kit { min-height: 2.9em; padding: var(--s2) 1.25rem 0; font-size: var(--t-small); line-height: 1.4; color: var(--label); }
 .bigs:has(.frames-field:not(.hidden)) .big:not(.first) { min-height: 3.2rem; font-size: 1.75rem; }
 /* Who you fly as, and where. */
@@ -499,8 +501,8 @@ select option { background: var(--ink); }
 .tag .w { grid-column: 1 / -1; font-size: 1.02rem; letter-spacing: 0.01em; color: var(--label); }
 .tag .warn { color: var(--amber); }
 .tag .bad { color: var(--bad); }
-.tag:hover, .tag:focus-visible, .tag.active { background: var(--white); }
-.tag:is(:hover, :focus-visible, .active) :is(.n, .v, .w, .warn, .bad) { color: var(--ink); }
+.tag.active { background: var(--white); }
+.tag.active :is(.n, .v, .w, .warn, .bad) { color: var(--ink); }
 .open { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; background: color-mix(in srgb, var(--ink) 90%, transparent); }
 .open .tag { width: 100%; }
 .rcs { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
