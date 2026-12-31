@@ -171,8 +171,8 @@ fn suit(name: &'static str, about: &'static str, slot: &'static str, tweak: fn(&
         marks: Some(serde_json::json!({
             "head": [0.5, 0.37],
             "torso": [0.5, 0.45],
-            "arm_l": [0.445, 0.5],
-            "arm_r": [0.555, 0.5],
+            "arm_r": [0.445, 0.5],
+            "arm_l": [0.555, 0.5],
             "legs": [0.47, 0.7],
             "backpack": [0.53, 0.38],
         })),

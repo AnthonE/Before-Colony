@@ -452,7 +452,7 @@ fn shoulders(d: &mut Designer) {
         // green on its right.
         let nav = sided(s, at(4.55, 6.66, 1.36));
         o.cube(v(0.34, 0.16, 0.22), 0.03, GUN, nav);
-        let lamp = Paint::Light(s.pick(Light::Starboard, Light::Port));
+        let lamp = Paint::Light(s.pick(Light::Port, Light::Starboard));
         o.sphere(0.12, 6, lamp, nav * at(0.0, 0.06, 0.08) * Affine3A::from_scale(v(1.0, 0.6, 1.0)));
         // The homing missiles' hatches across its front.
         let doors = hatches(&mut o, 3, 3, v2(0.6, 0.58), sided(s, at(3.66, 5.1, 1.64)));

@@ -108,7 +108,7 @@ fn the_talon_takes_its_arm_along() {
 fn stream_weapons_fire_without_events() {
     let mut sim = empty();
     let a = suit(&mut sim, FrameId::Antares, Faction::Colonies, AT, Vec3::Z);
-    let b = suit(&mut sim, FrameId::Argo, Faction::Almagest, AT + Vec3::new(3.4, 0.6, 400.0), -Vec3::Z);
+    let b = suit(&mut sim, FrameId::Argo, Faction::Almagest, AT + Vec3::new(-3.4, 0.6, 400.0), -Vec3::Z);
     let from = sim.events.next_seq();
     for _ in 0..60 {
         hold(&mut sim, a, FIRE_PRIMARY, Vec3::Z);
@@ -124,7 +124,7 @@ fn the_claw_shield_is_a_slow_beam() {
     let mut sim = empty();
     let a = suit(&mut sim, FrameId::Algol, Faction::Colonies, AT, Vec3::Z);
     let d = 400.0;
-    suit(&mut sim, FrameId::Argo, Faction::Almagest, AT + Vec3::new(-3.4, 0.6, d), -Vec3::Z);
+    suit(&mut sim, FrameId::Argo, Faction::Almagest, AT + Vec3::new(3.4, 0.6, d), -Vec3::Z);
     let from = sim.events.next_seq();
     let w = weapon(WeaponKind::ClawShield);
     let mut spawned = None;

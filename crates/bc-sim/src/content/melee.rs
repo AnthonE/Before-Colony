@@ -22,7 +22,7 @@ pub struct MeleeSpec {
     pub recovery: u8,
     /// Recovery after a clash (both strikes parried).
     pub clash_recovery: u8,
-    /// Blade direction at the start and the end of a swing, suit frame (x right, y up, z forward).
+    /// Blade direction at the start and the end of a swing, suit frame (x to its left, y up, z forward).
     pub arc_from: Vec3,
     pub arc_to: Vec3,
     /// The way a hit drives what it strikes, suit frame (a limb cut off flies off this way). A

@@ -185,7 +185,7 @@ impl GEnvelope {
     /// The same every way (the flight model before the envelope).
     pub const EVEN: Self = Self { fwd: 1.0, back: 1.0, side: 1.0, up: 1.0, down: 1.0 };
 
-    /// A load `a` (in the suit's own axes: x right, y up, z ahead) weighed each way by what the
+    /// A load `a` (in the suit's own axes: x left, y up, z ahead) weighed each way by what the
     /// pilot bears that way: its length is the headward load that strains them as much.
     #[inline]
     pub fn scale(&self, a: Vec3) -> Vec3 {
@@ -316,12 +316,12 @@ pub struct HopAssist {
 
 /// Flight assist locked on to a target (`bc_proto::LockOn`, built by `crate::ground::lockon_assist`):
 /// it holds the velocity the stick asks for relative to the target's, `ref_vel`, and reads the
-/// stick in the fight's axes rather than the suit's own: `right`, `up` and `fwd` (the aim laid flat
+/// stick in the fight's axes rather than the suit's own: `left`, `up` and `fwd` (the aim laid flat
 /// on the fight's ground), all in the frame flown. A free suit only.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LockOnAssist {
     pub ref_vel: Vec3,
-    pub right: Vec3,
+    pub left: Vec3,
     pub up: Vec3,
     pub fwd: Vec3,
 }
@@ -376,7 +376,7 @@ pub struct FlightOut {
     pub boosting: bool,
     /// World-frame acceleration applied, m/s².
     pub accel: Vec3,
-    /// Thrust applied along each local axis (x right, y up, z forward), as a fraction of that
+    /// Thrust applied along each local axis (x left, y up, z forward), as a fraction of that
     /// axis' unboosted maximum: what the thrusters are actually doing, whatever the stick says.
     /// Boost and a lunge take it past 1.
     pub throttle: Vec3,
@@ -522,7 +522,7 @@ pub fn integrate(
     let burst = burst_tick(&mut s.burst, cmd, boostable).then(|| {
         let d = Vec3::new(f32::from(s.burst.dir[0]), f32::from(s.burst.dir[1]), f32::from(s.burst.dir[2]));
         match mods.lockon {
-            Some(l) => normalize_or(s.rot.conjugate() * (l.right * d.x + l.up * d.y + l.fwd * d.z), Vec3::Z),
+            Some(l) => normalize_or(s.rot.conjugate() * (l.left * d.x + l.up * d.y + l.fwd * d.z), Vec3::Z),
             None => normalize_or(d, Vec3::Z),
         }
     });
@@ -542,7 +542,7 @@ pub fn integrate(
             }
             // Locked on: the stick's velocity in the fight's axes, on top of the target's.
             (None, Some(l)) => {
-                let want = l.ref_vel + (l.right * stick.x + l.up * stick.y + l.fwd * stick.z) * cruise;
+                let want = l.ref_vel + (l.left * stick.x + l.up * stick.y + l.fwd * stick.z) * cruise;
                 s.rot.conjugate() * want - v_local
             }
             (None, None) => stick * cruise - v_local,
@@ -651,7 +651,7 @@ pub fn refill(s: &mut FlightState, spec: &FrameSpec, mods: &FlightMods, dt: f32)
     }
 }
 
-/// Pilot G: the suit felt `felt` (m/s², in its own axes: x right, y up, z ahead) for `dt`. Weighed
+/// Pilot G: the suit felt `felt` (m/s², in its own axes: x left, y up, z ahead) for `dt`. Weighed
 /// by what the pilot bears that way ([`GEnvelope`]), past what they bear for good their brain is
 /// short of blood and strain builds, the faster the further past, up to a blackout's worth in
 /// [`O2_BUFFER`] once it's [`STARVE_G`] past. Under it, strain eases. At 1.0 they black out, until
@@ -776,7 +776,7 @@ mod tests {
         // Locked on, S steps back from the target, along the fight's axes rather than the nose.
         let up = Vec3::Y;
         let fwd = Vec3::new(1.0, 0.0, 1.0).normalize();
-        let lock = LockOnAssist { ref_vel: Vec3::ZERO, right: up.cross(fwd), up, fwd };
+        let lock = LockOnAssist { ref_vel: Vec3::ZERO, left: up.cross(fwd), up, fwd };
         let locked = FlightMods { lockon: Some(lock), ..anime };
         let mut s = state();
         fly(&mut s, BURST, [0, 0, -127], &locked);
@@ -1228,7 +1228,7 @@ mod tests {
             step(&mut d, &cmd, spec, &FlightMods { hop: Some(hop), ..mods }, DT);
             let fwd = (s0.rot * Vec3::Z - up * (s0.rot * Vec3::Z).dot(up))
                 .normalize_or(up.any_orthonormal_vector());
-            let lock = LockOnAssist { ref_vel: random_vec(&mut rng, 400.0), right: up.cross(fwd), up, fwd };
+            let lock = LockOnAssist { ref_vel: random_vec(&mut rng, 400.0), left: up.cross(fwd), up, fwd };
             let mut e = s0;
             step(&mut e, &cmd, spec, &FlightMods { lockon: Some(lock), ..mods }, DT);
             rolled += u32::from(bits(&c) != bits(&a));
@@ -1243,7 +1243,7 @@ mod tests {
     #[test]
     fn a_lockon_with_no_reference_in_the_suits_own_axes_is_plain_flight_assist() {
         let mut rng = Rng::new(0x10C0);
-        let own = LockOnAssist { ref_vel: Vec3::ZERO, right: Vec3::X, up: Vec3::Y, fwd: Vec3::Z };
+        let own = LockOnAssist { ref_vel: Vec3::ZERO, left: Vec3::X, up: Vec3::Y, fwd: Vec3::Z };
         for n in 0..2_000 {
             let (s0, cmd, spec, mods) = random_case(&mut rng);
             let s0 = FlightState { rot: Quat::IDENTITY, ang_vel: Vec3::ZERO, ..s0 };
@@ -1264,7 +1264,7 @@ mod tests {
         // Mostly ahead, where the main thrusters push; some across, where the side ones do.
         let target = Vec3::new(50.0, -60.0, 380.0);
         assert!(target.length() > spec.fa_speed);
-        let lock = LockOnAssist { ref_vel: target, right: Vec3::X, up: Vec3::Y, fwd: Vec3::Z };
+        let lock = LockOnAssist { ref_vel: target, left: Vec3::X, up: Vec3::Y, fwd: Vec3::Z };
         let mods = FlightMods { lockon: Some(lock), ..FlightMods::default() };
         let fly = |thrust: [i8; 3], buttons: u16, from: Vec3| {
             let mut s = FlightState { vel: from, ..state() };

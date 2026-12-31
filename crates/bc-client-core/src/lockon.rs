@@ -189,7 +189,7 @@ pub fn stop_range(frame_id: FrameId) -> f32 {
 }
 
 /// The command for this tick, locked on: `cmd` is what the keys and the mouse ask for as if no
-/// lock were held (its thrust the keys: x right, y up, z forward), and `lock` the pilot's lock.
+/// lock were held (its thrust the keys: x left, y up, z forward), and `lock` the pilot's lock.
 /// Flying free with flight assist on, the stick is reshaped to move about the target and the
 /// [`LockOn`] it holds relative to goes with it. Otherwise (on a body or coming down onto one,
 /// flight assist off, the Orrery flying the suit, folded into Aquila, inside the colony, whose
@@ -280,7 +280,7 @@ pub fn shape(cmd: InputCmd, lock: &mut Lock, ctx: &InputContext) -> InputCmd {
     };
     // Relative to the target; and whatever the reference's cap took off the target's velocity.
     let want = toward * closing + around * across + up * rising + (vt - axes.ref_vel);
-    let stick = Vec3::new(want.dot(axes.right), want.dot(axes.up), want.dot(axes.fwd)) / cruise.max(1.0);
+    let stick = Vec3::new(want.dot(axes.left), want.dot(axes.up), want.dot(axes.fwd)) / cruise.max(1.0);
     let stick = stick / stick.abs().max_element().max(1.0);
     let q8 = |v: f32| (v * 127.0).round().clamp(-127.0, 127.0) as i8;
     out.thrust = [q8(stick.x), q8(stick.y), q8(stick.z)];

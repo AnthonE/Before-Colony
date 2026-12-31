@@ -1730,13 +1730,13 @@ fn laid(look: Vec3, up: Vec3, k: f32) -> (Vec3, Vec3) {
 pub struct RefitView(pub Refit);
 
 /// Where a tag's line ends on each of the suit's parts: a bone, and from its joint (m, the suit's own
-/// axes: x to its right arm, y up, z forward).
+/// axes: x to its left, y up, z forward).
 const MARKS: [(Part, Bone, Vec3); Part::COUNT] = [
     (Part::Head, Bone::Head, Vec3::new(0.0, 0.8, 0.9)),
     (Part::Torso, Bone::Chest, Vec3::new(0.0, 1.0, 1.6)),
     (Part::ArmL, Bone::ForearmL, Vec3::new(0.0, -0.8, 0.5)),
     (Part::ArmR, Bone::ForearmR, Vec3::new(0.0, -0.8, 0.5)),
-    (Part::Legs, Bone::ShinL, Vec3::new(0.0, -1.5, 0.6)),
+    (Part::Legs, Bone::ShinR, Vec3::new(0.0, -1.5, 0.6)),
     (Part::Backpack, Bone::Backpack, Vec3::new(2.4, 1.8, 0.0)),
 ];
 

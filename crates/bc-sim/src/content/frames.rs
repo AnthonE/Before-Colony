@@ -8,7 +8,7 @@ use crate::config::G0;
 /// The mount of a frame's special melee move (the Pincer Strike), after the three loadout slots.
 pub const SPECIAL_MOUNT: u8 = 3;
 
-/// A capsule in the suit's local frame (x right, y up, z forward; origin at the torso centre).
+/// A capsule in the suit's local frame (x to its left, y up, z forward; origin at the torso centre).
 #[derive(Clone, Copy, Debug)]
 pub struct Capsule {
     pub a: Vec3,
@@ -58,9 +58,9 @@ impl ArmSlot {
     /// Muzzle position in the suit's local frame.
     pub fn muzzle(self) -> Vec3 {
         match self {
-            ArmSlot::Right | ArmSlot::Both => Vec3::new(3.4, 0.6, 3.0),
-            ArmSlot::Left => Vec3::new(-3.4, 0.6, 3.0),
-            ArmSlot::Shoulder => Vec3::new(2.0, 5.4, 1.2),
+            ArmSlot::Right | ArmSlot::Both => Vec3::new(-3.4, 0.6, 3.0),
+            ArmSlot::Left => Vec3::new(3.4, 0.6, 3.0),
+            ArmSlot::Shoulder => Vec3::new(-2.0, 5.4, 1.2),
             ArmSlot::Head => Vec3::new(0.0, 7.2, 1.4),
             ArmSlot::Pods => Vec3::new(0.0, 5.8, 1.6),
             ArmSlot::Chest => Vec3::new(0.0, 3.6, 2.6),
@@ -322,8 +322,8 @@ const PROTOTYPE_EYE: Vec3 = Vec3::new(0.0, 6.62, 0.94);
 const HUMANOID: [Capsule; Part::COUNT] = [
     cap([0.0, 6.4, 0.0], [0.0, 7.6, 0.2], 1.3),   // head
     cap([0.0, 2.0, 0.0], [0.0, 4.7, 0.0], 2.5),   // torso
-    cap([-3.3, 4.6, 0.0], [-3.5, 0.2, 1.2], 1.1), // left arm
-    cap([3.3, 4.6, 0.0], [3.5, 0.2, 1.2], 1.1),   // right arm
+    cap([3.3, 4.6, 0.0], [3.5, 0.2, 1.2], 1.1),   // left arm
+    cap([-3.3, 4.6, 0.0], [-3.5, 0.2, 1.2], 1.1), // right arm
     cap([0.0, 1.6, 0.0], [0.0, -7.2, 0.2], 2.2),  // legs from the hips, splayed at rest
     cap([0.0, 3.0, -2.4], [0.0, 5.2, -2.8], 1.5), // backpack
 ];
@@ -332,8 +332,8 @@ const HUMANOID: [Capsule; Part::COUNT] = [
 const BIRD: [Capsule; Part::COUNT] = [
     cap([0.0, 0.5, 5.5], [0.0, 0.5, 7.5], 1.2),    // head: the nose
     cap([0.0, 0.0, -4.5], [0.0, 0.0, 5.0], 2.3),   // torso: the fuselage
-    cap([-1.5, 0.0, 0.0], [-8.0, 0.0, -2.0], 1.0), // left arm: the left wing
-    cap([1.5, 0.0, 0.0], [8.0, 0.0, -2.0], 1.0),   // right arm: the right wing and heavy beam rifles
+    cap([1.5, 0.0, 0.0], [8.0, 0.0, -2.0], 1.0),   // left arm: the left wing
+    cap([-1.5, 0.0, 0.0], [-8.0, 0.0, -2.0], 1.0), // right arm: the right wing and heavy beam rifles
     cap([0.0, 0.0, -4.5], [0.0, 0.5, -10.0], 1.6), // legs: the tail
     cap([0.0, 1.8, -1.0], [0.0, 2.2, -4.0], 1.4),  // backpack: the dorsal thrusters
 ];

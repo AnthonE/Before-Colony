@@ -366,7 +366,7 @@ fn arms(d: &mut Designer) {
         // (+x), green on its right.
         let nav = pad * at(0.78, 0.5, 0.82);
         o.cube(v(0.16, 0.34, 0.42), 0.04, GUN, nav);
-        let lamp = Paint::Light(s.pick(Light::Starboard, Light::Port));
+        let lamp = Paint::Light(s.pick(Light::Port, Light::Starboard));
         o.sphere(0.15, 6, lamp, nav * at(0.08, 0.0, 0.0) * Affine3A::from_scale(v(0.6, 1.0, 1.0)));
         o.cylinder(0.45, 0.8, 10, BROWN, sided(s, place(v(2.1, SHOULDER.y, 0.0), rz(FRAC_PI_2))));
 

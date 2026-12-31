@@ -502,7 +502,7 @@ pub(crate) fn shoulder_armour(o: &mut On<'_>, s: Side, xf: Affine3A) {
     // A running light: red on the suit's own left (+x), green on its right.
     let nav = flat * place(v(5.0, 5.6, shoulder_front(5.0) + 0.06), ry(0.27));
     o.cube(v(0.34, 0.16, 0.2), 0.03, GUN, nav);
-    let lamp = Paint::Light(s.pick(Light::Starboard, Light::Port));
+    let lamp = Paint::Light(s.pick(Light::Port, Light::Starboard));
     o.sphere(0.12, 6, lamp, nav * at(0.0, 0.06, 0.08) * Affine3A::from_scale(v(1.0, 0.6, 1.0)));
     o.cylinder(0.45, 0.7, 10, GREY, flat * place(v(2.45, 4.5, 0.0), rz(FRAC_PI_2)));
 }

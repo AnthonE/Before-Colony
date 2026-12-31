@@ -307,17 +307,17 @@ fn suit_paint(slot: u8) -> (u8, u8) {
     }
 }
 
-/// How the First Argo stands: at ease, looking a little down at the square, its left hand up on the rib.
+/// How the First Argo stands: at ease, looking a little down at the square, its right hand up on the rib.
 fn stance(bone: Bone) -> Quat {
     let (x, y, z) = (Quat::from_rotation_x, Quat::from_rotation_y, Quat::from_rotation_z);
     match bone {
         Bone::Chest => y(0.08),
         Bone::Head => y(0.1) * x(0.16),
-        Bone::ShoulderL => z(-0.25),
-        Bone::UpperArmL => z(-0.75) * x(-0.35),
-        Bone::ForearmL => x(-1.75),
-        Bone::UpperArmR => z(0.2) * x(0.06),
-        Bone::ForearmR => x(-0.22),
+        Bone::ShoulderR => z(-0.25),
+        Bone::UpperArmR => z(-0.75) * x(-0.35),
+        Bone::ForearmR => x(-1.75),
+        Bone::UpperArmL => z(0.2) * x(0.06),
+        Bone::ForearmL => x(-0.22),
         _ => Hold::Rest.turn(bone),
     }
 }
@@ -330,7 +330,7 @@ fn sole() -> f32 {
     bc_model::ik::ANKLE_TO_SOLE - Bone::FootL.def().joint.y
 }
 
-/// The First Argo as it stands, in a suit's own frame, and where the rib is in its left hand.
+/// The First Argo as it stands, in a suit's own frame, and where the rib is in its right hand.
 struct Posed {
     mesh: PieceMesh,
     held: Vec3,
@@ -361,9 +361,10 @@ fn posed(model: &Model, far: &Model) -> Posed {
         let (p, q) = bone.def().parent.map_or((Vec3::ZERO, Quat::IDENTITY), |p| at[p.index()]);
         at[bone.index()] = (p + q * bone.rest(), q * stance(bone));
     }
-    // Its left hand turned to close round the rib, which stands upright.
+    // Its right hand turned to close round the rib, which stands upright, as its left does on a saber.
     let (grip, hilt) = model.sockets.saber;
-    let hand = &mut at[Bone::HandL.index()];
+    let (grip, hilt) = (rig::mirror(grip), rig::mirror(hilt));
+    let hand = &mut at[Bone::HandR.index()];
     hand.1 = Quat::from_rotation_arc((hand.1 * hilt).normalize(), Vec3::Y) * hand.1;
     let held = hand.0 + hand.1 * grip;
     let mut mesh = PieceMesh::default();
@@ -392,7 +393,7 @@ fn posed(model: &Model, far: &Model) -> Posed {
 }
 
 /// The First Argo at `(x, t)`, its soles `h` up, facing the way `face` and a little towards the
-/// boulevard; and the first of the ring's ribs, stood on the step beside it in its left hand.
+/// boulevard; and the first of the ring's ribs, stood on the step beside it in its right hand.
 fn first_argo(b: &mut Builder, (x, t): (f32, f32), face: (f32, f32), h: f32) {
     let Posed { mesh, held } = POSED.get_or_init(|| {
         let [near, far] = [Lod::Near, Lod::Far].map(|lod| bc_model::build(FrameId::Argo, lod));

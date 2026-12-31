@@ -47,8 +47,9 @@ pub fn arena(humans: usize, drones: usize, seed: u64) -> (Sim, Vec<SuitId>) {
 pub fn scripted(sim: &Sim, id: SuitId, tick: u32) -> InputCmd {
     let i = id.idx() as u32;
     let pos = sim.suits.flight[id.idx()].pos;
+    // (x to the suit's left, as its thrust is.)
     let wobble = Vec3::new(
-        hash01(tick / 20, i) - 0.5,
+        0.5 - hash01(tick / 20, i),
         hash01(tick / 20, i + 99) - 0.5,
         hash01(tick / 20, i + 7) - 0.5,
     );
@@ -179,7 +180,7 @@ pub fn duel_scripted(sim: &Sim, id: SuitId, foe: SuitId, tick: u32) -> InputCmd 
     let i = id.idx() as u32;
     let me = sim.suits.flight[id.idx()].pos;
     let wobble =
-        Vec3::new(hash01(tick / 15, i) - 0.5, hash01(tick / 15, i + 5) - 0.5, hash01(tick / 15, i + 9) - 0.5);
+        Vec3::new(0.5 - hash01(tick / 15, i), hash01(tick / 15, i + 5) - 0.5, hash01(tick / 15, i + 9) - 0.5);
     let to = sim.suits.flight[foe.idx()].pos - me;
     let aim = to.normalize_or(Vec3::Z) + wobble * 0.1;
     let mut buttons = FLIGHT_ASSIST;

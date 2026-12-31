@@ -18,7 +18,7 @@ anime's cel shading with ink lines, as a plastic model kit, as realistic painted
 decals, or as armour that has seen a war (`suit_looks.py`); each has its lighting (`--env
 studio|paper|kit|space` picks another). `hero` is a low three-quarter view for comparing them.
 
-The suit's frame (x right, y up, z forward) becomes Blender's (x, -z, y): its front faces -Y, as
+The suit's frame (x to its left, y up, z forward) becomes Blender's (x, -z, y): its front faces -Y, as
 Blender's front view sees it.
 """
 
@@ -262,7 +262,7 @@ VIEWS = {
     "front": (0, 0, True, "all"),
     "back": (180, 0, True, "all"),
     "side": (90, 0, True, "all"),
-    "left": (-90, 0, True, "all"),
+    "right": (-90, 0, True, "all"),
     "three": (35, 12, False, "all"),
     "low": (20, -12, False, "all"),
     "rear34": (145, 15, False, "all"),

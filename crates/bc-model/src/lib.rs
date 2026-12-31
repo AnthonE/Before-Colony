@@ -51,7 +51,8 @@ pub const LODS: [Lod; 2] = [Lod::Near, Lod::Far];
 /// stays at [`Lod::Far`].
 const SHAPING_CHAMFER: f32 = 0.32;
 
-/// Where things attach to a frame, in their bone's space. Directions are unit vectors; what a
+/// Where things attach to a frame, in their bone's space (a [`Model`]'s; the designs' own space while
+/// one is being drawn, as every shape's is). Directions are unit vectors; what a
 /// frame's kit lacks stays at its default (None, or empty).
 #[derive(Clone, Debug, Default)]
 pub struct Sockets {
@@ -92,6 +93,29 @@ pub struct Sockets {
     /// The verniers in the soles: each one's bone (a foot, or its toes), its throat there and the
     /// way it fires (down out of the sole), lit as the suit thrusts up.
     pub soles: Vec<(Bone, Vec3, Vec3)>,
+}
+
+impl Sockets {
+    /// From the designs' space into the suit's frame ([`rig::mirror`]).
+    fn mirrored(self) -> Self {
+        let m = rig::mirror;
+        let two = |(p, d): (Vec3, Vec3)| (m(p), m(d));
+        Self {
+            muzzle: m(self.muzzle),
+            nozzles: self.nozzles.into_iter().map(two).collect(),
+            saber: two(self.saber),
+            blade_left: self.blade_left.map(two),
+            blade_right: self.blade_right.map(two),
+            talon: self.talon.map(two),
+            flame: self.flame.map(two),
+            missiles: self.missiles.into_iter().map(|(b, p)| (b, m(p))).collect(),
+            eye: m(self.eye),
+            eye_in_head: self.eye_in_head,
+            cable: self.cable.map(two),
+            wards: self.wards.into_iter().map(two).collect(),
+            soles: self.soles.into_iter().map(|(b, p, d)| (b, m(p), m(d))).collect(),
+        }
+    }
 }
 
 /// Where a humanoid head's main camera sits, in the suit's frame at rest: between the eyes, at
@@ -137,7 +161,7 @@ pub struct Decal {
 pub fn shoulder_decal(m: &Model) -> Option<Decal> {
     [Bone::ShoulderL, Bone::UpperArmL]
         .into_iter()
-        .find_map(|bone| outer_face(bone, m.bones[bone.index()].as_ref()?, -1.0))
+        .find_map(|bone| outer_face(bone, m.bones[bone.index()].as_ref()?, 1.0))
 }
 
 /// The right shoulder's outer face, as [`shoulder_decal`] finds the left's: where a worn decal
@@ -145,10 +169,10 @@ pub fn shoulder_decal(m: &Model) -> Option<Decal> {
 pub fn shoulder_decal_right(m: &Model) -> Option<Decal> {
     [Bone::ShoulderR, Bone::UpperArmR]
         .into_iter()
-        .find_map(|bone| outer_face(bone, m.bones[bone.index()].as_ref()?, 1.0))
+        .find_map(|bone| outer_face(bone, m.bones[bone.index()].as_ref()?, -1.0))
 }
 
-/// The face met first coming in from `dir` (−1: the suit's left, at −x; 1: its right).
+/// The face met first coming in from `dir` (1: the suit's left, at +x; −1: its right).
 fn outer_face(bone: Bone, mesh: &MeshData, dir: f32) -> Option<Decal> {
     let at = |k: u32| Vec3::from(mesh.positions[k as usize]);
     let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
@@ -160,7 +184,7 @@ fn outer_face(bone: Bone, mesh: &MeshData, dir: f32) -> Option<Decal> {
     if dy <= 0.0 || dz <= 0.0 {
         return None;
     }
-    // The first face met coming in from that side (along +x for the suit's left, at -x) at a
+    // The first face met coming in from that side (along -x for the suit's left, at +x) at a
     // point of the shoulder's side: its middle if there's anything there, else a little off it.
     let spots = [(0.5, 0.5), (0.5, 0.35), (0.5, 0.65), (0.35, 0.5), (0.65, 0.5), (0.3, 0.3), (0.7, 0.7)];
     spots.into_iter().find_map(|(fy, fz)| {
@@ -322,10 +346,11 @@ pub fn build_parts(parts: Parts, lod: Lod) -> Model {
         wards: sockets_of(Section::Backpack).wards.clone(),
         soles: sockets_of(Section::Legs).soles.clone(),
     };
-    let joints: Vec<Vec3> = rig::ALL.iter().map(|b| b.def().joint).collect();
+    let joints: Vec<Vec3> = rig::ALL.iter().map(|b| frames::j(*b)).collect();
     ao::bake(&mut bones, &joints);
-    let bones = bones.into_iter().map(|b| (!b.is_empty()).then(|| b.finish())).collect();
-    Model { bones, sockets }
+    // Out of the designs' space, into the suit's own frame.
+    let bones = bones.into_iter().map(|b| (!b.is_empty()).then(|| b.mirrored().finish())).collect();
+    Model { bones, sockets: sockets.mirrored() }
 }
 
 /// One ward disc as the client flies it out of its rack (`Sockets::wards`): centred on its own
@@ -335,11 +360,11 @@ pub fn ward_disc(lod: Lod) -> MeshData {
     prototypes::ward_disc_shape(&mut d.on(Bone::Torso), Affine3A::IDENTITY);
     let mut b = std::mem::take(&mut d.bones[Bone::Torso.index()]);
     ao::bake(std::slice::from_mut(&mut b), &[Vec3::ZERO]);
-    b.finish()
+    b.mirrored().finish()
 }
 
-/// Builds one frame: shapes are given in the suit's frame at rest (x right, y up, z forward) and
-/// land in their bone's own space.
+/// Builds one frame: shapes are given on the suit at rest in the designs' space (x right, y up, z
+/// forward) and land in their bone's own.
 pub struct Designer {
     bones: Vec<Builder>,
     pub lod: Lod,
@@ -359,7 +384,7 @@ impl Designer {
 
     /// Shapes on `bone`.
     pub fn on(&mut self, bone: Bone) -> On<'_> {
-        let to_bone = Affine3A::from_translation(-bone.def().joint);
+        let to_bone = Affine3A::from_translation(-frames::j(bone));
         On { b: &mut self.bones[bone.index()], to_bone, lod: self.lod }
     }
 
@@ -367,9 +392,9 @@ impl Designer {
         self.lod == Lod::Near
     }
 
-    /// A point in the suit's frame at rest, in `bone`'s space (for sockets).
+    /// A point on the suit at rest, in `bone`'s space (for sockets).
     pub fn local(bone: Bone, p: Vec3) -> Vec3 {
-        p - bone.def().joint
+        p - frames::j(bone)
     }
 }
 
@@ -556,18 +581,59 @@ mod tests {
             let model = build(frame, Lod::Near);
             let d = shoulder_decal(&model);
             let d = d.unwrap_or_else(|| panic!("{frame:?} has no outer face on its left shoulder"));
-            assert!(d.normal.x < -0.5, "{frame:?} faces out: {d:?}");
+            assert!(d.normal.x > 0.5, "{frame:?} faces out: {d:?}");
             assert!((0.3..=1.6).contains(&d.size), "{frame:?}: {d:?}");
             assert!(d.pos.is_finite());
             // And the right, for a worn decal: facing out the other way.
             let r = shoulder_decal_right(&model);
             let r = r.unwrap_or_else(|| panic!("{frame:?} has no outer face on its right shoulder"));
-            assert!(r.normal.x > 0.5, "{frame:?} faces out: {r:?}");
+            assert!(r.normal.x < -0.5, "{frame:?} faces out: {r:?}");
             assert!((0.3..=1.6).contains(&r.size) && r.pos.is_finite(), "{frame:?}: {r:?}");
         }
     }
     use bc_proto::WeaponKind;
     use bc_sim::content::{ArmSlot, Capsule, WeaponClass, weapon};
+
+    /// Which side is which, on the suits as they're drawn: facing +z with y up, a suit's right is -x.
+    /// The gun is in the right hand; the lamps are red to port and green to starboard; and the unit
+    /// number on the right shoulder reads left to right to whoever stands beside it.
+    #[test]
+    fn every_suit_is_the_right_way_round() {
+        /// The mean place, in the suit's frame, of what wears paint slot `slot`.
+        fn wearing(m: &Model, slot: u8) -> Option<Vec3> {
+            let mut at = Vec::new();
+            for bone in rig::ALL {
+                let Some(mesh) = &m.bones[bone.index()] else { continue };
+                for (p, c) in mesh.positions.iter().zip(&mesh.colors) {
+                    if (c[0] * 255.0).round() as u8 == slot {
+                        at.push(Vec3::from(*p) + bone.def().joint);
+                    }
+                }
+            }
+            (!at.is_empty()).then(|| at.iter().copied().sum::<Vec3>() / at.len() as f32)
+        }
+        let (mut lamps, mut numbers) = (0, 0);
+        for frame in FrameId::ALL {
+            let m = build(frame, Lod::Near);
+            if frame != FrameId::Aquila {
+                assert!((m.sockets.muzzle + Bone::Weapon.def().joint).x < -1.0, "{frame:?}'s gun");
+            }
+            if let (Some(port), Some(starboard)) = (wearing(&m, 80), wearing(&m, 81)) {
+                assert!(port.x > 0.5 && starboard.x < -0.5, "{frame:?}'s lamps: {port} {starboard}");
+                lamps += 1;
+            }
+            // Standing at -x and looking at it, right is +z.
+            let digit = |place: u8, segment: u8| wearing(&m, 96 + 7 * place + segment);
+            if let (Some(tens), Some(units), Some(b), Some(f)) =
+                (digit(0, 6), digit(1, 6), digit(0, 1), digit(0, 5))
+            {
+                assert!(tens.x < 0.0 && tens.z < units.z, "{frame:?}'s number: {tens} {units}");
+                assert!(b.z > f.z && b.y > tens.y, "{frame:?}'s digits: {b} {f}");
+                numbers += 1;
+            }
+        }
+        assert!(lamps > 6 && numbers > 2, "{lamps} {numbers}");
+    }
 
     #[test]
     fn every_frame_builds_within_budget() {

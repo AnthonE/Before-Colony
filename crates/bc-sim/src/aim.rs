@@ -72,7 +72,7 @@ mod tests {
     #[test]
     fn the_path_crosses_the_point_however_the_suit_drifts() {
         let p = Vec3::new(5.0, -3.0, 60.0);
-        let muzzle = Vec3::new(3.4, 0.6, 3.0);
+        let muzzle = Vec3::new(-3.4, 0.6, 3.0);
         for vel in [Vec3::ZERO, Vec3::new(150.0, 0.0, 0.0), Vec3::new(-40.0, 30.0, 200.0)] {
             let speed = 4_000.0;
             let d = through(p, muzzle, vel, speed, Vec3::Z);

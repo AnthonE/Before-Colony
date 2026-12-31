@@ -116,7 +116,7 @@ from the axis (0.4 g); and a lock-on's up is the sector's +Y (`bc_sim::world::up
 |---|---|
 | view delta (`tick·16 − view_tick_q4`, lag-comp view time in 1/16 ticks, saturating at 255) | 8 |
 | aim (octahedral) | 32 |
-| thrust x, y, z (`i8`, local frame: right, up, forward) | 24 |
+| thrust x, y, z (`i8`, local frame: left, up, forward) | 24 |
 | roll (`i8`) | 8 |
 | buttons (below) | 16 |
 | lock target (entity slot, 1023 = none) | 10 |

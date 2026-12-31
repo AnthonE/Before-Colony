@@ -224,7 +224,7 @@ pub fn lockon_assist(cmd: &InputCmd, f: &FlightState, spec: &FrameSpec) -> Optio
     let r = if l.ref_vel.is_finite() { l.ref_vel } else { Vec3::ZERO };
     Some(LockOnAssist {
         ref_vel: clamp_len(r, spec.fa_speed * FA_BOOST_CRUISE),
-        right: up.cross(fwd),
+        left: up.cross(fwd),
         up,
         fwd,
     })
@@ -929,11 +929,11 @@ mod tests {
         };
         // Forward is the aim laid flat on the fight's ground; the axes are right-handed and square.
         let l = lock(Vec3::X * 100.0, Vec3::Y, Vec3::new(0.0, 0.6, 0.8));
-        assert!(l.fwd.distance(Vec3::Z) < 1e-6 && l.right.distance(Vec3::X) < 1e-6, "{l:?}");
+        assert!(l.fwd.distance(Vec3::Z) < 1e-6 && l.left.distance(Vec3::X) < 1e-6, "{l:?}");
         assert!(l.ref_vel == Vec3::X * 100.0);
         let l = lock(Vec3::ZERO, Vec3::new(1.0, 2.0, -0.5).normalize(), Vec3::new(0.3, -0.2, 0.9));
-        assert!(l.up.dot(l.fwd).abs() < 1e-6 && l.up.dot(l.right).abs() < 1e-6);
-        assert!((l.right.cross(l.up) - l.fwd).length() < 1e-5);
+        assert!(l.up.dot(l.fwd).abs() < 1e-6 && l.up.dot(l.left).abs() < 1e-6);
+        assert!((l.left.cross(l.up) - l.fwd).length() < 1e-5);
         // Aiming straight along the up: forward falls back to the nose laid flat.
         let l = lock(Vec3::ZERO, Vec3::X, Vec3::X);
         assert!(l.fwd.distance(Vec3::Z) < 1e-6, "{l:?}");

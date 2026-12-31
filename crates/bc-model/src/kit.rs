@@ -42,10 +42,9 @@ pub enum Paint {
 /// A suit's running lights (the hull shader's `light()` draws each).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Light {
-    /// Steady red on the suit's own left, as on an aircraft or a ship: +x, since the suit faces +z
-    /// with y up.
+    /// Steady red on the suit's own left, as on an aircraft or a ship.
     Port,
-    /// Steady green on its right (-x).
+    /// Steady green on its right.
     Starboard,
     /// White, two quick flashes every 1.6 s.
     Strobe,
@@ -121,6 +120,15 @@ impl Proxy {
         match self {
             Proxy::Box { centre, axes, half } => Proxy::Box { centre: centre + offset, axes, half },
             Proxy::Capsule { a, b, r } => Proxy::Capsule { a: a + offset, b: b + offset, r },
+        }
+    }
+
+    /// Mirrored across x.
+    fn mirrored(self) -> Self {
+        let m = crate::rig::mirror;
+        match self {
+            Proxy::Box { centre, axes, half } => Proxy::Box { centre: m(centre), axes: axes.map(m), half },
+            Proxy::Capsule { a, b, r } => Proxy::Capsule { a: m(a), b: m(b), r },
         }
     }
 
@@ -654,6 +662,29 @@ impl Builder {
             let quad = [place(a, -h), place(b, -h), place(b, h), place(a, h)];
             self.poly(&quad, place((a + b) * 0.5 - out * 0.01, 0.0), paint, 1.0);
         }
+    }
+
+    /// The whole of it mirrored across x: every design leaves its own space so ([`crate::rig::mirror`]).
+    /// A stencilled number would read backwards, so its digits change places and their strokes sides.
+    pub fn mirrored(mut self) -> Self {
+        for v in self.pos.iter_mut().chain(&mut self.nrm) {
+            v[0] = -v[0];
+        }
+        for tri in self.idx.as_chunks_mut::<3>().0 {
+            tri.swap(1, 2);
+        }
+        for c in &mut self.col {
+            let slot = (c[0] * 255.0).round() as u8;
+            if let Some(k) = slot.checked_sub(96) {
+                // Segments a to g: b and f are the top's two sides, c and e the foot's.
+                let segment = [0, 5, 4, 3, 2, 1, 6][usize::from(k % 7)];
+                c[0] = Paint::Digit { place: 1 - (k / 7).min(1), segment }.code();
+            }
+        }
+        for (_, proxy) in &mut self.prims {
+            *proxy = proxy.mirrored();
+        }
+        self
     }
 
     pub fn finish(self) -> MeshData {

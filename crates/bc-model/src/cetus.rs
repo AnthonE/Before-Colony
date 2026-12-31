@@ -494,7 +494,7 @@ fn arms(d: &mut Designer) {
         // A running light high on its front: red on the suit's own left (+x), green on its right.
         let nav = sided(s, at(4.85, 6.62, 1.5));
         o.cube(v(0.36, 0.18, 0.22), 0.03, GUN, nav);
-        let lamp = Paint::Light(s.pick(Light::Starboard, Light::Port));
+        let lamp = Paint::Light(s.pick(Light::Port, Light::Starboard));
         o.sphere(0.12, 6, lamp, nav * at(0.0, 0.06, 0.08) * Affine3A::from_scale(v(1.0, 0.6, 1.0)));
 
         // The upper arm: a drum with a raised ring, on the brown frame.
