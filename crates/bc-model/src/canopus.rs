@@ -527,7 +527,7 @@ fn arms(d: &mut Designer) {
         slot(&mut o, 0.7, lean(place(v(5.92, 5.0, -0.5), ry(FRAC_PI_2))));
         let nav = lean(at(4.95, 6.24, 1.12));
         o.cube(v(0.34, 0.18, 0.22), 0.03, GUN, nav);
-        let lamp = Paint::Light(s.pick(Light::Starboard, Light::Port));
+        let lamp = Paint::Light(s.pick(Light::Port, Light::Starboard));
         o.sphere(0.12, 6, lamp, nav * at(0.0, 0.06, 0.09) * Affine3A::from_scale(v(1.0, 0.6, 1.0)));
 
         // The upper arm: a drum with a raised ring round it, on the grey frame, out from under

@@ -129,7 +129,7 @@ pub struct InputCmd {
     pub view_tick_q4: u32,
     /// Unit aim direction, world space.
     pub aim: Vec3,
-    /// Thrust demand in the suit's local frame: x right, y up, z forward. -127..=127. On its feet
+    /// Thrust demand in the suit's local frame: x to its left, y up, z forward. -127..=127. On its feet
     /// on a body x and z walk instead, and y sets the stance and keeps it: -64 or less crouches, 32
     /// or more stands, 100 or more (standing) hops, and anything between holds the stance it has.
     pub thrust: [i8; 3],

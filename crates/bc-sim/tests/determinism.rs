@@ -7,7 +7,7 @@
 mod common;
 
 /// Hash after 600 ticks of the reference scenario (update deliberately when the sim changes).
-const GOLDEN: u64 = 0x2c22_37ed_2539_f900;
+const GOLDEN: u64 = 0x138f_771a_9498_41b6;
 
 fn scenario_hash() -> u64 {
     let (mut sim, players) = common::arena(8, 24, 42);
@@ -34,7 +34,7 @@ fn golden_hash_wasm() {
 /// Hash after 600 ticks of the reference scenario under `Law::OpenSpace`, crowded: its 24 Colonies
 /// pilots, out by the field past the colony's reach, hit one another as well as the drones
 /// (`colony::reach`). Update deliberately when the sim changes.
-const OPEN_SPACE_GOLDEN: u64 = 0xec56_7b6c_210c_3c68;
+const OPEN_SPACE_GOLDEN: u64 = 0xe057_b21e_0f5e_3b23;
 
 fn open_space_hash() -> u64 {
     use bc_proto::PilotKind;
@@ -74,13 +74,13 @@ fn open_space_golden_wasm() {
 /// Hash after 450 ticks of the Lodestars duelling in pairs among drones: every blade, the
 /// Pincer Strike, the Talon, the flamethrower, the Eclipse, guided missiles, Full Salvo,
 /// Aquila and the Lodestars' guns (changes deliberately as their mechanics arrive).
-const LODESTARS_GOLDEN: u64 = 0xf546_c352_c62e_b633;
+const LODESTARS_GOLDEN: u64 = 0x44c6_57ab_621b_3bc8;
 
 fn lodestars_hash() -> u64 {
     use bc_proto::events::Event;
     use bc_proto::{FrameId, WeaponKind};
 
-    let (mut sim, pilots) = common::lodestar_arena(12, 7);
+    let (mut sim, pilots) = common::lodestar_arena(12, 3);
     let mut landed = [false; WeaponKind::COUNT];
     let mut clashes = 0;
     for _ in 0..450 {
@@ -149,7 +149,7 @@ fn lodestars_golden_wasm() {
 /// Hash after 450 ticks of pilots locked on to their foes (`bc_proto::LockOn`): flight assist
 /// holding each foe's velocity in the fight's axes, levelled to the colony's up, closing in and
 /// circling, burst-stepping now and then, among drones.
-const LOCKON_GOLDEN: u64 = 0xae9d_80e2_bccb_f121;
+const LOCKON_GOLDEN: u64 = 0xa14f_ed5d_7158_37d7;
 
 fn lockon_hash() -> u64 {
     let (mut sim, duels) = common::lodestar_crowd(8, 12, 21);
@@ -212,7 +212,7 @@ fn field_hash() -> u64 {
 
 /// Hash after suits have flown into rocks and fired into them, wearing them down, while an Argo cuts
 /// a small one apart with its saber.
-const ROCKS_GOLDEN: u64 = 0x6378_6be2_b299_4043;
+const ROCKS_GOLDEN: u64 = 0xf46b_c996_9360_34f9;
 
 fn rocks_hash() -> u64 {
     use bc_proto::buttons::{FIRE_PRIMARY, MELEE};
@@ -298,7 +298,7 @@ fn field_and_rocks_golden_wasm() {
 
 /// Hash after a salvage run: pilots gather ore, stow it, tow a hulk, throw, jettison, and sell (and
 /// refuel) at the dock.
-const SALVAGE_GOLDEN: u64 = 0x5574_f35b_a9a9_66f2;
+const SALVAGE_GOLDEN: u64 = 0x778d_4e02_29a1_242e;
 
 fn salvage_hash() -> u64 {
     use bc_proto::buttons::{FLIGHT_ASSIST, GRAB, JETTISON, STOW, THROW};
@@ -405,7 +405,7 @@ fn salvage_golden_wasm() {
 /// what a sleeper is parked on more fully since suits stand on bodies: how it's turned there, when
 /// it last fought, and its hide spot; and, with wear and tear, every suit's systems, equipment and
 /// statuses. The scenario itself runs bit for bit as it did.)
-const SLEEPERS_GOLDEN: u64 = 0x807c_7d9b_c6b8_91f9;
+const SLEEPERS_GOLDEN: u64 = 0x40fe_ca46_91dc_57c2;
 
 fn sleepers_hash() -> u64 {
     use bc_proto::buttons::{FIRE_PRIMARY, FLIGHT_ASSIST};
@@ -511,7 +511,7 @@ fn sleepers_golden_wasm() {
 /// Hash after launches from the bays (survival): eight suits ride their bays' cradles round the
 /// hub's mouth, a few firing (which the bays' law clears), let go a few ticks apart and are thrown out of
 /// their doors, and fly on under flight assist, some under the stick.
-const BAYS_GOLDEN: u64 = 0x4f81_f781_1177_19fb;
+const BAYS_GOLDEN: u64 = 0x18cf_1d83_4650_d928;
 
 fn bays_hash() -> u64 {
     use bc_proto::buttons::{FIRE_PRIMARY, FLIGHT_ASSIST, GRIP};
@@ -572,7 +572,7 @@ fn bays_golden_wasm() {
 /// off. A guided missile goes at the Argo on its rock. (The hash covers the suits' cover since they
 /// hide, and the drones hunting the riders come at them from above; with wear and tear, every suit's
 /// systems, equipment and statuses.)
-const SURFACE_GOLDEN: u64 = 0xe3e9_b412_e256_e802;
+const SURFACE_GOLDEN: u64 = 0x0f89_ef47_4896_534b;
 
 fn surface_hash() -> u64 {
     use bc_proto::buttons::{BOOST, FIRE_PRIMARY, FIRE_SECONDARY, FLIGHT_ASSIST, GRIP, MELEE, MODE};

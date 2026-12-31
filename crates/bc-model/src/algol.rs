@@ -472,7 +472,7 @@ fn arms(d: &mut Designer) {
         // on its right.
         let nav = sided(s, at(4.3, 6.42, 1.08));
         o.cube(v(0.34, 0.16, 0.22), 0.03, GUN, nav);
-        let lamp = Paint::Light(s.pick(Light::Starboard, Light::Port));
+        let lamp = Paint::Light(s.pick(Light::Port, Light::Starboard));
         o.sphere(0.12, 6, lamp, nav * at(0.0, 0.07, 0.08) * Affine3A::from_scale(v(1.0, 0.6, 1.0)));
 
         // The upper arm: a slim dark sleeve with a blue band round it, on the grey frame.

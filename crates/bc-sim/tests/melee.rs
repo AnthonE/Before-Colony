@@ -174,7 +174,7 @@ fn the_talon_thrusts_where_thuban_aims() {
     // An Argo 25° off the nose, 25 m out.
     let off = Vec3::new(25f32.to_radians().sin(), 0.0, 25f32.to_radians().cos());
     let b = suit(&mut sim, FrameId::Argo, Faction::Almagest, Vec3::new(0.0, 1_000.0, 0.0) + off * 25.0, -off);
-    let hand = sim.suits.flight[a.idx()].pos + Vec3::new(3.4, 0.6, 3.0);
+    let hand = sim.suits.flight[a.idx()].pos + bc_sim::content::ArmSlot::Right.muzzle();
     let at = (sim.suits.flight[b.idx()].pos + Vec3::Y * 2.5 - hand).normalize();
     let from = sim.events.next_seq();
     // Held fire strikes again as soon as the fang is back and cooled: a strike and its cooldown

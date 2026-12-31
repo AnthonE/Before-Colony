@@ -1530,11 +1530,11 @@
   // What isn't a part is at the right's foot, and the suit's plate under its feet. ---
   const SUIT_SLOTS = [
     { id: "head", label: "HEAD", part: "head", side: "l" },
-    { id: "arm_l", label: "L ARM", part: "arm_l", side: "l" },
+    { id: "arm_r", label: "R ARM", part: "arm_r", side: "l" },
     { id: "legs", label: "LEGS", part: "legs", side: "l" },
     { id: "backpack", label: "PACK", part: "backpack", side: "r" },
     { id: "torso", label: "TORSO", part: "torso", side: "r" },
-    { id: "arm_r", label: "R ARM", part: "arm_r", side: "r" },
+    { id: "arm_l", label: "L ARM", part: "arm_l", side: "r" },
     { id: "equipment", label: "EQUIPMENT" },
     { id: "paint", label: "PAINT" },
     { id: "service", label: "FUEL AND SERVICE" },

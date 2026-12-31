@@ -53,7 +53,7 @@ fn through_doom(sim: &mut Sim) -> Vec<Event> {
 
 fn shoot_through(sim: &mut Sim, at: Vec3, dir: Vec3) -> Vec<Event> {
     let rot = look_rotation(dir, Vec3::Y);
-    let muzzle = rot * Vec3::new(3.4, 0.6, 3.0);
+    let muzzle = rot * ArmSlot::Right.muzzle();
     let pos = at - dir * 600.0 - muzzle;
     let argo = sim.spawn_at(FrameId::Argo, Faction::Colonies, PilotKind::Human, pos, rot).unwrap();
     let from = sim.events.next_seq();
@@ -93,8 +93,8 @@ fn a_limb_shot_off_drifts_away_as_a_chunk() {
     );
     assert_eq!(sim.chunks.desc[k].mass_kg, part_mass_kg(FrameId::Corvus, Part::ArmR));
     let Motion::Free(seg) = sim.chunks.motion[k] else { panic!("held?") };
-    // It flies off outward (+X, the right side) and along the shot, and started where the arm was.
-    assert!(seg.vel.x > 0.5 && seg.vel.z < -1.0, "{:?}", seg.vel);
+    // It flies off outward (-X, the right side) and along the shot, and started where the arm was.
+    assert!(seg.vel.x < -0.5 && seg.vel.z < -1.0, "{:?}", seg.vel);
     assert!(seg.pos.distance(arm) < 0.1);
     let t = f64::from(sim.tick());
     assert!(segment_pos(&seg, t).distance(arm) > 1.0);

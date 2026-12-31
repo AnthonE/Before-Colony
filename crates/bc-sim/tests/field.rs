@@ -77,7 +77,7 @@ fn rocks_stop_shots() {
         let corvus = human(&mut sim, FrameId::Corvus, Faction::Almagest, rock.pos + Vec3::X * gap, -Vec3::X);
         for _ in 0..90 {
             let (me, them) = (sim.suits.flight[argo.idx()], sim.suits.flight[corvus.idx()]);
-            let muzzle = me.pos + me.rot * Vec3::new(3.4, 0.6, 3.0);
+            let muzzle = me.pos + me.rot * bc_sim::content::ArmSlot::Right.muzzle();
             let aim = (them.pos + Vec3::new(0.0, 2.5, 0.0) - muzzle).normalize();
             let t = sim.next_tick();
             sim.set_input(

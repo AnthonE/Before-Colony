@@ -659,7 +659,7 @@ fn under_anime_rules_the_thrusters_push_every_way_as_hard_as_ahead() {
 fn under_anime_rules_w_goes_where_the_pilot_looks_soon_after_a_turn() {
     let swung = |mods: &FlightMods| {
         let aim = Vec3::X;
-        let lock = LockOnAssist { ref_vel: Vec3::ZERO, right: Vec3::Y.cross(aim), up: Vec3::Y, fwd: aim };
+        let lock = LockOnAssist { ref_vel: Vec3::ZERO, left: Vec3::Y.cross(aim), up: Vec3::Y, fwd: aim };
         let mods = FlightMods { lockon: Some(lock), ..*mods };
         let mut s = FlightState { vel: Vec3::Z * 100.0, ..fresh(FrameId::Argo) };
         let cmd =

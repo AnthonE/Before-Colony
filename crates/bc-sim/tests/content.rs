@@ -65,7 +65,7 @@ fn aquila_is_altair_in_another_shape() {
     assert!(bird.loadout[2].is_none());
     assert_eq!(bird.loadout[0].map(|m| m.weapon), Some(WeaponKind::HeavyBeamRifle));
     // Its wings are wider than a humanoid's arms.
-    assert!(bird.capsules[Part::ArmR as usize].b.x > 7.0);
+    assert!(bird.capsules[Part::ArmR as usize].b.x < -7.0);
 }
 
 #[test]

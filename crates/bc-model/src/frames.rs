@@ -1,7 +1,7 @@
 //! The frames, built from the kit on the shared skeleton: each in its own module, and what they
 //! share here. Each is described for the suit's right side and mirrored for the left; coordinates
-//! are the suit's frame at rest, in metres (x right, y up, z forward, origin at the torso; about
-//! 17 m from sole to crown).
+//! are the designs' own, in metres (x right, y up, z forward, origin at the torso; about 17 m from
+//! sole to crown), mirrored into the suit's frame as a model is built (`rig::mirror`).
 //!
 //! Paint slots: `Body`, `Trim` and `Accent` take the livery's colours, `Eye` its sensor glow; the
 //! inner frame, weapons and details use fixed paints.
@@ -11,7 +11,7 @@ use glam::{Affine3A, Quat, Vec2, Vec3};
 
 use crate::kit::{Paint, mirrored};
 use crate::paint;
-use crate::rig::{Bone, Side};
+use crate::rig::{self, Bone, Side};
 use crate::{Designer, algol, altair, antares, aquila, argo, canopus, cetus, corvus, prototypes, thuban};
 
 pub(crate) const BODY: Paint = Paint::Body;
@@ -45,8 +45,9 @@ pub fn design(frame: FrameId, d: &mut Designer) {
 
 // --- Placement helpers. ---
 
+/// A bone's joint, in the designs' space.
 pub(crate) fn j(b: Bone) -> Vec3 {
-    b.def().joint
+    rig::mirror(b.def().joint)
 }
 
 pub(crate) fn place(pos: Vec3, rot: Quat) -> Affine3A {

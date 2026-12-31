@@ -96,8 +96,8 @@ fn beam_rifle_hits_and_breaks_parts() {
         human(&mut sim, FrameId::Corvus, Faction::Almagest, Vec3::new(0.0, 1_002.0, 800.0), -Vec3::Z);
     let from = sim.events.next_seq();
     for _ in 0..90 {
-        let muzzle =
-            sim.suits.flight[argo.idx()].pos + sim.suits.flight[argo.idx()].rot * Vec3::new(3.4, 0.6, 3.0);
+        let muzzle = sim.suits.flight[argo.idx()].pos
+            + sim.suits.flight[argo.idx()].rot * bc_sim::content::ArmSlot::Right.muzzle();
         let aim = (sim.suits.flight[target.idx()].pos + Vec3::new(0.0, 2.5, 0.0) - muzzle).normalize();
         // Tap fires: a pull each time it's ready (held, it would charge).
         let pull = if sim.would_fire(argo.idx(), 0) { FIRE_PRIMARY } else { 0 };
@@ -134,7 +134,7 @@ fn losing_an_arm_loses_its_weapon() {
 fn heavy_beam_rifle_charges_then_one_shots_a_argo() {
     let mut sim = empty();
     let altair = human(&mut sim, FrameId::Altair, Faction::Colonies, Vec3::new(0.0, 1_000.0, 0.0), Vec3::Z);
-    let argo = human(&mut sim, FrameId::Argo, Faction::Almagest, Vec3::new(3.4, 1_000.6, 1_500.0), -Vec3::Z);
+    let argo = human(&mut sim, FrameId::Argo, Faction::Almagest, Vec3::new(-3.4, 1_000.6, 1_500.0), -Vec3::Z);
     let from = sim.events.next_seq();
     let mut fired_at = None;
     for k in 0..60 {
@@ -202,7 +202,7 @@ fn a_suit_skimming_the_colony_is_hit_by_a_shot_aimed_at_it() {
     let (mut last, mut fired) = (None, false);
     for _ in 0..30 {
         let f = &sim.suits.flight[argo.idx()];
-        let muzzle = f.pos + f.rot * Vec3::new(3.4, 0.6, 3.0);
+        let muzzle = f.pos + f.rot * bc_sim::content::ArmSlot::Right.muzzle();
         let aim = (sim.suits.flight[target.idx()].pos - muzzle).normalize();
         hold(&mut sim, argo, if fired { 0 } else { FIRE_PRIMARY }, aim);
         sim.step();

@@ -77,10 +77,11 @@ pub struct Stand<'a> {
 impl Stand<'_> {
     /// Where foot `side` (0 left, 1 right) rests: on the surface under its hip.
     pub fn rest(&self, side: usize) -> Vec3 {
-        let right = self.rot * Vec3::X;
-        let right = (right - self.up * right.dot(self.up)).normalize_or(Vec3::X);
+        // (The suit's own x is to its left.)
+        let left = self.rot * Vec3::X;
+        let left = (left - self.up * left.dot(self.up)).normalize_or(Vec3::X);
         let hip =
-            self.local - self.up * self.stance + right * (HIP_SPREAD * if side == 0 { -1.0 } else { 1.0 });
+            self.local - self.up * self.stance + left * (HIP_SPREAD * if side == 0 { 1.0 } else { -1.0 });
         snap(self.shape, hip)
     }
 

@@ -217,6 +217,8 @@ fn drones_fight_by_side_in_the_reach() {
         let f = &mut sim.suits.flight[drone.idx()];
         (f.pos, f.vel) = (post, Vec3::ZERO);
         let at = sim.suits.flight[drone.idx()].pos;
+        // (Its rifle arm kept whole: whichever is hit first, both get to shoot.)
+        sim.suits.part_hp[human.idx()][Part::ArmR as usize] = 90.0;
         let pull = if sim.would_fire(human.idx(), 0) { FIRE_PRIMARY } else { 0 };
         press(&mut sim, human, pull, at, 0, NO_SLOT);
         sim.suits.flight[human.idx()].vel = Vec3::ZERO;

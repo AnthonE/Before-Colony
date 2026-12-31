@@ -39,14 +39,14 @@ impl Maneuver {
         Self::ALL[i.min(N_HYP - 1)]
     }
 
-    /// Unit thrust direction in the suit's local frame.
+    /// Unit thrust direction in the suit's local frame (x to its left).
     pub fn local_dir(self) -> Vec3 {
         match self {
             Maneuver::Coast => Vec3::ZERO,
             Maneuver::Forward => Vec3::Z,
             Maneuver::Back => Vec3::NEG_Z,
-            Maneuver::Left => Vec3::NEG_X,
-            Maneuver::Right => Vec3::X,
+            Maneuver::Left => Vec3::X,
+            Maneuver::Right => Vec3::NEG_X,
             Maneuver::Up => Vec3::Y,
             Maneuver::Down => Vec3::NEG_Y,
         }

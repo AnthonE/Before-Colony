@@ -117,7 +117,7 @@ pub fn keep(aim: Vec3, up: Vec3) -> Vec3 {
 }
 
 /// The command for this tick under shooter controls, `cmd` being what the keys and the mouse ask
-/// for (its thrust the keys: x right, y up, z forward) and `up` the view's. Flying free, the suit
+/// for (its thrust the keys: x left, y up, z forward) and `up` the view's. Flying free, the suit
 /// turns on its RCS while the aim is off its nose; where the shooter controls fly it ([`flies`]),
 /// the keys are reshaped to move where the pilot looks and go out with the [`LockOn`] that reads
 /// them. A command the lock-on has already shaped is only turned.
@@ -145,9 +145,9 @@ pub fn shape(cmd: InputCmd, up: Vec3, ctx: &InputContext) -> InputCmd {
     }
     let keys = cmd.thrust_vec();
     let aim = probe.aim.normalize_or(axes.fwd);
-    let want = (aim * keys.z + axes.right * keys.x + axes.up * keys.y).normalize_or_zero();
+    let want = (aim * keys.z + axes.left * keys.x + axes.up * keys.y).normalize_or_zero();
     let q8 = |v: f32| (v * 127.0).round().clamp(-127.0, 127.0) as i8;
-    out.thrust = [q8(want.dot(axes.right)), q8(want.dot(axes.up)), q8(want.dot(axes.fwd))];
+    out.thrust = [q8(want.dot(axes.left)), q8(want.dot(axes.up)), q8(want.dot(axes.fwd))];
     out
 }
 

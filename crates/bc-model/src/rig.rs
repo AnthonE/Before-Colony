@@ -55,13 +55,21 @@ pub const BONES: usize = 26;
 #[derive(Clone, Copy, Debug)]
 pub struct BoneDef {
     pub parent: Option<Bone>,
-    /// The joint, in the suit's frame at rest (x right, y up, z forward; origin at the torso).
+    /// The joint, in the suit's frame at rest (x to its left, y up, z forward; origin at the torso).
     pub joint: Vec3,
     pub part: Part,
 }
 
+/// From the designs' space to the suit's frame, and back. Suits are drawn as one faces the way they do
+/// (x to the right, y up, z forward), but the world is right-handed: facing +z with y up, a suit's
+/// right is -x. So what's drawn is mirrored once, as it leaves this crate (`crate::build_parts`).
+pub const fn mirror(p: Vec3) -> Vec3 {
+    Vec3::new(-p.x, p.y, p.z)
+}
+
+/// (The joint as the designs have it: x to the right.)
 const fn def(parent: Option<Bone>, joint: [f32; 3], part: Part) -> BoneDef {
-    BoneDef { parent, joint: Vec3::new(joint[0], joint[1], joint[2]), part }
+    BoneDef { parent, joint: mirror(Vec3::new(joint[0], joint[1], joint[2])), part }
 }
 
 use Bone::*;
@@ -120,7 +128,7 @@ impl Bone {
     }
 }
 
-/// Left or right, for building and posing both sides from one description of the right.
+/// Left or right, for building both sides from one description of the right, in the designs' space.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     L,
@@ -171,7 +179,9 @@ mod tests {
             (UpperArmL, UpperArmR),
         ] {
             let (a, b) = (l.def().joint, r.def().joint);
-            assert_eq!(a, Vec3::new(-b.x, b.y, b.z));
+            assert_eq!(a, mirror(b));
+            // Facing +z with y up, its right is that way crossed with up: -x.
+            assert!(b.dot(Vec3::Z.cross(Vec3::Y)) > 0.0, "{r:?} is on its left");
         }
     }
 }

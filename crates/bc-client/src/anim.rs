@@ -579,8 +579,8 @@ pub fn animate_suits(
             }
             // Wings flare on boost.
             let flare = if has(ent_flags::BOOST) { 0.35 } else { 0.0 };
-            target[Bone::WingR.index()] = Vec3::new(0.0, 0.0, -flare);
-            target[Bone::WingL.index()] = Vec3::new(0.0, 0.0, flare);
+            target[Bone::WingR.index()] = Vec3::new(0.0, 0.0, flare);
+            target[Bone::WingL.index()] = Vec3::new(0.0, 0.0, -flare);
 
             // The blade's arc, carried by the arm (or arms) that hold it; the fang flies out.
             if let Some(sw) = a.swing {

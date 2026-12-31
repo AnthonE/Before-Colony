@@ -878,7 +878,7 @@ fn wings(d: &mut Designer) {
         // The running light at the tip: red on the suit's own left (+x), green on its right.
         let nav = xf * at(4.62, -1.05, 0.0);
         w.cube(v(0.3, 0.34, 0.24), 0.03, GUN, nav);
-        let lamp = Paint::Light(s.pick(Light::Starboard, Light::Port));
+        let lamp = Paint::Light(s.pick(Light::Port, Light::Starboard));
         w.sphere(0.13, 6, lamp, nav * at(0.12, 0.0, 0.0));
     }
 }

@@ -34,7 +34,7 @@ pub struct SuitDrive {
     pub aim: Vec3,
     /// `bc_proto::snapshot::ent_flags` bits (the own suit's state is mapped onto them).
     pub flags: u16,
-    /// Thrust in the suit's frame, each axis -1..1 (x right, y up, z forward): what the own suit's
+    /// Thrust in the suit's frame, each axis -1..1 (x left, y up, z forward): what the own suit's
     /// thrusters are doing, estimated from acceleration for everyone else.
     pub thrust: Vec3,
     /// Armour per part in eighths (0 destroyed .. 7 pristine), by `Part`.
