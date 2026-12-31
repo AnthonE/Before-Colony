@@ -199,6 +199,7 @@ pub fn run() {
                     crate::orrery_overlay::draw_ghosts,
                     publish_game,
                     crate::onfoot::publish_onfoot,
+                    crate::onfoot::mark_parts,
                 )
                     .chain()
                     .in_set(Vis::Hud),

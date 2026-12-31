@@ -23,13 +23,17 @@ test("title, launch, menu, reconnect, disconnect", async ({ page, request }, inf
   // The front screen is up before the game is: LAUNCH fills as it downloads, and opens with it.
   await expect(page.locator("#title")).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("#launch-button")).toBeEnabled({ timeout: 60_000 });
-  await expect(page.locator("#launch-button")).toHaveText("LAUNCH");
-  // The title: a callsign, the six Lodestars (and the Argo), the controls, here and on its pane.
+  await expect(page.locator("#launch-word")).toHaveText("LAUNCH");
+  // The title: a callsign, the six Lodestars (and the Argo), the controls, here and on their own page
+  // of its column (Esc comes back; the arrows go down its choices).
   await expect(page.locator("#frames .frame")).toHaveCount(6);
   await expect(page.locator("#controls-list tr").first()).toBeAttached();
   await page.locator('#front-nav [data-pane="controls"]').click();
   await expect(page.locator("#front-controls tr").first()).toBeVisible();
-  await page.locator('#front-nav [data-pane="play"]').click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#front-controls")).toBeHidden();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.locator('#front-nav [data-pane="colony"]')).toBeFocused();
   await expect(page.locator("#server-row")).not.toHaveClass(/down/);
   await expect.poll(async () => (await bc(page)).link).toBe("idle");
 
@@ -44,7 +48,7 @@ test("title, launch, menu, reconnect, disconnect", async ({ page, request }, inf
   await page.locator("#launch-button").click();
   await wait("the dial to fail", "window.__bc?.link === 'failed'");
   await expect(page.locator("#link-message")).toContainText("Can't reach the server");
-  await expect(page.locator("#launch-button")).toHaveText("RETRY");
+  await expect(page.locator("#launch-word")).toHaveText("RETRY");
   await page.evaluate(() => ((window as any).bcDiscover = (window as any).__realDiscover));
 
   // Launch in the Antares.
@@ -68,6 +72,23 @@ test("title, launch, menu, reconnect, disconnect", async ({ page, request }, inf
     "window.__bc?.audio_state === 'running' && window.__bc?.audio_built === window.__bc?.audio_cues",
   );
   await wait("a sound", "window.__bc?.audio_started > 0");
+
+  // W flies ahead and D strafes to the right of it, as the view has them (they were once swapped).
+  const fly = async (key: string) => {
+    const at = async () => String((await bc(page)).pos).split(",").map(Number);
+    const from = await at();
+    await page.keyboard.down(key);
+    await expect.poll(async () => Math.hypot(...(await at()).map((x, i) => x - from[i])), { timeout: 60_000 }).toBeGreaterThan(400);
+    const d = (await at()).map((x, i) => x - from[i]);
+    await page.keyboard.up(key);
+    await expect.poll(async () => (await bc(page)).speed, { timeout: 60_000 }).toBeLessThan(5);
+    return d;
+  };
+  await page.focus("#bc");
+  const ahead = await fly("KeyW");
+  const aside = await fly("KeyD");
+  // (Right is ahead × up, the world's up being y.)
+  expect(aside[0] * -ahead[2] + aside[2] * ahead[0]).toBeGreaterThan(0);
 
   // F1, or ? for keyboards without a function row: the controls sheet, over the world. ? goes to
   // the page only: the game never reads the / under it, so the radio stays shut. (The game says

@@ -28,18 +28,21 @@ Sources: [Steam store pages](https://store.steampowered.com) of each; [The Gemsb
 
 ## The rules
 
-1. **Glass, not boxes.** A panel is dark glass (the ink at `palette::GLASS_ALPHA`) with fine scanlines and
-   four corner ticks (`palette::TICK_ALPHA`, `TICK_LEN`) where a box would have its border. The page and the
-   HUD draw it alike (`--ticks` in `style.css`, `ui_panel.wgsl`), from the same numbers (a test holds them).
-2. **Colour is meaning, and little of it.** Cyan is what is; amber is what to do (one amber thing on a screen:
-   the button to press, the key, the money); red is what's wrong; green what was gained; pink the Orrery.
-   Everything else is the label blue and white. Two gauges never differ by colour alone: each is labelled
-   (Armored Core VI's fault).
-3. **Chosen is inverted.** The choice the pointer is on, in a list of them (the menu, a filter), is a light
-   plate with dark text (Armored Core VI's garage, Titanic Scion's hangar). The open tab is underlined.
-4. **Small labels, large numbers.** A label is 10–11 px, spaced wide, in the label blue; the number it names
-   is plain, larger and in the readout font.
-5. **A heading starts with a short bar** (MechWarrior's objective) and runs out into a hairline.
+1. **One column, or the thing itself.** A menu is one big column of dark glass down the left (`.sheet`), and the
+   game keeps the rest of the screen. What's about something standing in front of the pilot is on it: the
+   suit's console is tags on the suit's own parts. Nothing is a panel floating in the middle of the view. Words
+   over the world stand on a plate of the same glass (`palette::GLASS_ALPHA`), shared with the HUD.
+2. **Colour is meaning, and little of it.** White is what is; amber is what to do (one amber thing on a screen:
+   the button to press, the money); red is what's wrong; green what was gained; pink the Orrery. The rest is
+   the label blue. Two gauges never differ by colour alone: each is labelled (Armored Core VI's fault).
+3. **Chosen is inverted.** The choice, the row, the chip or the tag that's chosen is a light plate with dark text
+   (Armored Core VI's garage, Titanic Scion's hangar); one that's only pointed at is tinted. The open tab is
+   underlined.
+4. **Large, and in words.** Nothing is smaller than 15 px in a 1600 × 900 window, and everything on the page
+   scales with the window (`rem`), as the HUD does. A label is small beside the number it names. A button says
+   what it does and for how much: SELL FOR 882 CR, not ORDER.
+5. **What stops you is what's next.** Short of something the Exchange has, the amber button buys it, for as much
+   as is missing, and leads back; a button that can't be pressed says why on itself.
 6. **Quiet until it matters.** Out of a fight the HUD shows the flight and little else; a caution, a lock,
    a missile come up when they happen and go when they're over (Titanfall 2). The page shows nothing over the
    world it doesn't need to. Of the suits in view one is the **focus**, named in full with a bright bracket
@@ -81,41 +84,60 @@ from the seat, and a ring round the sight from outside**. Nothing is ever a pane
   say already, and draws the rest larger.
 - **The launch shot** has the view to itself; the HUD comes up as the pilot gets the controls.
 
-## The front screen
+## The menus
 
-The title is laid out like Gates' menu (itself after Rust's, the launcher players of both know): the
-wordmark and who you fly as along the top, a column of choices down the left (PLAY, THE COLONY,
-CONTROLS, SETTINGS; BACK TO ELO PROS on the store's copy), the pane picked beside it in glass, the
-world to the right. It's up from the page's first moment: the game downloads behind it, LAUNCH
-fills as it comes (boot.js's steps, `bc-boot`) and opens once the game has sent `init`; a boot that
-fails says so under LAUNCH, with RELOAD, TRY WEBGL 2 and COPY DETAILS. The server is a row, as
-Gates' list is: up or not, its rules, the pilots and agents on it (`/status`), and THE COLONY reads
-the same document for the sector now. Until the world draws, a still of space at L1 stands behind it. With `?autoplay`
-it's only the link's state. Its states are the gallery's `title*` scenes.
+Reworked 2026-12-31, after the owner picked it from three directions drawn over the game: **one big column, and
+for the suit its own parts** ("C, with B for the suit").
+
+- **The column** (`.sheet`): 40% of the window for a few big choices (the title, the menu), 54% for something to
+  read or pick from (the settings, the controls, the shops), always from the left edge, always full height. ↑↓
+  go through the choices, Enter takes the one that's lit, Esc goes back.
+- **The title**: the wordmark, LAUNCH, THE COLONY, CONTROLS, SETTINGS (BACK TO ELO PROS on the store's copy), and
+  at its foot the pilot (the callsign to type over, the wallet) and the server with who's out there
+  (`/status`). THE COLONY and CONTROLS are pages of the same column. Under arcade rules the suits to pick from
+  are under LAUNCH. It's up from the page's first moment: the game downloads behind it, LAUNCH fills as it comes
+  (boot.js's steps, `bc-boot`) and opens once the game has sent `init`; a boot that fails says so under it, with
+  RELOAD, TRY WEBGL 2 and COPY DETAILS. Until the world draws, a still of space at L1 stands behind it. With
+  `?autoplay` it's only the link's state.
+- **The menu** (Esc): RESUME, SETTINGS, CONTROLS, REPORT A BUG, and the way out named for what it does (PARK &
+  DISCONNECT); where the pilot is under its name, what leaving means at its foot.
+- **Settings and controls**: large rows by section, a chip for each section that jumps to it. F1's sheet opens at
+  the section for where the pilot is, and isn't modal: flying goes on beside it.
+- **The shops** (STORES, FABRICATOR, EXCHANGE, CHARTER, KITCHEN): chips for the kinds, a list, and a **ticket**
+  to the right for the row that's chosen: what it is, how much, and the one thing to do. ↑↓ a row, ←→ a kind,
+  Enter does it. The Exchange's ticket says what the amount would fetch or cost right now, read off the book
+  level by level (the colony re-prices as it buys: `exchange::LEVELS`), and takes it; under *Name your own
+  price* are the book and an order that can wait on it. What the server said is at the column's foot.
+
+Its states are the gallery's `title*`, `pause*`, `settings`, `help`, `fabricator`, `stores`, `exchange`,
+`charter` and `menu` scenes.
 
 ## The suit's console
 
-The suit's maintenance console (the bay's SUIT tab) is laid out like a mech lab: Armored Core VI's
-garage, MechWarrior 5's part cards round the mech, Titanic Scion's list beside the parameters it
-changes. The suit stands in the middle, the real one in its gantry: while the tab is open the camera
-leaves the pilot's eyes and stands off its front (`bay::Refit`, eased in a quarter of a second), the
-page sends the drag and the wheel as `suit_view`, and the panel's middle is clear glass, each part
-round it a pane of its own. Across the top, the suit, whether it would launch (and why not) and its
-totals; under them the slots as numbered tabs (1–9 and 0: the six parts, the weapons, the
-equipment, the service, the paint), a square where one needs work (red: missing or failed; amber: damaged, worn, a weapon not
-fitted, the tank low). It opens on the first that does.
+The bay's SUIT tab has no column. The camera leaves the pilot's eyes and stands off the suit in its gantry
+(`bay::Refit`, eased in a quarter of a second; the drag and the wheel are `suit_view`), and each of its six
+parts has a tag with a line to the part itself: the game says where each is on the screen as the suit is turned
+(`onfoot::mark_parts`, `bcUi.marks`). A tag has the part's armour, what's wrong inside it and what hangs on it,
+amber or red. It opens on the first that needs something.
 
-Down the left, the open slot's choices as cards: what's fitted, what the stores hold for it, the
-slot empty. Each card is a few rows of the stat sheet, the ones it changes, as bars with a tick where
-the suit stands now and the change in green or red (the console's `refit`, worked out by the hangar's
-own fit and strip on a copy, so it can't disagree with what the server will do). Round the suit,
-a callout per slot (the suit's right on the left, as it faces you). On the right, the chosen card in
-full: what it is, its rows, how you fire it (a key against each mount and the special), the stat sheet
-as it would launch with it, and the one thing to do, amber, at the pane's foot. ↑↓ choose, Enter
-does it. The paint's cards are the livery's body, trim, accent, sensors and decal, and the frame's
-own: the chosen one's swatches in its detail (a ◆ on those that come with a cosmetic on Elo Pros),
-the draft drawn on the suit in its gantry (`paint_preview`) until PAINT pays for it. Its states are
-the gallery's `suit*` scenes.
+The tag chosen opens into a card: the weapon on it, its damaged systems, its armour, a spare in the stores, the
+suit without it. One is open at a time (↑↓), with the numbers it changes, each a bar with a mark where the suit
+stands now and the change in green or red (the console's `refit`, worked out by the hangar's own fit and strip
+on a copy, so it can't disagree with what the server will do), what it takes from the stores, and the one thing
+to do (Enter). What isn't a part is at the right's foot: EQUIPMENT (its mounts, ←→), PAINT, FUEL AND SERVICE
+(the propellant's grades, the workshop, wear, every number, taking it all apart). 1 to 9 open them all.
+
+Under its feet is its plate: its name, whether it would launch and without what, and its mass, delta-v and
+acceleration, with what's being looked at on it. After a hard sortie MEND IT ALL (M) is there too. The paint is
+the livery's body, trim, accent, sensors and decal: swatches (a ◆ on those that come with a cosmetic on Elo
+Pros), the draft drawn on the suit (`paint_preview`) until PAINT IT pays for it. Its states are the gallery's
+`suit*` scenes.
+
+## On foot
+
+The objective is a line across the top, as the HUD's in a suit is, and under it for a while how to do it from
+where the pilot is (`map`). Nothing of it shows under a terminal or the menu. The bay's line is top left, what E
+does by the dot, the town's radar bottom left.
 
 ## Reports
 
@@ -142,5 +164,4 @@ agent.
 ## Next
 
 - HUD options: its scale and opacity as settings (`settings::KNOBS`), as Titanic Scion has them.
-- The suit's console: light the chosen slot's part on the suit itself.
-- The page's screens and menus, in the same spirit (`NOW.md`, §ui-rework).
+- The suit's console: light the chosen part on the suit itself.

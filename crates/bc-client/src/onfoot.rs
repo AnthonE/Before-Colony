@@ -29,6 +29,8 @@ use bc_client_core::watch::{self, Offence, Pursuit};
 use bc_econ::item::thousands;
 use bc_econ::wire::{Outcome, Place, Request};
 use bc_econ::{Bay, Suit};
+use bc_model::rig::Bone;
+use bc_proto::Part;
 use bc_proto::presence::PersonPose;
 use bc_sim::colony::deck::{BASE, DeckPos, RING, local_frame as deck_frame};
 use bc_sim::colony::street;
@@ -1726,6 +1728,50 @@ fn laid(look: Vec3, up: Vec3, k: f32) -> (Vec3, Vec3) {
 /// The suit's console's view of the suit in its gantry (`Refit`), while its tab is open.
 #[derive(Resource, Default)]
 pub struct RefitView(pub Refit);
+
+/// Where a tag's line ends on each of the suit's parts: a bone, and from its joint (m, the suit's own
+/// axes: x to its right arm, y up, z forward).
+const MARKS: [(Part, Bone, Vec3); Part::COUNT] = [
+    (Part::Head, Bone::Head, Vec3::new(0.0, 0.8, 0.9)),
+    (Part::Torso, Bone::Chest, Vec3::new(0.0, 1.0, 1.6)),
+    (Part::ArmL, Bone::ForearmL, Vec3::new(0.0, -0.8, 0.5)),
+    (Part::ArmR, Bone::ForearmR, Vec3::new(0.0, -0.8, 0.5)),
+    (Part::Legs, Bone::ShinL, Vec3::new(0.0, -1.5, 0.6)),
+    (Part::Backpack, Bone::Backpack, Vec3::new(2.4, 1.8, 0.0)),
+];
+
+/// While the suit's console is open: tells the page where each of the suit's parts is on the screen
+/// (shares of the window, from its top left), for the console's tags to point at (`bcUi.marks`).
+pub fn mark_parts(
+    refit: Res<RefitView>,
+    scene: Option<Res<crate::hangar::BayScene>>,
+    visuals: Query<&crate::suits_vis::SuitVisual>,
+    at: Query<&GlobalTransform>,
+    cam: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
+    mut last: Local<[Vec2; Part::COUNT]>,
+) {
+    if !refit.0.on {
+        return;
+    }
+    let Some(v) = scene.and_then(|s| visuals.get(s.suit).ok()) else { return };
+    let Ok((camera, eye)) = cam.single() else { return };
+    let mut now = *last;
+    for (k, (_, bone, off)) in MARKS.iter().enumerate() {
+        if let Ok(b) = at.get(v.bones[bone.index()])
+            && let Some(p) = camera.world_to_ndc(eye, b.transform_point(*off))
+        {
+            now[k] = Vec2::new(p.x + 1.0, 1.0 - p.y) / 2.0;
+        }
+    }
+    // (Half a pixel of a wide window.)
+    if now.iter().zip(last.iter()).all(|(a, b)| a.distance(*b) < 3e-4) {
+        return;
+    }
+    *last = now;
+    let marks: std::collections::BTreeMap<&str, [f32; 2]> =
+        MARKS.iter().zip(now).map(|((p, ..), at)| (bc_econ::item::part_slug(*p), at.to_array())).collect();
+    crate::page::call_ui("marks", &crate::page::to_js(&marks));
+}
 
 /// The camera at the pilot's eyes (or where a sequence puts it), after the chase camera has had
 /// its turn. In the bay, with the suit's console open on its tab, it stands off the suit instead.

@@ -22,8 +22,9 @@ The owner's decisions made before this page are in the area docs that asked for 
 | 2026-11-23 | **Build all of it now** ("let's cook it all") | this page |
 | 2026-12-29 | **Clean up and focus, then build hard** ("lets work on cleaning this up and focusing it, then we can uber cook it"). Asked what to focus on, they chose **the first hour, end to end**: wake in the town, take a car, carry a fare, ride up to the bay, launch, kill a drone, come home and get paid. Crews, homes, businesses and new contracts wait | `NOW.md`; `PHASES.md`, 0.2 |
 | 2026-12-29 | **The old city deleted, all of it**: its trams, homes, Markab, Blast Hall and course, and Exchange floor. What pilots paid for homes is refunded. It stays in git history | `RING.md`, R1.5 and R1.6; `crates/bc-econ/src/homes.rs` |
-| 2026-12-30 | **The first hour's cleanup merged; a major UI rework is next** ("merge it all, we need some kinda of major UI rework next"). Its scope is still to be chosen | `NOW.md`, §ui-rework |
+| 2026-12-30 | **The first hour's cleanup merged; a major UI rework is next** ("merge it all, we need some kinda of major UI rework next"): the HUD, then the menus, below | `UI.md` |
 | 2026-12-30 | **The HUD: an open canopy from the seat, a ring round the sight from outside** ("Cockpit HUD first"; "A, with B outside"), picked from three directions drawn over the game | `UI.md`, "The HUD in a suit" |
+| 2026-12-31 | **The menus: one big column down the left, and the suit's console on the suit itself** ("Draw the menus"; "C, with B for the suit"), picked from three directions drawn over the game | `UI.md`, "The menus" and "The suit's console" |
 
 ## Open (defaults ship until spoken)
 

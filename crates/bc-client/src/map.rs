@@ -17,14 +17,14 @@ use bc_sim::colony::deck::{self, DeckPos};
 use bc_sim::ground::Footing;
 use bevy::prelude::*;
 use bevy::text::LetterSpacing;
-use bevy::ui_render::prelude::MaterialNode;
 
 use crate::camera::MainCamera;
-use crate::hud::{SHADOW, UiFont};
+use crate::hud::{AMBER, SHADOW, UiFont};
+use crate::instruments::{Place as Placed, words};
 use crate::net::{GameClient, now_s};
-use crate::page::Ui;
+use crate::page::{Panel, Ui};
 use crate::settings::SettingsRes;
-use crate::ui_panel::{GLASS_DEEP, PanelMaterial, TICK};
+use crate::sight::PLATE;
 
 /// Opens and closes the chart.
 pub const MAP_KEY: KeyCode = KeyCode::KeyM;
@@ -37,7 +37,6 @@ const fn colour(hex: palette::Hex) -> Color {
 /// The objectives' own colour: a warmer yellow than the dock's amber.
 pub const OBJECTIVE: Color = Color::srgb(1.0, 0.89, 0.36);
 const WHITE: Color = colour(palette::WHITE);
-const LABEL: Color = colour(palette::LABEL);
 
 /// Whether the chart is open.
 #[derive(Resource, Default)]
@@ -68,51 +67,63 @@ impl ObjectiveState {
 pub struct ObjectivePanel;
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub enum ObjectiveText {
-    Heading,
     Title,
+    Far,
     How,
 }
+/// The plate its how stands on.
+#[derive(Component)]
+pub struct ObjectiveHow;
 #[derive(Component)]
 pub struct Waypoint;
 #[derive(Component)]
 pub struct WaypointLabel;
 
-pub fn setup_objectives(
-    mut commands: Commands,
-    font: Res<UiFont>,
-    mut panels: ResMut<Assets<PanelMaterial>>,
-) {
+pub fn setup_objectives(mut commands: Commands, font: Res<UiFont>) {
     let f = &*font;
-    let plate = panels.add(PanelMaterial::glass(GLASS_DEEP, TICK));
-    // The objective on foot, top left. (In a suit it's a line of the HUD's: `instruments::Readings::goal`.)
+    // The objective on foot: a line across the top, as the HUD's in a suit is
+    // (`instruments::Readings::goal`), and under it, for a while, how.
+    let plate = |gap: f32, x: f32, y: f32| {
+        (
+            Node {
+                align_items: AlignItems::Center,
+                max_width: Val::Percent(56.0),
+                column_gap: Val::Px(gap),
+                padding: UiRect::axes(Val::Px(x), Val::Px(y)),
+                ..default()
+            },
+            BackgroundColor(PLATE),
+        )
+    };
+    let line = |which, size, color| (which, words(Placed::Sight, f.text(size), size, color, Justify::Center));
     commands
         .spawn((
             ObjectivePanel,
             Node {
                 position_type: PositionType::Absolute,
-                left: Val::Px(14.0),
-                top: Val::Px(40.0),
-                // A set width, not a max_width: the plate is measured round its text at the width
-                // the text wraps to (under a max_width alone it came out a line or more short).
-                width: Val::Px(380.0),
+                left: Val::Px(0.0),
+                right: Val::Px(0.0),
+                top: Val::Percent(2.2),
                 flex_direction: FlexDirection::Column,
-                padding: UiRect::axes(Val::Px(12.0), Val::Px(8.0)),
-                row_gap: Val::Px(3.0),
+                align_items: AlignItems::Center,
+                row_gap: Val::Px(6.0),
                 ..default()
             },
-            MaterialNode(plate.clone()),
             Visibility::Hidden,
         ))
         .with_children(|p| {
-            p.spawn((
-                ObjectiveText::Heading,
-                Text::new(""),
-                f.heading(10.0),
-                TextColor(LABEL),
-                LetterSpacing::Px(2.0),
-            ));
-            p.spawn((ObjectiveText::Title, Text::new(""), f.heading(14.0), TextColor(OBJECTIVE), SHADOW));
-            p.spawn((ObjectiveText::How, Text::new(""), f.text(11.0), TextColor(WHITE)));
+            p.spawn(plate(12.0, 12.0, 3.0)).with_children(|p| {
+                p.spawn((
+                    ObjectiveText::Title,
+                    words(Placed::Sight, f.heading(19.0), 19.0, AMBER, Justify::Left),
+                    LetterSpacing::Px(1.5),
+                ));
+                p.spawn(line(ObjectiveText::Far, 19.0, WHITE));
+            });
+            p.spawn((ObjectiveHow, plate(0.0, 12.0, 5.0))).with_children(|p| {
+                p.spawn(line(ObjectiveText::How, 14.0, WHITE))
+                    .insert(TextLayout::new(Justify::Center, LineBreak::WordBoundary));
+            });
         });
     // The waypoint: the label over the diamond, the diamond on the point.
     commands
@@ -175,6 +186,7 @@ pub fn update_objectives(
     open: Res<MapOpen>,
     camera: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
     mut panel: Query<&mut Visibility, (With<ObjectivePanel>, Without<Waypoint>)>,
+    mut how: Query<&mut Node, (With<ObjectiveHow>, Without<Waypoint>)>,
     mut texts: Query<(&ObjectiveText, &mut Text)>,
     mut marker: Query<(&mut Node, &mut Visibility), (With<Waypoint>, Without<ObjectivePanel>)>,
     mut label: Query<&mut Text, (With<WaypointLabel>, Without<ObjectiveText>)>,
@@ -188,7 +200,7 @@ pub fn update_objectives(
         ResMut<crate::instruments::Readings>,
         Res<crate::sight::FocusAt>,
     ),
-    mut since: Local<(Option<Objective>, f64)>,
+    mut since: Local<(Option<(Objective, Here)>, f64)>,
 ) {
     let g = game.borrow();
     let core = &g.core;
@@ -297,8 +309,8 @@ pub fn update_objectives(
     });
     state.foot_mark = mark.as_ref().map(|m| m.1.clone());
     let shown = settings.0.objectives && ((in_sector && own.is_some()) || (afoot && current.is_some()));
-    // The panel, on foot: hidden under the map, which lists them all.
-    let want = if shown && afoot && current.is_some() && !open.0 {
+    // Its line, on foot: nothing under a terminal or the menu.
+    let want = if shown && afoot && current.is_some() && !open.0 && ui.panel == Panel::None {
         Visibility::Inherited
     } else {
         Visibility::Hidden
@@ -307,48 +319,49 @@ pub fn update_objectives(
         v.set_if_neq(want);
     }
     if let Some(o) = current {
-        let order = Objective::order(survival);
-        let count = order.iter().filter(|o| o.available(&input)).count();
-        let n = order.iter().filter(|x| x.available(&input) && done & x.bit() != 0).count();
         let progress =
             o.progress(&input, downed).map_or(String::new(), |(a, b)| format!("   {a}/{b}{}", unit(o)));
         let far = state.waypoint.as_ref().map(|(p, _)| p.distance(from)).or(mark.as_ref().map(|m| m.2));
-        // In the suit, a line; how, for a while as it changes or as the pilot gets in.
+        // A line; how, for a while as it changes or as the pilot comes somewhere else.
+        if since.0 != Some((o, here)) {
+            *since = (Some((o, here)), now);
+        }
+        let title = format!("{}{progress}", o.title(survival));
+        let far = far.map_or(String::new(), km);
+        let secs = if afoot { HOW_ON_FOOT_SECS } else { HOW_SECS };
+        // (From where the pilot is: the way there first.)
+        let words = if now - since.1 < secs { o.how_from(survival, here) } else { String::new() };
         if shown && !afoot {
-            if since.0 != current {
-                *since = (current, now);
-            }
-            readings.goal = bc_client_core::instruments::Goal {
-                title: format!("{}{progress}", o.title(survival)),
-                far: far.map_or(String::new(), km),
-                how: if now - since.1 < HOW_SECS { o.how_from(survival, here) } else { String::new() },
-            };
-        } else {
-            since.0 = None;
-        }
-        let dist = far.map_or(String::new(), |d| format!("   {}", km(d)));
-        for (which, mut text) in &mut texts {
-            let s = match which {
-                // (The key that works where the pilot is: the chart, flying.)
-                ObjectiveText::Heading => {
-                    let keys = if afoot { "" } else { "   M - CHART" };
-                    format!("OBJECTIVE {}/{count}{keys}", n + 1)
+            readings.goal = bc_client_core::instruments::Goal { title, far, how: words };
+        } else if shown {
+            for mut n in &mut how {
+                let want = if words.is_empty() { Display::None } else { Display::Flex };
+                if n.display != want {
+                    n.display = want;
                 }
-                ObjectiveText::Title => format!("{}{progress}{dist}", o.title(survival)),
-                // From where the pilot is: the way there first.
-                ObjectiveText::How => o.how_from(survival, here),
-            };
-            if text.0 != s {
-                text.0 = s;
+            }
+            for (which, mut text) in &mut texts {
+                let s = match which {
+                    ObjectiveText::Title => &title,
+                    ObjectiveText::Far => &far,
+                    // (Kept as it goes: the plate's gone with it.)
+                    ObjectiveText::How if words.is_empty() => continue,
+                    ObjectiveText::How => &words,
+                };
+                if text.0 != *s {
+                    text.0.clone_from(s);
+                }
             }
         }
+    } else {
+        since.0 = None;
     }
 
     // The waypoint in the world: on its point, or at the edge of the view toward it.
     let Ok((mut node, mut vis)) = marker.single_mut() else { return };
     let point = state.waypoint.clone().map(|(p, name)| (p, name, p.distance(from))).or(mark);
     // (A fare aboard is led on to their square with the objectives done, too.)
-    let shown = (shown && !open.0) || (afoot && h.fare.is_some());
+    let shown = ((shown && !open.0) || (afoot && h.fare.is_some())) && !(afoot && ui.panel != Panel::None);
     let (Some((p, name, far)), true, Ok((cam, cam_tf))) = (point, shown, camera.single()) else {
         vis.set_if_neq(Visibility::Hidden);
         return;
@@ -383,8 +396,10 @@ pub fn update_objectives(
     vis.set_if_neq(Visibility::Inherited);
 }
 
-/// How long the HUD says how to do what's next, s.
+/// How long the HUD says how to do what's next, s: flying, and on foot (where there's time to read, and
+/// it's a new pilot's).
 const HOW_SECS: f64 = 12.0;
+const HOW_ON_FOOT_SECS: f64 = 25.0;
 
 /// About how wide a letter of a mark's words is, px.
 const MARK_CHAR: f32 = 8.0;

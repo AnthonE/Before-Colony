@@ -304,11 +304,11 @@ impl Objective {
             // What the works still need is the board's to say: the colony's needs are met in time,
             // and once the charter's signed its works are done.
             Objective::Standing => {
-                "At your bay's terminals, the CHARTER BOARD tab: deliver to a contract or a great work (while one is short of steel, the 200 kg you came with will do). Paid over its value, and in standing."
+                "At your bay's terminals, the CHARTER tab: deliver to a contract or a great work (while one is short of steel, the 200 kg you came with will do). Paid over its value, and in standing."
                     .into()
             }
             Objective::Arm => format!(
-                "Your {}'s beam rifle is in your stores, not on it, and a drone wants more than the cannon. At the suit's console in your bay (E at its feet), under WEAPONS, fit it. (Sold it? The Exchange has them, and the fabricator builds them.)",
+                "Your {}'s beam rifle is in your stores, not on it, and a drone wants more than the cannon. At the suit's console in your bay (E at its feet): FIT IT. (Sold it? Buy one there.)",
                 argo()
             ),
             Objective::AlmagestAce => format!(
@@ -826,7 +826,7 @@ mod tests {
     fn the_bays_own_come_in_the_order_the_credits_do() {
         let i = flying(true);
         let standing = Objective::Standing.how(true);
-        assert!(standing.contains("CHARTER BOARD tab"), "{standing}");
+        assert!(standing.contains("CHARTER tab"), "{standing}");
         let sell = Objective::Sell.how(true);
         assert!(sell.contains("your bay's terminals"), "{sell}");
         let hour = bits(&HOUR);

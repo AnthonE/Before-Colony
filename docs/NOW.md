@@ -46,18 +46,6 @@ seven nights running.
 
 `PHASES.md`, 0.2: a new pilot's first hour as good as anything in the genre. Only this is being built.
 
-## ui-rework · The UI, reworked *(page and client lanes)*
-
-The owner, 2026-12-30: "we need some kinda of major UI rework next", the cockpit's HUD first. That's done:
-an open canopy from the seat, a ring round the sight from outside (`UI.md`, "The HUD in a suit").
-
-- **Read first:** `UI.md`, all of it.
-- **Left:** the page's menus and screens. Their direction isn't chosen: draw a few for the owner to pick from, as
-  the HUD's was. The objective's panel on foot (top left) goes with them.
-- **Machine check:** `scripts/build-web.sh page`, `scripts/e2e.sh gallery`, `scripts/quick.sh bc-client-core`.
-- **Look check:** the gallery, before and after.
-- **Wire:** no.
-
 ## fr-v1 · The town far round the ring, steady *(client lane)*
 
 - **Read first:** `FREE_ROAM.md` §6 (V).
@@ -130,7 +118,7 @@ an open canopy from the seat, a ring round the sight from outside (`UI.md`, "The
 
 - **Read first:** `UI.md`, its rules and "Next".
 - **Left:** the HUD's scale and opacity as settings (`crates/bc-client-core/src/settings.rs`'s
-  `KNOBS`); at the suit's console, the chosen slot's part lit on the suit itself (its paint is house
+  `KNOBS`); at the suit's console, the chosen part lit on the suit itself (its paint is house
   work: §livery). One a PR.
 - **Machine check:** `scripts/build-web.sh page`, `scripts/e2e.sh gallery`, and
   `scripts/quick.sh bc-client-core` (`page_contract.rs` reads `web/ui.js` against the page's types).
@@ -206,3 +194,4 @@ closed them:
 | peers-p0 (the objective's next door marked in the view on foot: the town, the bay, Bay Row) | "The way through the bay, marked", 2026-12-30 |
 | fh-mend (home, paid and mended: the bay's crew put the suit back in one step) | "The crew mend it", 2026-12-30 |
 | launch-clock (the hub turns on the suit's own clock for the launch, so the suit goes straight out of its door) | "Out of the middle of the door", 2026-12-30 |
+| ui-rework (the HUD, then the menus: one column, and the suit's console on the suit) | "An open canopy, and a ring round the sight", 2026-12-30, and "One big column, and the suit itself", 2026-12-31 |

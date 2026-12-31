@@ -105,7 +105,8 @@ pub struct BayScene {
     airlock: Entity,
     alarms: Vec<Entity>,
     lamps: Vec<(Entity, f32)>,
-    suit: Entity,
+    /// The suit in its gantry (its root).
+    pub suit: Entity,
     /// What the suit was last built as (its line, armour, mounts and weathering), to rebuild it
     /// when that changes.
     built: Option<Built>,

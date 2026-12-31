@@ -414,15 +414,14 @@ impl Refit {
     pub const ZOOM: (f32, f32) = (0.8, 2.4);
     /// The whole suit from this far off, at [`Refit::FOV_DEG`] (the bay doors are 30 m in front
     /// of it).
-    pub const DISTANCE: f32 = 28.0;
-    /// The view's vertical field, degrees: the suit fits the panel's clear middle, under its top
-    /// and above its keys.
+    pub const DISTANCE: f32 = 23.0;
+    /// The view's vertical field, degrees: the suit stands between the page's tabs and its own plate.
     pub const FOV_DEG: f32 = 66.0;
     /// Seconds to ease in or out.
     pub const EASE_S: f32 = 0.25;
-    /// What the camera looks at: above the middle of a suit standing in the gantry, so the suit
-    /// stands a little low in the view, where the panel's middle is clear.
-    const AT: Vec3 = Vec3::new(SUIT_AT.x, 12.0, SUIT_AT.z);
+    /// What the camera looks at: a little under the middle of a suit standing in the gantry, so
+    /// its feet are clear of the plate at the view's foot.
+    const AT: Vec3 = Vec3::new(SUIT_AT.x, 8.6, SUIT_AT.z);
     /// The eye, a little under it (a suit looks its size from below).
     const EYE_Y: f32 = 9.5;
     /// The camera keeps this far inside the walls, the doors and the ceiling.
@@ -552,12 +551,12 @@ mod tests {
                 assert!((at - eye).length() > 8.0);
             }
         }
-        // Square on and zoomed out, the whole suit (19 m) fits the panel's clear middle, about
-        // three fifths of the view.
+        // Square on and zoomed out, the whole suit (19 m) fits between the tabs and its plate,
+        // about two thirds of the view.
         r.set(true, 0.0, 1.0);
         let (eye, at) = r.view();
         let seen = 2.0 * (at - eye).length() * (Refit::FOV_DEG.to_radians() / 2.0).tan();
-        assert!(seen * 0.6 > 20.0, "{seen}");
+        assert!(seen * 0.66 > 19.0, "{seen}");
         // Swung round as far as it goes, the gantry's front pillars (x ±7, z 4.2) stay behind the
         // line to the suit's middle.
         r.set(true, Refit::YAW_MAX, 1.0);

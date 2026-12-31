@@ -918,9 +918,9 @@ the same code the agents walk with), and uses things by looking at them within r
 - **The suit's maintenance console** (by its feet): fit and strip parts, weapons and equipment,
   repair armour, overhaul systems, dismantle, the suit's stat sheet as it would launch (delta-v,
   acceleration, sensors, energy, heat, hold, the G its pilot bears, damage taken), and whether it
-  would launch. While it's open the view stands off the suit in its gantry, and the console reads
-  like a mech lab: a tab per slot, the choices for it as cards that say what each would change,
-  the chosen one in full (`docs/UI.md`, "The suit's console").
+  would launch. While it's open the view stands off the suit in its gantry, and each of its parts has
+  a tag with a line to it: what's on it, what's wrong with it, and what each choice for it would
+  change (`docs/UI.md`, "The suit's console").
 - **The cockpit hatch** (on the catwalk): board and launch.
 - **The airlock** (left wall): the way out of the bay. E steps out onto Bay Row, the base's deck behind
   every bay; Q rides a spoke's lift down to the town.
@@ -932,9 +932,9 @@ HUD has the corner and the crosshair. With the pointer free, the page asks for a
 control in the words for where the pilot is: CLICK TO WALK on foot, DRIVE at a car's wheel, RIDE
 on a scooter, FLY in a suit.
 
-The terminals are panels on the page over the live bay. Everything they show is the server's word,
-and everything they do is a request the server checks (`bc_econ::wire`). Their tabs are the
-fabricator, the stores, the suit, the Exchange, the Charter Board and the kitchen's menu.
+The terminals are the page's, over the live bay. Everything they show is the server's word,
+and everything they do is a request the server checks (`bc_econ::wire`). Their tabs are the suit, the
+stores, the fabricator, the Exchange, the Charter Board and the kitchen.
 
 ### Building a suit
 
