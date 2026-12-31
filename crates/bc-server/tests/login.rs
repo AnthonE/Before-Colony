@@ -89,6 +89,19 @@ async fn wallets_sign_in_resume_and_take_over() -> anyhow::Result<()> {
     assert_eq!(first.core.bye_reason, Some(bye::TAKEN_OVER));
     assert!(second.core.welcome.is_some_and(|w| w.signed_in));
 
+    // Had it missed that, coming back on its token says the same, and the newer session stays.
+    let token = first.core.resume_token.expect("a resume token");
+    let back = BotClient::connect_with(
+        &bot(&http, "Wallet-1"),
+        Identity::Wallet { address: w.address(), resume: Some(token) },
+        None,
+    )
+    .await;
+    let why = back.err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(why.contains("TakenOver"), "{why}");
+    let mut second = second;
+    idle(&mut second, 0.3).await?;
+
     guest.close().await;
     second.close().await;
     server.shutdown();

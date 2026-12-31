@@ -370,19 +370,10 @@ pub fn drive_link(
                     _ => {}
                 }
             }
-            // The server has forgotten the token (it expired, or the server restarted). The
-            // player just pressed Launch: sign in afresh. A redial of its own doesn't open the
-            // wallet on them; it stops and says why.
-            Phase::Rejected(RejectReason::ResumeExpired) if used_token => {
+            // The token won't do: forgotten here too.
+            Phase::Rejected(why @ (RejectReason::ResumeExpired | RejectReason::TakenOver)) if used_token => {
                 pilot.keep_token(None);
-                // An account with no pass left has nothing to sign with: back to the page.
-                if !pilot.can_sign() {
-                    actions.extend(link.0.rejected(now, RejectReason::AuthFailed));
-                } else if link.0.attempt() == 0 {
-                    actions.extend(link.0.redial(now));
-                } else {
-                    actions.extend(link.0.rejected(now, RejectReason::ResumeExpired));
-                }
+                actions.extend(link.0.token_refused(now, why, pilot.can_sign()));
             }
             Phase::Rejected(reason) => actions.extend(link.0.rejected(now, reason)),
             Phase::Closed => actions.extend(link.0.server_bye(now, bye_reason)),

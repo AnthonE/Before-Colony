@@ -20,6 +20,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bc_econ::Hangar;
 use bc_proto::auth::{PlayerId, TOKEN_BYTES};
+use bc_proto::control::RejectReason;
 use bc_proto::{CARGO_KINDS, Faction, FrameId, Part, PilotKind};
 use bc_sim::content::landmarks::LANDMARKS_VERSION;
 use bc_sim::content::{Grade, Kits, Modules, Systems};
@@ -416,6 +417,8 @@ struct Token {
     address: PlayerId,
     /// `None` while its session is live; once it ends, the token lasts [`Pilots::ttl`].
     expires: Option<Instant>,
+    /// The pilot has signed in again since: it signs nobody in, and says why until it expires.
+    replaced: bool,
 }
 
 /// The server's pilots.
@@ -474,8 +477,12 @@ impl Pilots {
         }
     }
 
-    /// Makes this session the pilot's, taking over (and waiting out) any older one.
+    /// Makes this session the pilot's, taking over (and waiting out) any older one. A window left
+    /// with an older token can't take them back with it from here on, and is told why.
     pub async fn claim(&self, address: PlayerId) -> Claim {
+        if let Ok(mut tokens) = self.tokens.lock() {
+            Self::replace_tokens(&mut tokens, address, self.ttl);
+        }
         let mut carried = Vec::new();
         loop {
             let waiting = {
@@ -533,24 +540,42 @@ impl Pilots {
         self.online.lock().is_ok_and(|o| o.contains_key(address))
     }
 
+    /// The pilot's tokens stop working. The latest is remembered as replaced for `ttl`, so whoever
+    /// comes back on it hears that ([`Pilots::redeem`]); one of each pilot's at most.
+    fn replace_tokens(tokens: &mut HashMap<[u8; TOKEN_BYTES], Token>, address: PlayerId, ttl: Duration) {
+        let now = Instant::now();
+        tokens.retain(|_, t| t.expires.is_none_or(|e| e > now));
+        if tokens.values().any(|t| t.address == address && !t.replaced) {
+            tokens.retain(|_, t| t.address != address || !t.replaced);
+        }
+        for t in tokens.values_mut().filter(|t| t.address == address && !t.replaced) {
+            (t.replaced, t.expires) = (true, Some(now + ttl));
+        }
+    }
+
     /// A new resume token for a signed-in session (the pilot's older ones stop working).
     pub fn issue_token(&self, address: PlayerId) -> [u8; TOKEN_BYTES] {
         let mut token = [0u8; TOKEN_BYTES];
         let _ = getrandom::fill(&mut token);
         if let Ok(mut tokens) = self.tokens.lock() {
-            let now = Instant::now();
-            tokens.retain(|_, t| t.address != address && t.expires.is_none_or(|e| e > now));
-            tokens.insert(token, Token { address, expires: None });
+            Self::replace_tokens(&mut tokens, address, self.ttl);
+            tokens.insert(token, Token { address, expires: None, replaced: false });
         }
         token
     }
 
-    /// The pilot a resume token belongs to, if it's still good. Used once: the session issues a
-    /// new one.
-    pub fn redeem(&self, token: &[u8; TOKEN_BYTES]) -> Option<PlayerId> {
-        let mut tokens = self.tokens.lock().ok()?;
-        let t = tokens.remove(token)?;
-        t.expires.is_none_or(|e| e > Instant::now()).then_some(t.address)
+    /// The pilot a resume token belongs to, if it's still good (used once: the session issues a new
+    /// one); else what to tell whoever sent it.
+    pub fn redeem(&self, token: &[u8; TOKEN_BYTES]) -> Result<PlayerId, RejectReason> {
+        const EXPIRED: RejectReason = RejectReason::ResumeExpired;
+        let mut tokens = self.tokens.lock().map_err(|_| EXPIRED)?;
+        let t = tokens.get(token).ok_or(EXPIRED)?;
+        let (address, good) = (t.address, t.expires.is_none_or(|e| e > Instant::now()));
+        if good && t.replaced {
+            return Err(RejectReason::TakenOver);
+        }
+        tokens.remove(token);
+        if good { Ok(address) } else { Err(EXPIRED) }
     }
 
     /// The pilot flies (or sleeps in) this suit.
@@ -727,15 +752,42 @@ mod tests {
         let claim = p.claim(a).await;
         let t1 = p.issue_token(a);
         let t2 = p.issue_token(a);
-        assert_eq!(p.redeem(&t1), None, "a newer token replaced it");
+        assert_eq!(p.redeem(&t1), Err(RejectReason::TakenOver), "a newer token replaced it");
         p.release(a, claim.session);
-        assert_eq!(p.redeem(&t2), Some(a));
-        assert_eq!(p.redeem(&t2), None, "used once");
+        assert_eq!(p.redeem(&t2), Ok(a));
+        assert_eq!(p.redeem(&t2), Err(RejectReason::ResumeExpired), "used once");
         let claim = p.claim(a).await;
         let t3 = p.issue_token(a);
         p.release(a, claim.session);
         tokio::time::sleep(Duration::from_millis(300)).await;
-        assert_eq!(p.redeem(&t3), None, "expired");
+        assert_eq!(p.redeem(&t3), Err(RejectReason::ResumeExpired), "expired");
+    }
+
+    /// A window that lost its link as its pilot signed in elsewhere, so never heard the goodbye,
+    /// comes back on its token: told so from the moment the other has the pilot, for as long as the
+    /// token would have lasted, and it takes nobody's place.
+    #[tokio::test]
+    async fn a_token_replaced_says_so_until_it_would_have_expired() {
+        let p = pilots();
+        let (a, b) = (id(8), id(9));
+        let first = p.claim(a).await;
+        let old = p.issue_token(a);
+        let others = p.issue_token(b);
+        p.release(a, first.session);
+        let second = p.claim(a).await;
+        assert_eq!(p.redeem(&old), Err(RejectReason::TakenOver), "before the new session has its token");
+        let new = p.issue_token(a);
+        assert_eq!(p.redeem(&old), Err(RejectReason::TakenOver));
+        assert_eq!(p.redeem(&old), Err(RejectReason::TakenOver), "however often it's asked");
+        p.release(a, second.session);
+        assert_eq!((p.redeem(&new), p.redeem(&others)), (Ok(a), Ok(b)));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(p.redeem(&old), Err(RejectReason::ResumeExpired));
+        // However many times they sign in, one is remembered.
+        for _ in 0..5 {
+            p.issue_token(a);
+        }
+        assert_eq!(p.tokens.lock().unwrap().values().filter(|t| t.address == a).count(), 2);
     }
 
     #[test]

@@ -1026,8 +1026,8 @@ async fn identify(
     let sign_in = &game.sign_in;
     if flags & hello_flags::RESUME != 0 {
         return match game.pilots.redeem(resume) {
-            Some(address) => Ok(Some(address)),
-            None => reject(tx, RejectReason::ResumeExpired).await.map(|_| None),
+            Ok(address) => Ok(Some(address)),
+            Err(why) => reject(tx, why).await.map(|_| None),
         };
     }
     if flags & hello_flags::PASS != 0 {

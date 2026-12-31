@@ -193,6 +193,8 @@ pub enum RejectReason {
     ResumeExpired = 7,
     /// No signature came in time.
     AuthTimeout = 8,
+    /// The resume token was good, but the same pilot has signed in somewhere else since.
+    TakenOver = 9,
 }
 
 impl RejectReason {
@@ -205,6 +207,7 @@ impl RejectReason {
             6 => Self::AuthRequired,
             7 => Self::ResumeExpired,
             8 => Self::AuthTimeout,
+            9 => Self::TakenOver,
             _ => Self::BadHello,
         }
     }
@@ -697,6 +700,7 @@ mod tests {
             ControlMsg::Reject { reason: RejectReason::FrameNotAllowed },
             ControlMsg::Reject { reason: RejectReason::VersionMismatch },
             ControlMsg::Reject { reason: RejectReason::ResumeExpired },
+            ControlMsg::Reject { reason: RejectReason::TakenOver },
             ControlMsg::Roster {
                 slot: 77,
                 pilot: PilotKind::Human,
