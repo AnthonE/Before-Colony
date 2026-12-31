@@ -166,7 +166,9 @@ impl Hint {
                 "Y (or the middle button) locks on: W closes in, A / D circle it, ◆ shows where to lead. Hold Y to let go."
             }
             Hint::Step => "Double-tap a direction (W A S D, Space, C) to burst-step that way: a quick dodge.",
-            Hint::Hungry => "Hungry, you bear less G in flight. Your bay's terminal serves meals: its MENU.",
+            Hint::Hungry => {
+                "Hungry, you bear less G in flight. Your bay's terminals serve meals: their KITCHEN tab."
+            }
         }
     }
 

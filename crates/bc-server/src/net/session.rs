@@ -1002,7 +1002,8 @@ impl Session<'_> {
         let view = self.game.market.with(|ex| MarketView::of(ex, &self.trader));
         self.send(&Update::Market(view)).await?;
         if let Some(item) = self.watching {
-            let (depth, history) = self.game.market.with(|ex| (ex.depth(item, 8), ex.history(item)));
+            let (depth, history) =
+                self.game.market.with(|ex| (ex.depth(item, bc_econ::exchange::LEVELS), ex.history(item)));
             self.send(&Update::Book { depth, history }).await?;
         }
         Ok(())

@@ -65,6 +65,7 @@ async function main() {
     // Off whatever was open (a terminal opens on its tab only as it opens).
     ui.update({ ...g.scenes[0].view, ...neutral, toastSeq: seq, newsSeq: seq, debriefSeq: seq, radioSeq: seq });
     ui.suitSlot(s.slot);
+    ui.marks(s.marks);
     if (s.hangar) ui.hangar(JSON.stringify(s.hangar));
     seq += 1;
     const v = { ...s.view };

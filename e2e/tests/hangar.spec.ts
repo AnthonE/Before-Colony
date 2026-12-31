@@ -62,24 +62,30 @@ test("a pilot works their bay, launches through its doors, and docks home", asyn
   await expect(page.locator("#terminal")).toBeVisible();
   await page.click('[data-act="ex-filter"][data-f="goods"]');
   await page.click('tr[data-item="mat.ti_alloy"]');
-  await expect(page.locator('[data-key="rest"]')).toHaveCount(1);
-  await page.fill('[data-key="qty:buy:mat.ti_alloy"]', "50");
-  await page.click('[data-act="order"]');
+  await page.fill('[data-key="qty:mat.ti_alloy"]', "50");
+  await page.click('[data-act="trade"][data-side="buy"]');
   await expect(page.locator("#term-log")).toContainText("BOUGHT", { timeout: 30_000 });
+  // Their own price instead: the book, and an order that can wait on it.
+  await page.click('[data-act="own-price"]');
+  await expect(page.locator('[data-key="rest"]')).toHaveCount(1);
+  await expect(page.locator('[data-act="order"]')).toHaveCount(1);
+  await page.click('[data-act="own-price"]');
   // The Charter Board, a tab away: the colony's contracts and its great works, a contract to post, and
   // the Most Wanted with the pilot's terms.
   await page.click('[data-tab="charter"]');
-  await expect(page.locator("#term-body")).toContainText("THE COLONY", { timeout: 30_000 });
+  await expect(page.locator("#term-body")).toContainText("The colony", { timeout: 30_000 });
+  await page.screenshot({ path: "artifacts/charter.png" });
+  await page.click('[data-act="board-view"][data-f="works"]');
   await expect(page.locator("#term-body")).toContainText("A SECOND FOUNDRY");
   await expect(page.locator("#term-body")).toContainText("BEFORE COLONY");
-  await expect(page.locator('[data-act="post"]')).toHaveCount(1);
-  await expect(page.locator("#term-body")).toContainText("MOST WANTED");
+  await page.click('[data-act="board-view"][data-f="wanted"]');
   await expect(page.locator('[data-act="ace-terms"]')).toHaveCount(2);
-  await page.screenshot({ path: "artifacts/charter.png" });
+  await page.click('[data-act="board-view"][data-f="post"]');
+  await expect(page.locator('[data-act="post"]')).toHaveCount(1);
   // The kitchen: the dishes, and how fed the pilot is.
   await page.click('[data-tab="menu"]');
-  await expect(page.locator("#term-body")).toContainText("THE KITCHEN");
-  await expect(page.locator('[data-act="eat"]').first()).toBeVisible();
+  await expect(page.locator("#term-body")).toContainText("COOKED BY THE COLONY'S STAFF");
+  await expect(page.locator('[data-act="eat"]')).toBeVisible();
   await page.keyboard.press("Escape");
   await until(page, "the terminal closed", (s) => !s.terminal, 60_000);
 
@@ -87,10 +93,12 @@ test("a pilot works their bay, launches through its doors, and docks home", asyn
   await use(page, "fabricator");
   await until(page, "the fabricator", (s) => s.terminal === "fabricator", 60_000);
   await page.click('[data-act="fab-filter"][data-f="weapons"]');
+  await page.click('tr[data-item="weapon.combat_knife"]');
   await page.click('[data-act="make"][data-item="weapon.combat_knife"]');
   await expect(page.locator("#term-log")).toContainText("QUEUED", { timeout: 30_000 });
   await expect(page.locator("#term-log")).toContainText("MADE", { timeout: 60_000 });
   await page.click('[data-tab="stores"]');
+  await page.click('[data-act="stores-filter"][data-f="weapons"]');
   await expect(page.locator("#term-body")).toContainText(/Knife/);
   await page.keyboard.press("Escape");
   await until(page, "the terminal closed", (s) => !s.terminal, 60_000);
@@ -103,39 +111,38 @@ test("a pilot works their bay, launches through its doors, and docks home", asyn
   for (const [slug, qty] of [["mat.components", "20"], ["mat.electronics", "5"], ["mat.propellant_refined", "10"]]) {
     await page.click('[data-act="ex-filter"][data-f="goods"]');
     await page.click(`tr[data-item="${slug}"]`);
-    await page.fill(`[data-key="qty:buy:${slug}"]`, qty);
-    await page.click('[data-act="order"]');
+    await page.fill(`[data-key="qty:${slug}"]`, qty);
+    await page.click('[data-act="trade"][data-side="buy"]');
     await expect(page.locator("#term-log")).toContainText(/BOUGHT/, { timeout: 30_000 });
   }
   await page.click('[data-act="ex-filter"][data-f="modules"]');
   await page.click('tr[data-item="module.g_seat"]');
-  await page.fill('[data-key="qty:buy:module.g_seat"]', "1");
-  await page.click('[data-act="order"]');
+  await page.click('[data-act="trade"][data-side="buy"]');
   await expect(page.locator("#term-log")).toContainText(/G-seat/i, { timeout: 30_000 });
   await page.keyboard.press("Escape");
   await until(page, "the terminal closed", (s) => !s.terminal, 60_000);
   await use(page, "suit");
   await until(page, "the suit's console", (s) => s.terminal === "suit", 60_000);
-  // It opens on what needs doing first (the beam rifle in their stores, not on the suit), the suit
-  // in its gantry framed in the middle (the page asks the game for the view). Enter fits it.
+  // It opens on what needs doing first (the beam rifle in their stores, not on the right arm), the
+  // suit in its gantry framed in the middle (the page asks the game for the view), a line from each
+  // part's tag to the part (the game says where they are). Enter fits it.
   await expect(page.locator("#terminal")).toHaveClass(/refitting/);
-  await expect(page.locator(".refit-slots button.active")).toContainText("WEAPONS");
-  await expect(page.locator(".refit-launch")).toContainText("NO BEAM RIFLE ON IT");
+  await expect(page.locator(".tag.active")).toContainText("R ARM");
+  await expect(page.locator(".nameplate")).toContainText("No beam rifle");
+  await expect(page.locator(".leads circle")).toHaveCount(6, { timeout: 30_000 });
   await page.keyboard.press("Enter");
-  await expect(page.locator(".refit-launch")).toContainText("READY TO LAUNCH", { timeout: 30_000 });
-  await expect(page.locator("#term-body")).toContainText("AS IT WOULD LAUNCH");
+  await expect(page.locator(".nameplate")).toContainText("Ready to launch", { timeout: 30_000 });
   // The torso's tired radiators.
-  await page.click('.refit-slots [data-slot="torso"]');
+  await page.click('.tag[data-slot="torso"]');
   await page.click('[data-act="overhaul"][data-part="torso"]');
   await expect(page.locator("#term-log")).toContainText("OVERHAULED RADIATORS", { timeout: 30_000 });
   // Equipment: the G-seat is offered on the torso's mount; chosen, the card says what it changes.
-  await page.keyboard.press("8");
-  await page.click('[data-act="refit-pick"][data-key="module.g_seat"]');
-  await expect(page.locator(".refit-detail")).toContainText("PILOT BEARS");
+  await page.keyboard.press("7");
+  await expect(page.locator(".rc.chosen")).toContainText("PILOT BEARS");
   await page.click('[data-act="fit"][data-item="module.g_seat"]');
   s = await until(page, "the G-seat fitted", (s) => s.bay_modules === 1 && s.bay_faults === 0, 30_000);
   // Refined propellant: the standard in the tank is pumped back to the stores, and back again.
-  await page.click('.refit-slots [data-slot="service"]');
+  await page.click('.others [data-slot="service"]');
   await page.click('[data-act="refit-pick"][data-key="grade.refined"]');
   await page.click('[data-act="fuel"][data-grade="refined"]');
   await expect(page.locator("#term-log")).toContainText("KG REFINED", { timeout: 30_000 });

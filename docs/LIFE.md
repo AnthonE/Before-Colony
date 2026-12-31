@@ -23,7 +23,7 @@ colony; its phases (below) are built the way `ROADMAP.md` builds its items.
 | Phase | State |
 |---|---|
 | L0: the framework: the body, meals (`bc_econ::{body, food}`, `bc_sim::content::body`) | built; seats deleted with the old city |
-| L1: eating in the bay (`Request::Eat`, `Update::Body`, the MENU tab) | built |
+| L1: eating in the bay (`Request::Eat`, `Update::Body`, the KITCHEN tab) | built |
 | L2: being fed in flight (the own snapshot's fed condition, v38) | built |
 | L3 onwards | planned |
 

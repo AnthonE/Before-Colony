@@ -23,13 +23,17 @@ test("title, launch, menu, reconnect, disconnect", async ({ page, request }, inf
   // The front screen is up before the game is: LAUNCH fills as it downloads, and opens with it.
   await expect(page.locator("#title")).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("#launch-button")).toBeEnabled({ timeout: 60_000 });
-  await expect(page.locator("#launch-button")).toHaveText("LAUNCH");
-  // The title: a callsign, the six Lodestars (and the Argo), the controls, here and on its pane.
+  await expect(page.locator("#launch-word")).toHaveText("LAUNCH");
+  // The title: a callsign, the six Lodestars (and the Argo), the controls, here and on their own page
+  // of its column (Esc comes back; the arrows go down its choices).
   await expect(page.locator("#frames .frame")).toHaveCount(6);
   await expect(page.locator("#controls-list tr").first()).toBeAttached();
   await page.locator('#front-nav [data-pane="controls"]').click();
   await expect(page.locator("#front-controls tr").first()).toBeVisible();
-  await page.locator('#front-nav [data-pane="play"]').click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#front-controls")).toBeHidden();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.locator('#front-nav [data-pane="colony"]')).toBeFocused();
   await expect(page.locator("#server-row")).not.toHaveClass(/down/);
   await expect.poll(async () => (await bc(page)).link).toBe("idle");
 
@@ -44,7 +48,7 @@ test("title, launch, menu, reconnect, disconnect", async ({ page, request }, inf
   await page.locator("#launch-button").click();
   await wait("the dial to fail", "window.__bc?.link === 'failed'");
   await expect(page.locator("#link-message")).toContainText("Can't reach the server");
-  await expect(page.locator("#launch-button")).toHaveText("RETRY");
+  await expect(page.locator("#launch-word")).toHaveText("RETRY");
   await page.evaluate(() => ((window as any).bcDiscover = (window as any).__realDiscover));
 
   // Launch in the Antares.

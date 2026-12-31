@@ -30,72 +30,23 @@
     </div>
   </div>
 
-  <!-- The front screen, laid out like Gates' menu: the wordmark, a column of choices, the pane
-       picked, the world behind. It's up from the first moment: the game downloads behind it and
-       LAUNCH fills as it comes (ui.js, "The front screen"). The link's state shows under LAUNCH. -->
+  <!-- The menus are one big column down the left, the game behind them on the right (docs/UI.md,
+       "The menus"): `.sheet`, its list of big choices (`.bigs`) and its foot. -->
+
+  <!-- The front screen. It's up from the first moment: the game downloads behind it and LAUNCH
+       fills as it comes (ui.js, "The front screen"). The link's state shows under LAUNCH; THE
+       COLONY and CONTROLS are pages of the same column. -->
   <div id="title" class="overlay front hidden">
     <div class="front-scene" aria-hidden="true"></div>
-    <header class="front-top">
-      <div class="wordmark">
-        <h1>BEFORE COLONY</h1>
-        <div class="tagline">THE YEAR BEFORE THE CALENDAR · THE FIRST COLONY · L1</div>
-      </div>
-      <button id="acct" type="button" class="acct" title="Who you fly as">
-        <span class="acct-label">PILOT</span><span id="acct-who">GUEST</span>
-      </button>
-    </header>
-    <div class="front-body">
-      <nav id="front-nav" class="front-nav" aria-label="Before Colony">
-        <button type="button" data-pane="play" aria-current="true">PLAY</button>
-        <button type="button" data-pane="colony">THE COLONY</button>
-        <button type="button" data-pane="controls" id="title-controls">CONTROLS</button>
-        <div class="gap"></div>
-        <button type="button" id="title-settings">SETTINGS</button>
-        <a id="front-site" class="small hidden" href="https://elopros.com/">BACK TO ELO PROS</a>
-      </nav>
-
-      <!-- PLAY: who you fly as, your callsign, the server, the suit; LAUNCH and the link's state
-           at its foot, in view however short the screen. -->
-      <section class="front-pane play" data-pane="play">
-        <div class="pane-scroll">
-        <h2>PLAY</h2>
-        <p class="blurb" id="play-blurb">Launch into the First Colony's sector at L1.</p>
-        <form id="launch" autocomplete="off">
-          <div class="field">
-            <span>PILOT</span>
-            <div class="row wallet-row">
-              <button id="wallet-button" type="button">CONNECT WALLET</button>
-              <button id="elo-button" type="button" class="hidden">SIGN IN WITH ELO PROS</button>
-              <button id="guest-button" type="button" class="hidden">PLAY AS GUEST</button>
-            </div>
-            <div id="wallet-account" class="note"></div>
-          </div>
-          <label class="field">
-            <span>CALLSIGN</span>
-            <input id="callsign" maxlength="16" spellcheck="false" placeholder="Pilot">
-          </label>
-          <div class="field">
-            <span>SERVER</span>
-            <div id="server-row" class="server" role="status">
-              <span class="server-dot"></span>
-              <span class="server-name" id="server-name"></span>
-              <span class="server-line" id="server-line">asking…</span>
-              <span class="server-count" id="server-count"></span>
-            </div>
-          </div>
-          <div class="field" id="frames-field">
-            <span>SUIT</span>
-            <div id="frames" class="frames" role="radiogroup" aria-label="Suit"></div>
-            <div id="frame-kit" class="frame-kit"></div>
-          </div>
-          <div class="field hidden" id="survival-field">
-            <span>SUIT</span>
-            <div class="suit-line"><b>ARGO</b> AL-04S · worn out, its beam rifle in your stores</div>
-          </div>
-        </form>
-        </div>
-        <div class="launch-bar">
-          <button id="launch-button" form="launch" type="submit" class="primary launch">LAUNCH</button>
+    <div class="sheet">
+      <section class="front-pane" data-pane="play">
+        <header class="sheet-head wordmark">
+          <h1>BEFORE COLONY</h1>
+          <p class="where">The year before the calendar. The First Colony, L1.</p>
+        </header>
+        <nav id="front-nav" class="bigs" aria-label="Before Colony">
+          <button id="launch-button" form="launch" type="submit" class="big first launch"><span id="launch-word">LAUNCH</span><kbd>ENTER</kbd></button>
+          <p id="front-load-line" class="load-line hidden"></p>
           <div id="link" class="link-state hidden">
             <div id="link-message" class="message"></div>
             <div class="row">
@@ -104,88 +55,115 @@
             </div>
           </div>
           <div id="front-boot" class="front-boot"></div>
-        </div>
+          <div id="frames-field" class="frames-field">
+            <div id="frames" class="frames" role="radiogroup" aria-label="Suit"></div>
+            <div id="frame-kit" class="frame-kit"></div>
+          </div>
+          <button type="button" class="big" data-pane="colony">THE COLONY</button>
+          <button type="button" class="big" data-pane="controls" id="title-controls">CONTROLS</button>
+          <button type="button" class="big" id="title-settings">SETTINGS</button>
+          <a id="front-site" class="big hidden" href="https://elopros.com/">BACK TO ELO PROS</a>
+        </nav>
+        <form id="launch" class="sheet-foot" autocomplete="off">
+          <div class="who">
+            <label class="who-name">
+              <span class="lbl">PILOT</span>
+              <input id="callsign" maxlength="16" spellcheck="false" placeholder="Your callsign">
+            </label>
+            <div class="who-acts">
+              <button id="wallet-button" type="button">CONNECT WALLET</button>
+              <button id="elo-button" type="button" class="hidden">SIGN IN WITH ELO PROS</button>
+              <button id="guest-button" type="button" class="hidden">PLAY AS GUEST</button>
+            </div>
+            <div id="wallet-account" class="note"></div>
+          </div>
+          <div id="server-row" class="server" role="status">
+            <span class="lbl">SERVER</span>
+            <span class="server-name" id="server-name"></span>
+            <span class="server-line" id="server-line">asking…</span>
+          </div>
+        </form>
       </section>
 
       <!-- THE COLONY: where you are, and what the sector's server says of it now. -->
       <section class="front-pane hidden" data-pane="colony">
-        <h2>THE COLONY</h2>
-        <p class="blurb">The first space colony has just opened its docks at L1. The calendar history will
-          count in begins the day its charter is signed, and nobody has signed it yet.</p>
-        <p class="blurb" id="colony-arrival"><span id="colony-woke">You woke in a hangar bay in its docking
-          hub with a pilot's reflexes, a worn-out Argo in the gantry, an advance of 2,000 credits and memories
-          of another world.</span>
-          Mine ore, salvage wrecks, fabricate parts, trade on the Colony Exchange and work your way up to a
-          Lodestar: a design nobody here has drawn yet, but you remember it. Dock to bring your suit home: a
-          suit destroyed out there is gone.</p>
-        <h3>THE SECTOR NOW</h3>
-        <div id="colony-now" class="colony-now"></div>
+        <header class="sheet-head"><h2>THE COLONY</h2><button type="button" class="back" data-pane="play">BACK <kbd>ESC</kbd></button></header>
+        <div class="sheet-body reading">
+          <p>The first space colony has just opened its docks at L1. The calendar history will
+            count in begins the day its charter is signed, and nobody has signed it yet.</p>
+          <p id="colony-arrival"><span id="colony-woke">You woke in a hangar bay in its docking
+            hub with a pilot's reflexes, a worn-out Argo in the gantry, an advance of 2,000 credits and memories
+            of another world.</span>
+            Mine ore, salvage wrecks, fabricate parts, trade on the Colony Exchange and work your way up to a
+            Lodestar: a design nobody here has drawn yet, but you remember it. Dock to bring your suit home: a
+            suit destroyed out there is gone.</p>
+          <h3>THE SECTOR NOW</h3>
+          <div id="colony-now" class="colony-now"></div>
+        </div>
       </section>
 
       <!-- CONTROLS: the sheet F1 shows in the world. -->
-      <section class="front-pane wide hidden" data-pane="controls">
-        <h2>CONTROLS</h2>
-        <div id="front-controls" class="controls"></div>
+      <section class="front-pane hidden" data-pane="controls">
+        <header class="sheet-head"><h2>CONTROLS</h2><button type="button" class="back" data-pane="play">BACK <kbd>ESC</kbd></button></header>
+        <div class="sheet-body"><div id="front-controls" class="controls"></div></div>
       </section>
     </div>
-    <footer class="front-foot">
-      <span id="front-build">BEFORE COLONY</span>
-      <span class="front-load"><span id="front-load-line"></span><span class="meter"><i id="front-fill"></i></span></span>
-    </footer>
   </div>
 
   <!-- Esc in flight. The sector keeps running: nothing pauses in an MMO. -->
-  <div id="pause" class="overlay dim hidden">
-    <div class="card menu">
-      <h2>MENU</h2>
-      <button data-cmd="resume" class="primary">RESUME</button>
-      <button data-cmd="controls">CONTROLS</button>
-      <button data-cmd="settings">SETTINGS</button>
-      <button type="button" data-report>REPORT A BUG</button>
-      <button data-cmd="disconnect" id="disconnect-button" class="danger">DISCONNECT</button>
-      <div class="note" id="pause-who"></div>
-      <div class="note">The sector keeps running while this menu is open.</div>
+  <div id="pause" class="overlay hidden">
+    <div class="sheet">
+      <header class="sheet-head"><h2>MENU</h2><p class="where" id="pause-where"></p></header>
+      <nav class="bigs" aria-label="Menu">
+        <button type="button" data-cmd="resume" class="big first">RESUME<kbd>ESC</kbd></button>
+        <button type="button" data-cmd="settings" class="big">SETTINGS</button>
+        <button type="button" data-cmd="controls" class="big">CONTROLS<kbd>F1</kbd></button>
+        <button type="button" data-report class="big">REPORT A BUG<kbd>F7</kbd></button>
+        <button type="button" data-cmd="disconnect" id="disconnect-button" class="big danger">DISCONNECT</button>
+      </nav>
+      <div class="sheet-foot">
+        <p class="note" id="pause-who"></p>
+        <p class="note" id="pause-runs"></p>
+      </div>
     </div>
   </div>
 
   <!-- F1 or ?: the controls sheet (not modal: flying goes on under it). -->
   <div id="help" class="overlay hidden">
-    <div class="card wide">
-      <h2>CONTROLS</h2>
-      <div id="controls-list" class="controls"></div>
-      <div class="row"><button data-cmd="help-close">CLOSE</button><span class="note">F1, ? or Esc</span>
-        <button type="button" data-report>REPORT A BUG</button><span class="note">F7</span></div>
+    <div class="sheet">
+      <header class="sheet-head"><h2>CONTROLS</h2><button type="button" class="back" data-cmd="help-close">CLOSE <kbd>F1</kbd></button></header>
+      <div class="sheet-body"><div id="controls-list" class="controls"></div></div>
     </div>
   </div>
 
   <!-- Settings: drawn from the game's list of them (bc_client_core::settings::KNOBS). -->
-  <div id="settings" class="overlay dim hidden">
-    <div class="card wide">
-      <h2>SETTINGS</h2>
-      <div id="settings-list" class="settings"></div>
-      <div class="row"><button data-cmd="settings-close" class="primary">BACK</button><span class="note">Kept in this browser.</span></div>
+  <div id="settings" class="overlay hidden">
+    <div class="sheet">
+      <header class="sheet-head"><h2>SETTINGS</h2><button type="button" class="back" data-cmd="settings-close">BACK <kbd>ESC</kbd></button></header>
+      <div class="sheet-body"><div id="settings-list" class="settings"></div></div>
     </div>
   </div>
 
-  <!-- A terminal in the hangar bay (survival rules): the fabricator, the stores, the suit's
-       maintenance console, the Colony Exchange, the Charter Board and the kitchen. Drawn from the
-       server's word (terminal.rs). -->
-  <div id="terminal" class="overlay dim hidden">
-    <div class="card terminal">
-      <div class="term-head">
-        <div class="tabs" role="tablist">
-          <button type="button" data-tab="fabricator">FABRICATOR</button>
-          <button type="button" data-tab="stores">STORES</button>
-          <button type="button" data-tab="suit">SUIT</button>
-          <button type="button" data-tab="exchange">EXCHANGE</button>
-          <button type="button" data-tab="charter">CHARTER BOARD</button>
-          <button type="button" data-tab="menu">MENU</button>
-        </div>
-        <div id="term-credits" class="term-credits"></div>
-        <button type="button" data-cmd="resume" class="close">CLOSE</button>
+  <!-- A terminal in the hangar bay (survival rules): the suit's maintenance console, the stores, the
+       fabricator, the Colony Exchange, the Charter Board and the kitchen. A list in the column, and
+       what's chosen in it on a ticket to the right (ui.js, "The terminals"); the suit's console has
+       no column, but tags on the suit itself. Drawn from the server's word (terminal.rs). -->
+  <div id="terminal" class="overlay hidden">
+    <div class="sheet terminal">
+      <div class="tabs" role="tablist">
+        <button type="button" data-tab="suit">SUIT</button>
+        <button type="button" data-tab="stores">STORES</button>
+        <button type="button" data-tab="fabricator">FABRICATOR</button>
+        <button type="button" data-tab="exchange">EXCHANGE</button>
+        <button type="button" data-tab="charter">CHARTER</button>
+        <button type="button" data-tab="menu">KITCHEN</button>
       </div>
       <div id="term-body" class="term-body"></div>
       <div id="term-log" class="term-log"></div>
+    </div>
+    <div class="term-purse">
+      <span id="term-credits" class="term-credits"></span>
+      <button type="button" data-cmd="resume" class="leave">LEAVE <kbd>ESC</kbd></button>
     </div>
   </div>
 

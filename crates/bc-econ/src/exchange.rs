@@ -37,6 +37,8 @@ pub const MAX_ORDERS: usize = 32;
 pub const HISTORY: usize = 60;
 /// Seconds between price samples.
 pub const SAMPLE_SECS: f64 = 60.0;
+/// Price levels of a book sent to who watches it ([`Exchange::depth`]).
+pub const LEVELS: usize = 16;
 /// The largest price and quantity an order may name.
 pub const MAX_PRICE: u64 = 1_000_000_000_000;
 pub const MAX_QTY: u64 = 1_000_000_000;
@@ -211,6 +213,16 @@ fn colony_step(d: &Desk) -> u64 {
     (d.target / 50).max(1)
 }
 
+/// The colony's price for `side` with `held` in stock, and how much of it it trades there.
+fn quote(d: &Desk, held: f64, side: Side) -> Option<(u64, u64)> {
+    let price = colony_price(d, held, side)?;
+    let qty = match side {
+        Side::Sell => colony_step(d),
+        Side::Buy => colony_step(d).min(held.floor() as u64),
+    };
+    (qty > 0).then_some((price, qty))
+}
+
 impl Exchange {
     /// A new exchange, the colony holding what it wants of everything.
     pub fn new() -> Self {
@@ -268,14 +280,7 @@ impl Exchange {
     /// The colony's quote on `side` (its bid, for a seller; its ask, for a buyer) and how much it
     /// deals at that price.
     fn colony_quote(&self, item: Item, side: Side) -> Option<(u64, u64)> {
-        let d = desk(item)?;
-        let held = self.held(item);
-        let price = colony_price(&d, held, side)?;
-        let qty = match side {
-            Side::Sell => colony_step(&d),
-            Side::Buy => colony_step(&d).min(held.floor() as u64),
-        };
-        (qty > 0).then_some((price, qty))
+        quote(&desk(item)?, self.held(item), side)
     }
 
     /// Places an order. `escrow` is what the trader has handed over for it: for a buy, credits
@@ -577,11 +582,19 @@ impl Exchange {
                 add(&mut asks, o.price, o.qty, false);
             }
         }
-        if let Some((p, q)) = self.colony_quote(item, Side::Sell) {
-            add(&mut bids, p, q, true);
-        }
-        if let Some((p, q)) = self.colony_quote(item, Side::Buy) {
-            add(&mut asks, p, q, true);
+        // The colony's desk, step by step as it would re-price (a sale of any size reads off this).
+        if let Some(d) = desk(item) {
+            let (mut fuller, mut emptier) = (self.held(item), self.held(item));
+            for _ in 0..levels {
+                if let Some((p, q)) = quote(&d, fuller, Side::Sell) {
+                    add(&mut bids, p, q, true);
+                    fuller += q as f64;
+                }
+                if let Some((p, q)) = quote(&d, emptier, Side::Buy) {
+                    add(&mut asks, p, q, true);
+                    emptier -= q as f64;
+                }
+            }
         }
         bids.sort_by_key(|l| std::cmp::Reverse(l.price));
         asks.sort_by_key(|l| l.price);
@@ -666,7 +679,8 @@ pub struct Level {
     pub colony: bool,
 }
 
-/// A book, a few levels deep.
+/// A book, a few levels deep: pilots' orders, and the colony's desk as it re-prices, so what a trade
+/// of any size within it would fetch or cost is its levels, best first.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Depth {
     pub item: Item,
@@ -786,6 +800,35 @@ mod tests {
         assert!(r.fills[1].price >= colony_ask);
         let torso = Item::Part(FrameId::Argo, Part::Torso);
         assert!(ex.depth(torso, 5).asks.iter().any(|l| l.colony));
+    }
+
+    /// The page prices a sale of any size off the book's levels before it's asked for.
+    #[test]
+    fn a_book_read_level_by_level_is_what_a_trade_fetches() {
+        let steel = Item::Material(Material::Steel);
+        let mut ex = Exchange::new();
+        let top = ex.depth(steel, LEVELS).bids[0].price;
+        let over = top + 10;
+        ex.place("dave", steel, Side::Buy, over, 700, Exchange::escrow_for(steel, over, 700), true).unwrap();
+        for side in [Side::Sell, Side::Buy] {
+            let book = ex.depth(steel, LEVELS);
+            let levels = if side == Side::Sell { &book.bids } else { &book.asks };
+            assert_eq!(levels.len(), LEVELS);
+            let (qty, mut left, mut total, mut limit) = (2_500, 2_500, 0, 0);
+            for l in levels {
+                let q = left.min(l.qty);
+                if q > 0 {
+                    total += worth(steel, l.price, q);
+                    limit = l.price;
+                    left -= q;
+                }
+            }
+            assert_eq!(left, 0);
+            let escrow = if side == Side::Buy { Exchange::escrow_for(steel, limit, qty) } else { 0 };
+            let placed = ex.place("erin", steel, side, limit, qty, escrow, false).unwrap();
+            assert_eq!(placed.fills.iter().map(|f| f.qty).sum::<u64>(), qty);
+            assert_eq!(placed.fills.iter().map(|f| worth(steel, f.price, f.qty)).sum::<u64>(), total);
+        }
     }
 
     #[test]

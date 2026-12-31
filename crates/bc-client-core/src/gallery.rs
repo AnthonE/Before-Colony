@@ -8,7 +8,7 @@
 //! A scene is a [`View`] (what the game would send), with the hangar's word for the terminals' tabs.
 //! A new screen or tab gets a scene here.
 
-use bc_econ::exchange::Exchange;
+use bc_econ::exchange::{Exchange, LEVELS};
 use bc_econ::faults::Faults;
 use bc_econ::stores::PartUnit;
 use bc_econ::wire::{HangarView, MarketView, Place};
@@ -43,6 +43,9 @@ pub struct Scene {
     /// The suit console's open slot (`bcUi.suitSlot`): the page keeps it, the game never says.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub slot: Option<&'static str>,
+    /// Where the suit's parts are on the screen, as the game would say (`bcUi.marks`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub marks: Option<Value>,
     /// The report composer (F7) open, its kind and what's typed (`bcUi.report`): the page's own, as
     /// the slot is.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -78,7 +81,7 @@ fn survival(place: &'static str) -> View {
 }
 
 fn scene(name: &'static str, about: &'static str, expect: &'static str, view: View) -> Scene {
-    Scene { name, about, expect, view, hangar: None, front: None, slot: None, report: None }
+    Scene { name, about, expect, view, hangar: None, front: None, slot: None, marks: None, report: None }
 }
 
 /// A server's `/status`, as much of it as the front screen reads: its rules and who's up.
@@ -130,14 +133,16 @@ fn hangar_state_with(place: Place, tweak: impl Fn(&mut Hangar)) -> HangarState {
     ex.seed_missing();
     let _ = ex.place(ME, Item::Ore(Ore::NickelIron), Side::Sell, 1_200, 4_000, 0, true);
     let watched = Item::Ore(Ore::NickelIron);
+    let mut board = bc_econ::charter::Board::new();
+    board.tick(NOW, &ex);
     tweak(&mut h);
     HangarState {
         place: Some(place),
         bay: 7,
         view: Some(HangarView::of(&h, NOW)),
         market: Some(MarketView::of(&ex, &ME.to_string())),
-        charter: Some(bc_econ::charter::Board::new().view(ME, NOW)),
-        book: Some((ex.depth(watched, 8), ex.history(watched))),
+        charter: Some(board.view(ME, NOW)),
+        book: Some((ex.depth(watched, LEVELS), ex.history(watched))),
         // Forty minutes of food left in them: time for the kitchen.
         body: Some(bc_econ::body::BodyView {
             fed: bc_sim::content::body::Fed::Peckish,
@@ -163,6 +168,14 @@ fn suit(name: &'static str, about: &'static str, slot: &'static str, tweak: fn(&
     let state = hangar_state_with(Place::Hangar, tweak);
     Scene {
         slot: Some(slot),
+        marks: Some(serde_json::json!({
+            "head": [0.5, 0.37],
+            "torso": [0.5, 0.45],
+            "arm_l": [0.445, 0.5],
+            "arm_r": [0.555, 0.5],
+            "legs": [0.47, 0.7],
+            "backpack": [0.53, 0.38],
+        })),
         hangar: Some(crate::terminal::hangar_json(&state, &log, bc_proto::Faction::Colonies)),
         ..terminal(name, about, "suit")
     }
@@ -178,6 +191,7 @@ fn terminal(name: &'static str, about: &'static str, tab: &'static str) -> Scene
         hangar: Some(hangar()),
         front: None,
         slot: None,
+        marks: None,
         report: None,
     }
 }

@@ -195,10 +195,13 @@ pub fn follow(
         }
     }
     let Some(t) = target.0 else {
-        // Before spawning: a slow establishing shot of the colony.
-        let a = (time.now * 0.03) as f32;
-        *tf = Transform::from_xyz(6_500.0 * a.cos(), 2_600.0, 6_500.0 * a.sin())
-            .looking_at(Vec3::new(0.0, 600.0, 0.0), Vec3::Y);
+        // Before spawning: the colony, whole, swinging slowly round on its sunlit side.
+        let a = 0.9 + 0.5 * (time.now * 0.008).sin() as f32;
+        let from = Vec3::new(a.sin(), 0.35, a.cos()) * 8_200.0;
+        *tf = Transform::from_translation(bc_sim::world::COLONY_CENTER + from)
+            .looking_at(bc_sim::world::COLONY_CENTER, Vec3::Y);
+        // To the right of the title's column, in the middle of what's left of the view.
+        tf.rotate_local_y(0.45);
         c.rig.placed = false;
         return;
     };
