@@ -99,6 +99,7 @@ impl LinkError {
                 }
                 RejectReason::ResumeExpired => "Your sign-in has expired. Sign in again.".into(),
                 RejectReason::AuthTimeout => "The wallet took too long to sign. Try again.".into(),
+                RejectReason::TakenOver => LinkError::TakenOver.text(),
             },
             LinkError::ServerBye(bc_proto::control::bye::IDLE) => {
                 "Nothing reached the server for a minute, so it closed the link.".into()
@@ -215,6 +216,20 @@ impl Link {
         Some(LinkAction::Dial)
     }
 
+    /// The server won't take the resume token, for `why`: it expired (or the server restarted), or
+    /// the pilot has signed in somewhere else since. The player who just pressed Launch is signed in
+    /// afresh, if they `can_sign` (an Elo Pros account with no pass left can't: back to the page). A
+    /// redial of the link's own never opens the wallet on them, nor takes the pilot back from
+    /// another window: it stops, and says why.
+    pub fn token_refused(&mut self, now: f64, why: RejectReason, can_sign: bool) -> Option<LinkAction> {
+        match (self.attempt(), why) {
+            (0, _) if can_sign => self.redial(now),
+            (1.., RejectReason::TakenOver) => self.rejected(now, why),
+            _ if can_sign => self.rejected(now, why),
+            _ => self.rejected(now, RejectReason::AuthFailed),
+        }
+    }
+
     /// The wallet refused, or failed.
     pub fn wallet_failed(&mut self, why: String) -> Option<LinkAction> {
         matches!(self.state, LinkState::Signing { .. }).then(|| {
@@ -249,7 +264,13 @@ impl Link {
             LinkState::Dialing { .. }
             | LinkState::Handshake { .. }
             | LinkState::Signing { .. }
-            | LinkState::InGame { .. } => Some(self.down(now, LinkError::Rejected(reason))),
+            | LinkState::InGame { .. } => {
+                let why = match reason {
+                    RejectReason::TakenOver => LinkError::TakenOver,
+                    reason => LinkError::Rejected(reason),
+                };
+                Some(self.down(now, why))
+            }
             _ => None,
         }
     }
@@ -591,6 +612,37 @@ mod tests {
         assert_eq!(link.tick(100.0), None, "no redial fights the other window");
     }
 
+    /// The goodbye missed (the link dropped as they signed in elsewhere): the redial hears it.
+    #[test]
+    fn a_token_refused_says_why_and_only_launch_signs_in_afresh() {
+        // A redial of the link's own, on a token the server won't take.
+        let redialed = |why, can_sign| {
+            let mut link = Link::default();
+            in_game(&mut link, 0.0);
+            link.lost(5.0);
+            assert_eq!(link.tick(5.0 + BACKOFF[0]), Some(LinkAction::Dial));
+            link.dialed(7.0);
+            assert_eq!(link.token_refused(7.1, why, can_sign), Some(LinkAction::Close));
+            assert_eq!(link.tick(100.0), None, "{why:?}: it stops there");
+            link.state
+        };
+        use RejectReason::{AuthFailed, ResumeExpired, TakenOver};
+        for can_sign in [true, false] {
+            assert_eq!(redialed(TakenOver, can_sign), LinkState::Failed(LinkError::TakenOver));
+        }
+        assert_eq!(redialed(ResumeExpired, true), LinkState::Failed(LinkError::Rejected(ResumeExpired)));
+        assert_eq!(redialed(ResumeExpired, false), LinkState::Failed(LinkError::Rejected(AuthFailed)));
+        // The player pressed Launch: signed in afresh, if there's a wallet to do it.
+        for why in [TakenOver, ResumeExpired] {
+            let mut link = Link::default();
+            link.play(0.0);
+            link.dialed(0.5);
+            assert_eq!(link.clone().token_refused(0.6, why, true), Some(LinkAction::Dial));
+            link.token_refused(0.6, why, false);
+            assert_eq!(link.state, LinkState::Failed(LinkError::Rejected(AuthFailed)));
+        }
+    }
+
     #[test]
     fn every_error_has_words() {
         for e in [
@@ -606,6 +658,7 @@ mod tests {
             LinkError::Rejected(RejectReason::AuthRequired),
             LinkError::Rejected(RejectReason::ResumeExpired),
             LinkError::Rejected(RejectReason::AuthTimeout),
+            LinkError::Rejected(RejectReason::TakenOver),
             LinkError::ServerBye(0),
             LinkError::TakenOver,
             LinkError::WalletDeclined("no".into()),

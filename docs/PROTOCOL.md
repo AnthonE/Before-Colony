@@ -429,7 +429,7 @@ prefix, except the hangar's (tag 11), which may carry up to 64 KiB.
 |---|---|---|
 | 1 | Hello {version, pilot kind, frame, faction, name ≤ 16 B, flags (1 SIGN_IN, 2 RESUME), resume token (32 B, only with RESUME)} | client → server (first frame) |
 | 2 | Welcome {version, client slot, tick, tick_hz, sector, orrery_allowed, max_datagram, field_seed, field_rocks, flags (1 SIGNED_IN, 2 WOKE, 4 SURVIVAL, 8 ANIME, 128 OPEN_SPACE), landmarks (u8), faction (u8: the side flown for)} | server → client (again on moving between sectors) |
-| 3 | Reject {reason: 1 version, 2 full, 3 bad hello, 4 frame not allowed, 5 sign-in failed, 6 sign-in required, 7 resume token expired, 8 no signature in time} | server → client |
+| 3 | Reject {reason: 1 version, 2 full, 3 bad hello, 4 frame not allowed, 5 sign-in failed, 6 sign-in required, 7 resume token expired, 8 no signature in time, 9 taken over} | server → client |
 | 4 | Roster {entity slot, pilot kind, name (empty = left), flags (1 VERIFIED, 2 ASLEEP, bits 2-4 the suit's weathering 0-7, 32 PILL, 64 PAINTED, 128 DECAL), then its paint (u16, when PAINTED) and its decal's id (u8, when DECAL) (v49)} | server → client |
 | 5 | Respawn {frame} | client → server |
 | 6 | Bye {reason: 0 leaving, 1 taken over, 2 idle, 3 shutdown} | either |
@@ -467,12 +467,15 @@ wallet sets SIGN_IN:
 
 A Token lets the pilot reconnect without signing again: a later Hello sets RESUME and carries it
 instead of SIGN_IN. Each token works once (the session that redeems it gets a new one), and lasts
-15 minutes after its session ends. An unknown or expired token is rejected with 7; the client then
-signs in afresh.
+15 minutes after its session ends. An unknown or expired token is rejected with 7, and one replaced
+since by the same pilot signing in elsewhere with 9 (it's remembered as long as it would have
+lasted). A player who pressed LAUNCH is then signed in afresh; a client redialing by itself stops
+and says which it was.
 
 One session per wallet: signing in (or resuming) while another session flies the same pilot sends
 that one `Bye {taken over}` and waits for it to go. A client told it was taken over doesn't
-redial, so two windows don't fight over one pilot.
+redial, so two windows don't fight over one pilot; one whose link dropped before it heard hears it
+(Reject 9) as it redials.
 
 The server logs addresses shortened (`0x1234…abcd`), and never signatures or tokens.
 
