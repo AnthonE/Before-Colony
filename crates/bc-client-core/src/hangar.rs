@@ -187,6 +187,11 @@ impl HangarState {
         }
     }
 
+    /// Whether a suit stands in the bay without one of them.
+    pub fn unarmed(&self) -> bool {
+        !self.armed() && self.view.as_ref().is_some_and(|v| matches!(v.bay, Bay::Docked { .. }))
+    }
+
     /// Whether a suit stands in the bay as it launched, nothing for the crew to mend.
     pub fn sound(&self) -> bool {
         self.view.as_ref().is_some_and(|v| matches!(v.bay, Bay::Docked { .. }) && v.mend == 0)
@@ -259,13 +264,13 @@ mod tests {
     #[test]
     fn the_objectives_read_the_servers_word() {
         let mut h = HangarState::default();
-        assert!(!h.armed() && !h.smelting(), "nothing told yet");
+        assert!(!h.armed() && !h.unarmed() && !h.smelting(), "nothing told yet");
         assert_eq!((h.standing(), h.aces_downed()), (0, 0));
         // The worn Argo an Arrival is handed hasn't its beam rifle; a complete one, docked or out, is
         // armed.
         let starter = bc_econ::Hangar::starter();
         h.apply(Update::Hangar(HangarView::of(&starter, 0)));
-        assert!(!h.armed(), "the starter's Argo came without its rifle");
+        assert!(!h.armed() && h.unarmed(), "the starter's Argo came without its rifle");
         let argo = bc_econ::Suit::complete(bc_proto::FrameId::Argo);
         let mut whole = bc_econ::Hangar { bay: Bay::Docked { suit: argo.clone() }, ..starter.clone() };
         h.apply(Update::Hangar(HangarView::of(&whole, 0)));
@@ -275,7 +280,7 @@ mod tests {
         assert!(h.armed(), "out on a sortie, as fitted");
         whole.bay = Bay::Empty;
         h.apply(Update::Hangar(HangarView::of(&whole, 0)));
-        assert!(!h.armed(), "no suit in the bay");
+        assert!(!h.armed() && !h.unarmed(), "no suit in the bay");
         // The Charter Board's word.
         let mut charter = bc_econ::Board::new().view("a", 0);
         charter.standing = 120;

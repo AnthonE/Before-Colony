@@ -157,6 +157,13 @@ pub struct HintState {
     last_camera: Option<CameraView>,
 }
 
+impl HintState {
+    /// [`Hints::first_up`], with the hints on.
+    pub fn first_up(&self, ui: &Ui) -> bool {
+        !ui.hint.is_empty() && self.hints.first_up()
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn update_hints(
     mut state: ResMut<HintState>,
@@ -169,6 +176,7 @@ pub fn update_hints(
     indoors: Res<crate::hangar::Indoors>,
     onfoot: Res<crate::onfoot::OnFoot>,
     enter: Res<crate::chat::Enter>,
+    goal: Res<crate::map::ObjectiveState>,
     game: NonSend<GameClient>,
     time: Res<Time<Real>>,
 ) {
@@ -243,6 +251,9 @@ pub fn update_hints(
         stepped: controls.buttons & bc_proto::buttons::BURST != 0,
         on_deck: onfoot.deck.is_some(),
         in_town: onfoot.town.is_some(),
+        driving: ui.driving,
+        objective: goal.current.filter(|_| settings.0.objectives),
+        reading: goal.how_up || ui.debriefing(),
         went_down: used && onfoot.focus == Some(bc_client_core::bay::Spot::Airlock),
         near_hub,
         hungry,

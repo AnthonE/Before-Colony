@@ -20,6 +20,7 @@
 //! point the way to them.
 
 use crate::bay::Spot;
+use crate::nav::Place;
 use bc_proto::FrameId;
 use bc_sim::bodies::Body;
 use bc_sim::content::aces::ACES;
@@ -281,9 +282,9 @@ impl Objective {
                 "Come into the dock's ring of lights under 25 m/s: it buys your hold.".into()
             }
             Objective::Bounty if survival => format!(
-                "One is watching the dock, alone, out ahead of your bay's doors: slow, and a poor shot. Get close, and mind its rifle. The Charter Board pays {} CR for it, and {} more for a pilot's first.",
+                "One is watching the dock, alone, out ahead of your bay's doors: slow, and a poor shot. Get close. It's {} CR, and {} more for your first.",
                 bounty(FrameId::Corvus),
-                bc_econ::hangar::FIRST_DRONE_CR
+                bc_econ::item::thousands(bc_econ::hangar::FIRST_DRONE_CR)
             ),
             Objective::Bounty => format!(
                 "The Consortium's {}s patrol over the field. The Charter Board pays a bounty for each.",
@@ -308,7 +309,7 @@ impl Objective {
                     .into()
             }
             Objective::Arm => format!(
-                "Your {}'s beam rifle is in your stores, not on it, and a drone wants more than the cannon. At the suit's console in your bay (E at its feet): FIT IT. (Sold it? Buy one there.)",
+                "Your {}'s beam rifle is in your stores, not on it, and a drone wants more than the cannon. E at the suit's console, at its feet, and FIT IT.",
                 argo()
             ),
             Objective::AlmagestAce => format!(
@@ -320,23 +321,23 @@ impl Objective {
                     .into()
             }
             Objective::TakeACar => {
-                "Cabs stand in a rank at the kerb by every lift: the colony's, and anyone's to drive. Walk up to one and E takes it. (Any other car is somebody's, and the Watch minds.) W/S and A/D drive; E gets you out once it's slow."
+                "Cabs are the colony's, and anyone's to drive: walk up to one in the rank, and E takes it. Any other car is somebody's, and the Watch minds."
                     .into()
             }
             Objective::CarryAFare => {
-                "People hail at the kerb by every lift, an arm up: pull in beside one, stop, and F takes them. The ◆ leads on to the square they ask for: stop by its lift and F sets them down, paid by the kilometre."
+                "Somebody at the kerb with an arm up wants a ride: pull in beside them and stop, and F takes them. Follow the ◆ to their square, and F sets them down by its lift."
                     .into()
             }
             Objective::UpToYourSuit => format!(
-                "Your {} stands in your bay up the spoke, worn but yours. E at any spoke lift's door rides up: the radar's LIFT points to the nearest, and Hub Gate's stands over the boulevard.",
+                "Your {} stands in your bay, up the spoke: worn, but yours. Follow the ◆ to the lift's door, and E rides up.",
                 argo()
             ),
             Objective::Mend => {
-                "At the suit's console in your bay (E at its feet), M has the crew put it back as it launched, for what the payslip said was done to it. With the materials in your stores you can repair it yourself for less, a part at a time."
+                "E at the suit's console, at its feet, and M: the crew put it back as it launched, for what the debrief says was done to it."
                     .into()
             }
             Objective::GetPaid => {
-                "The Board pays a bounty as you dock. Come to rest inside the dock's ring of lights and press Enter: the ◆ is on it."
+                "The Board pays as you dock: N flies you to it, the ◆. At rest inside its ring of lights, press Enter."
                     .into()
             }
         }
@@ -417,6 +418,19 @@ impl Objective {
     }
 }
 
+impl Waypoint {
+    /// Where the auto-nav would fly for it, if that's somewhere it goes (a drone isn't, nor whichever
+    /// rock is nearest).
+    pub fn place(self) -> Option<Place> {
+        match self {
+            Waypoint::Landmark(k) => Some(Place::Landmark(k)),
+            Waypoint::HideSpot(k, s) => Some(Place::HideSpot(k, s)),
+            Waypoint::Dock => Some(Place::Dock),
+            Waypoint::Rock | Waypoint::Drones | Waypoint::Ace => None,
+        }
+    }
+}
+
 /// What the pilotless suits are called.
 fn drone() -> &'static str {
     bc_sim::content::drone_name()
@@ -455,6 +469,9 @@ pub struct ObjectiveInput {
     pub standing: bool,
     /// The bay's suit has every weapon it carries fitted (`HangarState::armed`).
     pub armed: bool,
+    /// The suit standing in the bay hasn't one of them (`HangarState::unarmed`): another than the one
+    /// armed before, or that came home without.
+    pub unarmed: bool,
     /// One of the Almagest's aces downed (`HangarState::aces_downed`).
     pub aces: bool,
     /// Siderium in the stores or in the making (`HangarState::smelting`).
@@ -490,6 +507,11 @@ impl Objectives {
         }
         *downed = downed.saturating_add(i.drone_kills - self.kills_seen);
         self.kills_seen = i.drone_kills;
+        // No drone down yet, and the suit to go out in next has no rifle (they lost the one they armed):
+        // that comes first again. Without it none of them ever goes down (`bc-econ/tests/first_drone.rs`).
+        if i.unarmed && i.here == Here::Bay && *downed == 0 {
+            *done &= !Objective::Arm.bit();
+        }
         let mut mark = |o: Objective, now: bool| {
             if now {
                 *done |= o.bit();
@@ -813,6 +835,13 @@ mod tests {
         // One who came home without a scratch has nothing to mend.
         let (mut o, mut done, mut downed) = (Objectives::default(), bits(&HOUR[..5]), 1u32);
         assert_eq!(o.step(&mut done, &mut downed, &mended), Some(Objective::Standing));
+        // Lost out there before the drone was down: the next suit's rifle comes first again, once.
+        let (mut o, mut done, mut downed) = (Objectives::default(), bits(&HOUR[..4]), 0u32);
+        let bare = ObjectiveInput { unarmed: true, ..bay };
+        assert_eq!(o.step(&mut done, &mut downed, &bare), Some(Objective::Arm));
+        assert_eq!(o.step(&mut done, &mut downed, &armed(bay)), Some(Objective::Bounty));
+        let (mut o, mut done, mut downed) = (Objectives::default(), bits(&HOUR), 1u32);
+        assert_eq!(o.step(&mut done, &mut downed, &bare), Some(Objective::Standing), "their own business");
         // And a sound suit isn't a job done before there's been a payday.
         let (mut o, mut done, mut downed) = (Objectives::default(), bits(&HOUR[..3]), 0u32);
         let fresh = ObjectiveInput { sound: true, ..bay };
@@ -857,7 +886,7 @@ mod tests {
         let (mut o, mut done, mut downed) = (Objectives::default(), 0u32, 0u32);
         assert_eq!(o.step(&mut done, &mut downed, &town), Some(Objective::TakeACar));
         let how = Objective::TakeACar.how_from(true, Here::Town);
-        assert!(how.starts_with("Cabs stand in a rank"), "{how}");
+        assert!(how.starts_with("Cabs are the colony's"), "{how}");
         let driving = ObjectiveInput { driving: true, ..town };
         assert_eq!(o.step(&mut done, &mut downed, &driving), Some(Objective::CarryAFare));
         let paid = ObjectiveInput { fares: 1, ..driving };

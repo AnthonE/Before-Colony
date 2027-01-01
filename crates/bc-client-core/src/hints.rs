@@ -4,6 +4,12 @@
 //! town's while down there. The surface's come when they mean something: arming the grip near a
 //! body, walking once on one, hiding once in a hide spot; and the way home when it's near (the
 //! docking hub's face to land on); and on foot, hungry, where meals are served.
+//!
+//! One thing to read at a time: a hint waits while the objective's how-line (or a sortie's sheet) is
+//! up, but for how to walk and how to fly, which that waits for; and one the objective says already
+//! isn't shown while it's the objective ([`Hint::said_by`]).
+
+use crate::objectives::Objective;
 
 /// A hint. Each one's bit in the seen set is its discriminant, kept in players' browsers: a number
 /// never moves, and a retired one's (18, 19, 21, 22) is never used again. New ones go at the end.
@@ -43,8 +49,7 @@ pub enum Hint {
     HubLanding = 20,
     /// On foot, hungry or starving (`docs/LIFE.md`): where meals are served.
     Hungry = 23,
-    /// On foot in the ring's town (`docs/FREE_ROAM.md`): the cars at its kerbs, the Watch, and the
-    /// lift up to the bay.
+    /// At the wheel in the ring's town (`docs/FREE_ROAM.md`): driving.
     Town = 24,
 }
 
@@ -52,18 +57,18 @@ impl Hint {
     /// In the order they're shown.
     pub const ALL: [Hint; 21] = [
         Hint::Walk,
-        // Woken in the town: what's there, and the way up to the bay.
         Hint::Town,
         Hint::Use,
         Hint::Airlock,
         Hint::Launch,
         Hint::Hungry,
         Hint::Thrust,
-        Hint::Map,
-        Hint::Boost,
+        // (Near a hostile, these before anything.)
         Hint::Fire,
         Hint::Lock,
         Hint::Step,
+        Hint::Boost,
+        Hint::Map,
         Hint::Camera,
         Hint::FlightAssist,
         Hint::Salvage,
@@ -99,8 +104,11 @@ impl Hint {
         match self {
             Hint::Use | Hint::Launch => !i.on_deck && !i.in_town,
             Hint::Airlock => !i.on_deck && !i.in_town && i.survival,
-            Hint::Town => i.in_town,
-            Hint::Dock => i.survival,
+            Hint::Town => i.in_town && i.driving,
+            Hint::Fire => i.hostile_near,
+            // What's no help in a fight waits for it to be over.
+            Hint::Map | Hint::Camera | Hint::FlightAssist | Hint::Salvage | Hint::Menu => !i.hostile_near,
+            Hint::Dock => i.survival && !i.hostile_near,
             Hint::HubLanding => i.survival && i.near_hub,
             Hint::Grip => i.near_surface && !i.gripping,
             Hint::Surface => i.grounded,
@@ -110,6 +118,28 @@ impl Hint {
             Hint::Hungry => i.hungry,
             _ => true,
         }
+    }
+
+    /// Whether the objective `o` says as much: where to go in the bay (its place is marked), or the way
+    /// home.
+    fn said_by(self, o: Objective) -> bool {
+        match self {
+            Hint::Use | Hint::Launch => true,
+            Hint::Dock | Hint::HubLanding => matches!(o, Objective::GetPaid | Objective::Deliver),
+            // (Not said, but no time for it: their first sortie, and its pay, first.)
+            Hint::Map | Hint::Camera | Hint::FlightAssist | Hint::Salvage | Hint::Menu => {
+                o == Objective::GetPaid
+            }
+            Hint::Airlock => {
+                matches!(o, Objective::Arm | Objective::Bounty | Objective::GetPaid | Objective::Mend)
+            }
+            _ => false,
+        }
+    }
+
+    /// How to move at all: first, and not held up by anything else to read.
+    fn first(self) -> bool {
+        matches!(self, Hint::Walk | Hint::Thrust | Hint::Town)
     }
 
     /// What it says; `shooter`: the pilot flies with shooter controls (`crate::upright`), not the
@@ -124,9 +154,7 @@ impl Hint {
                 "Shift boosts whichever way you go (it spends propellant: watch the gauge), X brakes hard."
             }
             Hint::Boost => "Shift boosts (it spends propellant: watch the gauge), X brakes, R turns fast.",
-            Hint::Fire => {
-                "Left and right mouse fire (hold a beam rifle's to charge it), F strikes in melee, H is the suit's special."
-            }
+            Hint::Fire => "Left and right mouse fire (hold a beam rifle's to charge it). Close in, F cuts.",
             Hint::FlightAssist if shooter => {
                 "Hold V to turn flight assist off: then nothing slows you down, like a real spacecraft."
             }
@@ -144,13 +172,13 @@ impl Hint {
                 "Up the stairs to the catwalk: at the cockpit hatch E launches the suit out of your bay's door into space."
             }
             Hint::Airlock => {
-                "The airlock you came in by: E steps out onto Bay Row, the base's deck, where the other pilots' bays open too. E at your own door brings you back in."
+                "The airlock: E steps out onto Bay Row, where the other pilots' bays open. Q rides a lift down to the town."
             }
             Hint::Town => {
-                "E takes a cab from the rank by a lift, or any car (the Watch minds that). E at a spoke lift's door (Hub Gate's stands over the boulevard) rides up to your bay, where your suit is; Q there rides across the hub to another lift's square. It minds knocks too, and driving where people walk."
+                "W and S drive, A and D steer, Space is the handbrake. Keep off the pavements: the Watch minds."
             }
             Hint::HubLanding => {
-                "Home is the docking hub: rest in its dock's ring of lights and press Enter, or arm the grip (L), land on its face near the middle and walk onto the deck hatch."
+                "You can walk home, too: grip the docking hub's face (L) near its middle, and step onto the deck hatch."
             }
             Hint::Dock => "To go home, come to rest inside the dock's ring of lights and press Enter.",
             Hint::Camera => "Tab (or the mouse wheel) switches between the cockpit and the chase camera.",
@@ -228,6 +256,12 @@ pub struct HintInput {
     pub on_deck: bool,
     /// On foot (or at the wheel) down in the ring's town.
     pub in_town: bool,
+    /// At the wheel there.
+    pub driving: bool,
+    /// The objective the HUD shows, if it does.
+    pub objective: Option<Objective>,
+    /// Something else is up to read: the objective's how-line, or a sortie's sheet.
+    pub reading: bool,
     /// Used the airlock.
     pub went_down: bool,
     /// Flying within a couple of kilometres of the docking hub's mouth.
@@ -258,6 +292,11 @@ pub struct Hints {
 }
 
 impl Hints {
+    /// Whether how to walk or how to fly is up: all else to read waits for it.
+    pub fn first_up(&self) -> bool {
+        self.current.is_some_and(|(h, _)| h.first())
+    }
+
     /// Steps once a frame; `seen` is the settings' seen set, and is updated. Returns the hint to
     /// show.
     pub fn step(&mut self, seen: &mut u32, now: f64, dt: f64, i: &HintInput) -> Option<Hint> {
@@ -272,13 +311,22 @@ impl Hints {
             // Nothing new while dead or in a menu; the one up stays for later.
             return None;
         }
+        let said = |h: Hint| i.objective.is_some_and(|o| h.said_by(o));
         if let Some((h, _)) = self.current
-            && (h.on_foot() != i.walking || !h.in_place(i))
+            && (h.on_foot() != i.walking || !h.in_place(i) || said(h))
         {
             // Its place is elsewhere (flying, or on foot; the bay, the town):
             // it steps aside, unseen, to come again there, and one due here may come meanwhile
             // (kept up, it held off every flying hint through a sortie launched under it).
             self.current = None;
+        }
+        if i.reading
+            && let Some((h, since)) = self.current.as_mut()
+            && !h.first()
+        {
+            // It stays for later, its time with it.
+            *since += dt;
+            return None;
         }
         if let Some((h, since)) = self.current {
             let acting = match h {
@@ -300,7 +348,7 @@ impl Hints {
                 Hint::Lock => i.locked,
                 Hint::Step => i.stepped,
                 Hint::Airlock => i.went_down,
-                Hint::Town => i.using,
+                Hint::Town => i.driving && i.strolling,
                 Hint::HubLanding => i.docking || i.gripping,
                 // Fed again.
                 Hint::Hungry => !i.hungry,
@@ -345,9 +393,9 @@ impl Hints {
         // sortie: its airlock's hint waits until they've launched once (not merely seen the
         // launch's hint: that one goes by itself after a while).
         let waits = |h: Hint| h == Hint::Airlock && *seen & LAUNCHED == 0;
-        let h = Hint::ALL
-            .into_iter()
-            .find(|&h| *seen & h.bit() == 0 && h.on_foot() == i.walking && h.due(i) && !waits(h))?;
+        let h = Hint::ALL.into_iter().filter(|h| !i.reading || h.first()).find(|&h| {
+            *seen & h.bit() == 0 && h.on_foot() == i.walking && h.due(i) && !waits(h) && !said(h)
+        })?;
         self.current = Some((h, now));
         self.doing = 0.0;
         self.hopped = false;
@@ -377,11 +425,75 @@ mod tests {
         // Thrusting for a second clears it.
         run(&mut h, &mut seen, &mut t, 1.2, HintInput { thrusting: true, ..flying });
         assert!(seen & Hint::Thrust.bit() != 0);
-        // Then the map: opening it clears it at once.
+        // Then boosting, and the map: opening it clears it at once.
+        assert_eq!(run(&mut h, &mut seen, &mut t, GAP + 0.2, flying), Some(Hint::Boost));
+        run(&mut h, &mut seen, &mut t, 1.2, HintInput { boosting: true, ..flying });
         assert_eq!(run(&mut h, &mut seen, &mut t, GAP + 0.2, flying), Some(Hint::Map));
         run(&mut h, &mut seen, &mut t, 0.05, HintInput { opened_map: true, ..flying });
         assert!(seen & Hint::Map.bit() != 0);
-        assert_eq!(run(&mut h, &mut seen, &mut t, GAP + 0.2, flying), Some(Hint::Boost));
+        assert_eq!(run(&mut h, &mut seen, &mut t, GAP + 0.2, flying), Some(Hint::Camera));
+    }
+
+    /// Near a hostile, how to fight comes before the rest of it, and nothing that's no help does.
+    #[test]
+    fn near_a_hostile_the_hints_are_how_to_fight_it() {
+        let (mut h, mut seen, mut t) = (Hints::default(), Hint::Thrust.bit(), 0.0);
+        let near = HintInput { flying: true, survival: true, hostile_near: true, ..Default::default() };
+        assert_eq!(run(&mut h, &mut seen, &mut t, 0.1, near), Some(Hint::Fire));
+        run(&mut h, &mut seen, &mut t, 1.2, HintInput { firing: true, ..near });
+        assert_eq!(run(&mut h, &mut seen, &mut t, GAP + 0.2, near), Some(Hint::Lock));
+        run(&mut h, &mut seen, &mut t, 16.0, near);
+        seen |= Hint::Boost.bit();
+        assert_eq!(run(&mut h, &mut seen, &mut t, GAP + 0.2, near), None);
+        let clear = HintInput { hostile_near: false, ..near };
+        assert_eq!(run(&mut h, &mut seen, &mut t, 0.1, clear), Some(Hint::Map));
+    }
+
+    /// One thing to read at a time: with the objective's how-line up, only how to walk (or fly)
+    /// comes; one that was up before it waits it out, its time with it.
+    #[test]
+    fn a_hint_waits_while_theres_something_else_to_read() {
+        let (mut h, mut seen, mut t) = (Hints::default(), 0u32, 0.0);
+        let flying = HintInput { flying: true, ..Default::default() };
+        let reading = HintInput { reading: true, ..flying };
+        assert_eq!(run(&mut h, &mut seen, &mut t, 0.1, reading), Some(Hint::Thrust));
+        run(&mut h, &mut seen, &mut t, 1.2, HintInput { thrusting: true, ..reading });
+        assert_eq!(run(&mut h, &mut seen, &mut t, GAP + 5.0, reading), None);
+        assert_eq!(run(&mut h, &mut seen, &mut t, 0.1, flying), Some(Hint::Boost));
+        assert_eq!(run(&mut h, &mut seen, &mut t, 30.0, reading), None);
+        assert_eq!(run(&mut h, &mut seen, &mut t, 0.1, flying), Some(Hint::Boost), "its time held");
+    }
+
+    /// What the objective says already, no hint does: in the bay the next place is marked, and sent
+    /// to arm the suit nobody's told to launch it.
+    #[test]
+    fn nothing_the_objective_says_already_is_hinted() {
+        let (mut h, mut seen, mut t) = (Hints::default(), Hint::Walk.bit(), 0.0);
+        let arm = HintInput {
+            walking: true,
+            survival: true,
+            objective: Some(Objective::Arm),
+            ..Default::default()
+        };
+        assert_eq!(run(&mut h, &mut seen, &mut t, 60.0, arm), None);
+        assert_eq!(seen, Hint::Walk.bit(), "nor used up");
+        assert_eq!(
+            run(&mut h, &mut seen, &mut t, 0.1, HintInput { objective: None, ..arm }),
+            Some(Hint::Use)
+        );
+        // Sent home to be paid, it says how; with something else to do, the hint does.
+        let all = Hint::ALL.iter().fold(0, |a, h| a | h.bit());
+        let (mut h, mut seen) = (Hints::default(), all & !(Hint::Dock.bit() | Hint::HubLanding.bit()));
+        let home = HintInput {
+            flying: true,
+            survival: true,
+            near_hub: true,
+            objective: Some(Objective::GetPaid),
+            ..Default::default()
+        };
+        assert_eq!(run(&mut h, &mut seen, &mut t, 20.0, home), None);
+        let mine = HintInput { objective: Some(Objective::Mine), ..home };
+        assert_eq!(run(&mut h, &mut seen, &mut t, 0.1, mine), Some(Hint::Dock));
     }
 
     #[test]
@@ -423,9 +535,11 @@ mod tests {
         assert!(seen & Hint::Airlock.bit() != 0);
         let (mut h, mut seen, mut t) = (Hints::default(), Hint::Walk.bit(), 0.0);
         assert_eq!(run(&mut h, &mut seen, &mut t, 0.1, HintInput { on_deck: true, ..bay }), None);
-        // Down in the town, its own.
+        // Down in the town, its own, at the wheel.
         let town = HintInput { in_town: true, ..bay };
-        assert_eq!(run(&mut h, &mut seen, &mut t, 0.1, town), Some(Hint::Town));
+        assert_eq!(run(&mut h, &mut seen, &mut t, 0.1, town), None);
+        let wheel = HintInput { driving: true, ..town };
+        assert_eq!(run(&mut h, &mut seen, &mut t, 0.1, wheel), Some(Hint::Town));
         // Arcade has no bay to step out of.
         let (mut h, mut seen, mut t) = (Hints::default(), walked, 0.0);
         let arcade = HintInput { survival: false, ..bay };

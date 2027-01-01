@@ -165,7 +165,7 @@ async fn a_new_pilot_wakes_in_the_town_and_an_agent_in_its_bay() -> anyhow::Resu
     let mut person = BotClient::connect_person(&cfg("Maren")).await?;
     person.wait_until(5.0, "the town", |c| c.hangar.in_town() && c.hangar.view.is_some()).await?;
     assert!(
-        person.core.hangar.news.iter().any(|n| n.contains("UP THE SPOKE'S LIFT")),
+        person.core.hangar.news.iter().any(|n| n.contains("IN YOUR BAY UP THE SPOKE")),
         "{:?}",
         person.core.hangar.news
     );

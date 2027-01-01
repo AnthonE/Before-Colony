@@ -1,7 +1,8 @@
 //! A new pilot's first sortie is one they can win: the suit they arrive with (`Hangar::starter`)
 //! against the scout off the dock (`bc_sim::sim::scouts`), over a run of seeds, flown by the
 //! kit-aware pilot and by one with a beginner's hands. The patrols are out, as in the game. (Without
-//! its beam rifle neither ever downs it, which is why an Arrival is given one.)
+//! its beam rifle neither ever downs it, which is why an Arrival is given one.) One who doesn't fire
+//! at all isn't shot down at once either.
 
 use bc_econ::{Hangar, Item};
 use bc_proto::buttons::{FLIGHT_ASSIST, GRIP};
@@ -24,6 +25,9 @@ enum Hands {
     /// A beginner's: a thought every two thirds of a second, and the crosshair on the drone itself,
     /// never ahead of it, a fifth of a second late and a third of a degree off.
     Beginner,
+    /// One still finding the keys: flies straight up to the drone, as the objective says, stops
+    /// this near it, m, and only looks.
+    Looking(f32),
 }
 
 /// How far the beginner fights from, m.
@@ -36,6 +40,8 @@ struct Sortie {
     /// Seconds from the launch to the scout down, if it was.
     downed: Option<u32>,
     lost: Option<u32>,
+    /// Seconds from the launch to within a kilometre of it, for one who only looks.
+    met: Option<u32>,
     /// The torso's armour left, of what it launched with.
     torso: f32,
 }
@@ -65,7 +71,7 @@ fn sortie(seed: u64, suit: &Loadout, hands: Hands, secs: u32) -> Sortie {
     let mut p = Perception::default();
     let mut seen = [post(i); LATE];
     let mut shake = Rng::new(seed ^ 0x5eed);
-    let mut out = Sortie { downed: None, lost: None, torso: 0.0 };
+    let mut out = Sortie { downed: None, lost: None, met: None, torso: 0.0 };
     for n in 0..secs * 30 {
         let t = sim.next_tick();
         let cmd = if n < 30 {
@@ -79,6 +85,19 @@ fn sortie(seed: u64, suit: &Loadout, hands: Hands, secs: u32) -> Sortie {
             }
             let target = p.get(brain.target).copied();
             let mut cmd = ai::drive(&p.me, target.as_ref(), &mut brain, t, &profile, spec);
+            if let Hands::Looking(near) = hands {
+                let to = sim.suits.flight[scout.idx()].pos - p.me.pos;
+                let gap = to.length() - near;
+                let want = to.normalize() * (gap * 0.3).clamp(-60.0, 250.0) - p.me.vel;
+                let local = p.me.rot.conjugate() * (want / 20.0);
+                let q = |v: f32| (v.clamp(-1.0, 1.0) * 127.0) as i8;
+                cmd =
+                    InputCmd { tick: t, buttons: FLIGHT_ASSIST, aim: to.normalize(), ..InputCmd::default() };
+                cmd.thrust = [q(local.x), q(local.y), q(local.z)];
+                if to.length() < 1_000.0 && out.met.is_none() {
+                    out.met = Some(n / 30);
+                }
+            }
             if let (Hands::Beginner, Some(foe)) = (hands, target) {
                 seen.rotate_left(1);
                 seen[LATE - 1] = foe.pos;
@@ -124,4 +143,22 @@ fn a_new_pilot_wins_their_first_fight_with_the_rifle_they_were_given() {
     assert!(won >= 31 && lost == 0, "the pilot: {won} won, {lost} lost");
     let (won, lost) = sorties(Hands::Beginner, &suit);
     assert!(won >= 28 && lost <= 1, "a beginner: {won} won, {lost} lost");
+}
+
+/// Somebody new flies up to it, as they're told to, and is still reading which key fires: they have a
+/// minute, however near they stopped (aimed by an angle alone it couldn't miss from there, and they
+/// had half of one).
+#[test]
+fn one_still_finding_the_keys_has_a_minute_beside_it() {
+    let mut hangar = Hangar::starter();
+    hangar.fit(Item::Weapon(WeaponKind::BeamRifle)).expect("the rifle in their stores goes on");
+    let suit = hangar.suit().expect("a suit").loadout();
+    for near in [60.0, 200.0] {
+        let runs = (1..=32).map(|s| sortie(s, &suit, Hands::Looking(near), 150));
+        let mut lived: Vec<u32> =
+            runs.map(|r| r.lost.unwrap_or(150) - r.met.expect("they get there")).collect();
+        lived.sort_unstable();
+        println!("looking from {near} m, s: {lived:?}");
+        assert!(lived[2] >= 60, "from {near} m: {lived:?}");
+    }
 }

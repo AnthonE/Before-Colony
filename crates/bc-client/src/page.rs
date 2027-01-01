@@ -95,6 +95,9 @@ pub struct Ui {
     pub retry_in: u32,
     toast_seq: u32,
     toast: String,
+    /// Those waiting their turn, and when the one up came ([`TOAST_SECS`]).
+    toasts: std::collections::VecDeque<String>,
+    toast_at: f64,
     /// Survival rules: where the pilot is (`hangar`, `space`, `base`, `town`, or empty: arcade, or not
     /// yet told), and whether they're walking about (no sequence going on).
     pub place: &'static str,
@@ -114,10 +117,13 @@ pub struct Ui {
     news: String,
     /// Whether the news is bad (a suit lost).
     news_bad: bool,
+    /// Whether it's only the colony's word ([`Ui::word`]).
+    news_aside: bool,
     /// A sortie's payout sheet (`bc_econ::debrief`): its lines, what and credits, and its net.
     debrief_seq: u32,
     debrief: Vec<(String, i64)>,
     debrief_net: i64,
+    debrief_at: f64,
     /// The colony radio's line is open: the pilot is typing (no keys reach the suit).
     pub chat: bool,
     /// The page's report composer (F7) is up: the pilot is typing (no keys reach the suit). The
@@ -129,6 +135,11 @@ pub struct Ui {
     /// Proximity voice's corner (`voice.rs`): none while there's nothing to show.
     pub voice: Option<bc_client_core::page::VoiceView>,
 }
+
+/// How long a toast is up before the next may take its place, s (the page lets the last one stay a
+/// little longer), and how many may wait.
+const TOAST_SECS: f64 = 1.7;
+const TOASTS_WAITING: usize = 2;
 
 impl Ui {
     pub fn playing(&self) -> bool {
@@ -153,9 +164,28 @@ impl Ui {
     }
 
     /// A short message at the top of the screen.
+    /// (One that comes while another's only just up waits for it to be read: a fare's pay went
+    /// unseen under `OBJECTIVE DONE`.)
     pub fn toast(&mut self, text: impl Into<String>) {
-        self.toast_seq += 1;
-        self.toast = text.into();
+        let text = text.into();
+        if self.toasts.back().is_some_and(|last| *last == text) {
+            return;
+        }
+        self.toasts.push_back(text);
+        // (Never far behind what's happening.)
+        if self.toasts.len() > TOASTS_WAITING {
+            self.toasts.pop_front();
+        }
+    }
+
+    /// The next toast, once the one up has had its time.
+    fn next_toast(&mut self, now: f64) {
+        if now - self.toast_at >= TOAST_SECS
+            && let Some(text) = self.toasts.pop_front()
+        {
+            self.toast_seq += 1;
+            (self.toast, self.toast_at) = (text, now);
+        }
     }
 
     /// A sortie's news, large, in the middle of the screen (`bad`: in red).
@@ -163,6 +193,13 @@ impl Ui {
         self.news_seq += 1;
         self.news = text.into();
         self.news_bad = bad;
+        self.news_aside = false;
+    }
+
+    /// The colony's word, which isn't about what the pilot's just done: smaller, and out of the way.
+    pub fn word(&mut self, text: impl Into<String>) {
+        self.news(text, false);
+        self.news_aside = true;
     }
 
     /// A sortie's payout sheet, under its news for a while.
@@ -170,6 +207,12 @@ impl Ui {
         self.debrief_seq += 1;
         self.debrief = d.lines.iter().map(|l| (l.what.clone(), l.cr)).collect();
         self.debrief_net = d.net();
+        self.debrief_at = now_s();
+    }
+
+    /// Whether a sortie's sheet is up (as long as the page shows it, `web/ui.js`).
+    pub fn debriefing(&self) -> bool {
+        !self.debrief.is_empty() && now_s() - self.debrief_at < 12.0
     }
 
     /// The terminal open, if one is.
@@ -301,6 +344,7 @@ fn view_of(ui: &Ui) -> View {
         news_seq: ui.news_seq,
         news: ui.news.clone(),
         news_bad: ui.news_bad,
+        news_aside: ui.news_aside,
         debrief_seq: ui.debrief_seq,
         debrief: ui.debrief.clone(),
         debrief_net: ui.debrief_net,
@@ -321,7 +365,7 @@ pub fn call_ui(method: &str, arg: &JsValue) {
 
 /// Last thing each frame: tells the page what changed. Sends everything again if the page (its
 /// script loads alongside the game) wasn't ready the first time.
-pub fn publish_view(ui: Res<Ui>, mut last: Local<Option<View>>, mut ready: Local<bool>) {
+pub fn publish_view(mut ui: ResMut<Ui>, mut last: Local<Option<View>>, mut ready: Local<bool>) {
     if !*ready {
         let Some(w) = web_sys::window() else { return };
         if get(&get(&w, "bcUi"), "update").is_undefined() {
@@ -329,6 +373,9 @@ pub fn publish_view(ui: Res<Ui>, mut last: Local<Option<View>>, mut ready: Local
         }
         *ready = true;
         *last = None;
+    }
+    if !ui.toasts.is_empty() {
+        ui.next_toast(now_s());
     }
     let view = view_of(&ui);
     if last.as_ref() != Some(&view) {

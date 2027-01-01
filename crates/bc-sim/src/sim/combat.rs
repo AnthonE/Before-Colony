@@ -599,6 +599,10 @@ impl Sim {
         self.suits.doom[j] = super::Doom::NONE;
         self.suits.stats[j].deaths += 1;
         let k = usize::from(killer);
+        // (A scout its own pilot downs is the one they came for.)
+        if self.suits.ai[j].quarry.is_some_and(|q| q.idx() == k) {
+            self.suits.ai[j].owed = false;
+        }
         if k < self.suits.cap && k != j {
             self.suits.stats[k].kills += 1;
             // Survival: the colony pays for every drone a pilot brings down.

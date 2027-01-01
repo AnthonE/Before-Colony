@@ -53,6 +53,8 @@ pub struct AiState {
     pub only: u16,
     /// The pilot's suit a scout was put at its post for (`sim::scouts`); a patrol's drone has none.
     pub quarry: Option<crate::handle::SuitId>,
+    /// A scout's pilot is owed another if somebody else downs this one.
+    pub owed: bool,
 }
 
 impl Default for AiState {
@@ -76,6 +78,7 @@ impl Default for AiState {
             fire_at: 0,
             only: NO_SLOT,
             quarry: None,
+            owed: false,
         }
     }
 }
@@ -87,6 +90,8 @@ pub struct DroneProfile {
     pub preferred_range: f32,
     /// Aim error, radians (1σ-ish).
     pub aim_error: f32,
+    /// At least this far off at the target's distance, m: an angle alone can't miss from close up.
+    pub wide: f32,
     /// Only fire when the target is within this fraction of weapon range.
     pub fire_range_frac: f32,
     /// Seconds between strafe reversals: min + random span.
@@ -104,6 +109,7 @@ pub struct DroneProfile {
 pub const DRONE: DroneProfile = DroneProfile {
     preferred_range: 1_600.0,
     aim_error: 0.0025,
+    wide: 0.0,
     fire_range_frac: 0.8,
     strafe_min_s: 2.0,
     strafe_span_s: 3.0,
@@ -113,10 +119,11 @@ pub const DRONE: DroneProfile = DroneProfile {
 };
 
 /// The scout a new pilot meets first (`sim::scouts`): close enough in to be seen and cut, a poor
-/// shot, and slow to change its mind.
+/// shot however close they come, and slow to change its mind.
 pub const SCOUT: DroneProfile = DroneProfile {
     preferred_range: 600.0,
     aim_error: 0.03,
+    wide: 14.0,
     fire_range_frac: 0.25,
     strafe_min_s: 3.0,
     strafe_span_s: 3.0,
@@ -129,6 +136,7 @@ pub const SCOUT: DroneProfile = DroneProfile {
 pub const SEIZED: DroneProfile = DroneProfile {
     preferred_range: 700.0,
     aim_error: 0.0008,
+    wide: 0.0,
     fire_range_frac: 0.9,
     strafe_min_s: 1.0,
     strafe_span_s: 1.0,
@@ -142,6 +150,7 @@ pub const SEIZED: DroneProfile = DroneProfile {
 pub const PILOT: DroneProfile = DroneProfile {
     preferred_range: 1_200.0,
     aim_error: 0.0015,
+    wide: 0.0,
     fire_range_frac: 0.85,
     strafe_min_s: 1.5,
     strafe_span_s: 2.0,
@@ -275,7 +284,8 @@ pub fn think(p: &Perception, ai: &mut AiState, tick: u32, profile: &DroneProfile
         ai.strafe_flip_at =
             tick + crate::config::secs(profile.strafe_min_s + rng.next_f32() * profile.strafe_span_s);
     }
-    ai.aim_noise = Vec3::new(rng.signed(), rng.signed(), rng.signed()) * profile.aim_error;
+    let wide = best.map_or(0.0, |(t, _)| profile.wide / t.dist.max(1.0));
+    ai.aim_noise = Vec3::new(rng.signed(), rng.signed(), rng.signed()) * profile.aim_error.max(wide);
 }
 
 /// Produces this tick's control command.

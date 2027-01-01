@@ -108,7 +108,7 @@ test("a new pilot wakes in the town, walks it, drives a car off, rides up to the
   // Awake on the floor of Hub Gate's square, by its lift, told where their suit is, the cab to take
   // marked; the town drawn round them, its people and its traffic about.
   let s = await awake(page, "Tester");
-  await expect(page.locator("#news")).toContainText("UP THE SPOKE'S LIFT", { timeout: 30_000 });
+  await expect(page.locator("#news")).toContainText("IN YOUR BAY UP THE SPOKE", { timeout: 30_000 });
   const [x0, , h0] = townFeet(s);
   expect(x0).toBeLessThan(-48);
   expect(x0).toBeGreaterThan(-52);

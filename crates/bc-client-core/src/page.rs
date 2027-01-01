@@ -98,6 +98,8 @@ pub struct View {
     pub news_seq: u32,
     pub news: String,
     pub news_bad: bool,
+    /// Only the colony's word, not the pilot's own news: smaller, out of the way.
+    pub news_aside: bool,
     /// A sortie's payout sheet (`bc_econ::debrief`): its lines, what and credits, and its net.
     pub debrief_seq: u32,
     pub debrief: Vec<(String, i64)>,

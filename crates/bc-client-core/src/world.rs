@@ -149,6 +149,8 @@ pub enum FeedLine {
         killer: u16,
         /// What struck the breaching blow (`None`: no blow did).
         weapon: Option<WeaponKind>,
+        /// The killer's name and the victim's, as it happened: a suit gone has none.
+        names: [String; 2],
     },
     Seizure {
         tick: u32,
@@ -857,7 +859,8 @@ impl World {
                     self.my_loss_by =
                         (killer != NO_SLOT && killer != victim).then(|| (self.name_of(killer), weapon));
                 }
-                self.push_feed(FeedLine::Kill { tick, victim, killer, weapon });
+                let names = [self.name_of(killer), self.name_of(victim)];
+                self.push_feed(FeedLine::Kill { tick, victim, killer, weapon, names });
             }
             Event::Clash { id, tick, a, b } => {
                 if self.first_time(id) {

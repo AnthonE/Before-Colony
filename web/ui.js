@@ -738,17 +738,18 @@
     }
   }
 
-  // A line that starts with its key ("E  FABRICATOR", "SPACE  SKIP"): the key drawn as a cap, then
-  // what it does. Anything else as it is. Its text is the same either way.
+  // What a key does, and another ("E  FABRICATOR", "E  GET OUT · F  TAKE THEM"): each key drawn as a
+  // cap, then what it does. Anything else as it is. Its text is the same either way.
   function keyed(el, line) {
-    const m = /^([A-Z0-9]{1,5})  (.+)$/.exec(line);
-    if (!m) {
-      el.textContent = line;
-      return;
-    }
-    const key = document.createElement("kbd");
-    key.textContent = m[1];
-    el.replaceChildren(key, "  " + m[2]);
+    if (el.dataset.line === line) return;
+    el.dataset.line = line;
+    const bits = line.split(" · ").flatMap((part, k) => {
+      const m = /^([A-Z0-9]{1,5})  (.+)$/.exec(part);
+      const key = m && document.createElement("kbd");
+      if (m) key.textContent = m[1];
+      return [k ? " · " : "", ...(m ? [key, "  " + m[2]] : [part])];
+    });
+    el.replaceChildren(...bits);
   }
 
   // Proximity voice's corner: you on the air (or why you can't be), and who's talking near you
@@ -1095,12 +1096,14 @@
       watchBoard(false);
     }
     // A sortie's news.
+    $("news").classList.toggle("afoot", !!v.onFoot);
     if (v.newsSeq !== newsSeq) {
       newsSeq = v.newsSeq;
       if (v.news) {
         const n = $("news");
         n.textContent = v.news;
         n.classList.toggle("bad", !!v.newsBad);
+        n.classList.toggle("aside", !!v.newsAside);
         show(n, true);
         clearTimeout(newsTimer);
         // (Long enough to read: a long line, such as the arrival's, stays longer.)
