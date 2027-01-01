@@ -30,6 +30,10 @@ use bc_sim::content::systems::{DAMAGED, FAILED, OK};
 /// The Charter Board advances a pilot who has lost everything a worn suit at most this often, s
 /// ([`Hangar::reissue`]).
 pub const REISSUE_EVERY_SECS: u64 = 30 * 60;
+/// The first few come with the rifle on them, and a pilot who has yet to down a drone doesn't wait
+/// for those: a new pilot who loses a fight goes straight out again. (A few, as a suit left out there
+/// is salvage for whoever finds it.)
+pub const FIRST_ADVANCES: u8 = 3;
 
 /// A part towed home loose (it was shot off) comes back this worn, %.
 pub const SALVAGED_LIMB: u8 = 15;
@@ -83,8 +87,11 @@ pub struct Hangar {
     /// When the Charter Board last advanced this pilot a suit ([`Hangar::reissue`]), unix seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reissued_at: Option<u64>,
+    /// How many suits it has advanced them, as far as [`FIRST_ADVANCES`].
+    #[serde(default, skip_serializing_if = "no_advances")]
+    pub advances: u8,
     /// They've downed a drone and been paid for it. Until then the scout off the dock is theirs to
-    /// meet as they launch (`bc_sim::sim::scouts`), and a suit advanced comes with a rifle again.
+    /// meet as they launch (`bc_sim::sim::scouts`), and a suit advanced comes with a rifle.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub blooded: bool,
     /// What the Charter Board paid for the sortie under way (a patrol flown, an ace's bounty), for
@@ -104,6 +111,10 @@ pub struct Hangar {
 }
 
 fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+fn no_advances(n: &u8) -> bool {
     *n == 0
 }
 
@@ -175,31 +186,49 @@ impl Hangar {
         Self { credits: 2_000, stores, bay: Bay::Docked { suit: worn_argo() }, ..Self::default() }
     }
 
+    /// Whether the next suit advanced is one of a new pilot's first few ([`Hangar::reissue`]): theirs at
+    /// once, whatever else is on its way.
+    pub fn newcomer(&self) -> bool {
+        !self.blooded && self.advances < FIRST_ADVANCES
+    }
+
     /// A floor under loss: a pilot with no suit in the bay, no torso in the stores to build one on,
     /// and less than a torso's worth in credits, stores and parts (at the colony's values) is
     /// advanced a worn Argo by the Charter Board, as on the day they arrived: at most once every
-    /// [`REISSUE_EVERY_SECS`] (`now` is unix seconds). The notice to give them, if it did. Cheap
-    /// to ask again and again (a session asks once a second while the bay stands empty): the
-    /// stores are valued only once the bay is empty and the half hour is up.
+    /// [`REISSUE_EVERY_SECS`] (`now` is unix seconds). A new pilot, who has yet to down a drone, is
+    /// advanced the first few ([`FIRST_ADVANCES`]) whatever they own and without the wait, the rifle
+    /// on them. The notice to give them, if it did. Cheap to ask again and again (a session asks once
+    /// a second while the bay stands empty): the stores are valued only once the bay is empty and the
+    /// half hour is up.
     pub fn reissue(&mut self, now: u64) -> Option<String> {
         let line = FrameId::Argo;
-        if !matches!(self.bay, Bay::Empty) || self.stores.parts().iter().any(|p| p.part == Part::Torso) {
+        if !matches!(self.bay, Bay::Empty) {
             return None;
         }
-        if self.reissued_at.is_some_and(|at| now < at + REISSUE_EVERY_SECS) {
-            return None;
-        }
-        let goods: u64 = self.stores.stock().map(|(item, qty)| worth(item, value(item), qty)).sum();
-        let parts: u64 = self.stores.parts().iter().map(|p| value(p.item())).sum();
-        if self.credits + goods + parts >= value(Item::Part(line, Part::Torso)) {
-            return None;
+        let first = self.advances < FIRST_ADVANCES;
+        if !self.newcomer() {
+            if self.stores.parts().iter().any(|p| p.part == Part::Torso) {
+                return None;
+            }
+            if self.reissued_at.is_some_and(|at| now < at + REISSUE_EVERY_SECS) {
+                return None;
+            }
+            let goods: u64 = self.stores.stock().map(|(item, qty)| worth(item, value(item), qty)).sum();
+            let parts: u64 = self.stores.parts().iter().map(|p| value(p.item())).sum();
+            if self.credits + goods + parts >= value(Item::Part(line, Part::Torso)) {
+                return None;
+            }
         }
         self.bay = Bay::Docked { suit: worn_argo() };
-        if !self.blooded {
+        let rifle = first || !self.blooded;
+        if rifle {
             self.stores.add(FIRST_RIFLE, 1);
+            let _ = self.fit(FIRST_RIFLE);
         }
         self.reissued_at = Some(now);
-        Some(format!("THE CHARTER BOARD ADVANCES YOU A WORN {}", frame_name(line).to_uppercase()))
+        self.advances = self.advances.saturating_add(1).min(FIRST_ADVANCES);
+        let on = if rifle { ", ITS RIFLE ON" } else { "" };
+        Some(format!("THE CHARTER BOARD ADVANCES YOU A WORN {}{on}", frame_name(line).to_uppercase()))
     }
 
     /// The suit standing in the bay.
@@ -831,7 +860,10 @@ impl Hangar {
             _ => None,
         };
         self.trim = None;
-        let mut debrief = Debrief::lost(out.as_ref(), bounty);
+        // (A new pilot's is the Board's own, and it stands them another: what it was worth isn't theirs
+        // to lose, and reads like a debt.)
+        let theirs = !self.newcomer();
+        let mut debrief = Debrief::lost(out.as_ref().filter(|_| theirs), bounty);
         self.first_drone(bounty, 0);
         self.drain_sortie_pay(&mut debrief);
         self.credits += u64::from(bounty);
@@ -1146,7 +1178,7 @@ mod tests {
     #[test]
     fn the_charter_board_advances_a_worn_argo_to_a_pilot_who_lost_everything() {
         let t0 = 1_800_000_000;
-        let mut h = Hangar::starter();
+        let mut h = Hangar { blooded: true, advances: FIRST_ADVANCES, ..Hangar::starter() };
         assert_eq!(h.reissue(t0), None, "a suit stands in the bay");
         let _ = h.launch().unwrap();
         assert_eq!(h.reissue(t0), None, "it's out there");
@@ -1161,7 +1193,7 @@ mod tests {
         let note = h.reissue(t0).expect("reissued");
         assert!(note.contains("ADVANCES YOU A WORN"), "{note}");
         assert_eq!(h.suit(), Hangar::starter().suit(), "the suit an Arrival gets");
-        assert_eq!(h.reissued_at, Some(t0));
+        assert_eq!((h.reissued_at, h.advances), (Some(t0), FIRST_ADVANCES));
         // Lost again within the half hour: nothing; after it, another.
         let _ = h.launch();
         h.lost(0);
@@ -1180,12 +1212,37 @@ mod tests {
         assert_eq!(serde_json::from_str::<Hangar>(&old).unwrap().reissued_at, None);
     }
 
+    /// A new pilot who loses their first fights goes straight out again: another Argo each time, its
+    /// rifle on it, whatever the tugs brought home of the last; and no sheet to say what it was worth.
+    /// After a few they wait the half hour, like anyone.
+    #[test]
+    fn a_new_pilot_who_loses_goes_straight_out_again() {
+        let t0 = 1_800_000_000;
+        let mut h = Hangar::starter();
+        for n in 1..=FIRST_ADVANCES {
+            let _ = h.launch().unwrap();
+            assert_eq!(h.lost_debriefed(0), ("SUIT LOST".into(), Debrief::default()), "loss {n}");
+            h.stores.add_part(PartUnit { condition: 30, ..PartUnit::new(FrameId::Argo, Part::Torso) });
+            let note = h.reissue(t0 + u64::from(n)).expect("another, at once");
+            assert!(note.ends_with("A WORN ARGO, ITS RIFLE ON"), "{note}");
+            let suit = h.suit().expect("a suit");
+            assert!((0..3).all(|m| suit.weapon_on(m).is_none() || suit.mounts[m]), "armed");
+        }
+        let _ = h.launch().unwrap();
+        let (_, sheet) = h.lost_debriefed(0);
+        assert!(sheet.lines.iter().any(|l| l.what == "THE SUIT"), "{sheet:?}");
+        assert_eq!(h.reissue(t0 + 60), None);
+        let _ = std::mem::take(&mut h.stores);
+        assert!(h.reissue(t0 + 60 + REISSUE_EVERY_SECS).is_some());
+    }
+
     /// Asked once a second while the bay stands empty (as a session asks), the advance comes the
     /// moment the half hour is up, and asking before then changes nothing.
     #[test]
     fn asked_every_second_the_advance_comes_when_the_half_hour_is_up() {
         let t0 = 1_800_000_000;
-        let mut h = Hangar { reissued_at: Some(t0), ..Hangar::default() };
+        let vet = Hangar { blooded: true, advances: FIRST_ADVANCES, ..Hangar::default() };
+        let mut h = Hangar { reissued_at: Some(t0), ..vet };
         let due = t0 + REISSUE_EVERY_SECS;
         for now in t0..due {
             assert_eq!(h.reissue(now), None, "{} s early", due - now);

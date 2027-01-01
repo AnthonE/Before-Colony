@@ -315,6 +315,9 @@ fn ruin(dir: &std::path::Path) -> anyhow::Result<()> {
     h["bay"] = serde_json::json!({ "state": "empty" });
     h["credits"] = 0.into();
     h["stores"] = serde_json::to_value(bc_econ::Stores::default())?;
+    // No new pilot, advanced the first few without a wait.
+    h["blooded"] = true.into();
+    h["advances"] = bc_econ::hangar::FIRST_ADVANCES.into();
     std::fs::write(&file, serde_json::to_vec(&rec)?)?;
     Ok(())
 }
@@ -415,7 +418,8 @@ async fn a_broke_pilot_is_advanced_a_argo_the_moment_the_half_hour_is_up() -> an
 
 /// Ejecting (`docs/DESIGN.md`, "Doom and ejecting"): a pilot who gets out of their suit loses it,
 /// and hears so; if they leave before the colony's tugs reach the wreck, it's towed in at once,
-/// and what's on it (its whole torso included: it wasn't doomed) waits in their stores next time.
+/// and what's on it (its whole torso included: it wasn't doomed) waits in their stores next time. A
+/// new pilot isn't charged for it, nor left waiting for the tugs: another stands in their bay, armed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_pilot_who_ejects_has_the_wreck_towed_home() -> anyhow::Result<()> {
     let dir = std::env::temp_dir().join(format!("bc-hangar-eject-{}", std::process::id()));
@@ -433,11 +437,13 @@ async fn a_pilot_who_ejects_has_the_wreck_towed_home() -> anyhow::Result<()> {
     b.wait_until(10.0, "the loss", |c| c.hangar.sorties.iter().any(|s| s.0 == Outcome::Lost)).await?;
     let (_, text) = b.core.hangar.sorties.last().cloned().unwrap();
     assert!(text.contains("YOU EJECTED"), "{text}");
-    // Its debrief writes the suit off (the tugs' haul comes later, as news).
     let debrief = b.core.hangar.last_debrief.clone().expect("a debrief");
-    assert!(debrief.lines.iter().any(|l| l.what == "THE SUIT" && l.cr < 0), "{debrief:?}");
-    b.wait_until(10.0, "back in the hangar", |c| c.hangar.in_hangar()).await?;
-    assert!(docked(&b).is_none(), "the suit is gone");
+    assert!(debrief.lines.is_empty(), "{debrief:?}");
+    b.wait_until(10.0, "back in the hangar, another suit there", |c| {
+        c.hangar.in_hangar() && c.hangar.armed()
+    })
+    .await?;
+    assert!(docked(&b).is_some_and(|s| s.line == FrameId::Argo));
     // Gone before the tugs get there: the wreck comes in now.
     b.close().await;
     tokio::time::sleep(Duration::from_millis(500)).await;

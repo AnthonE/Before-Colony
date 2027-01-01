@@ -3,7 +3,7 @@
 
 use bc_proto::buttons::{FLIGHT_ASSIST, GRIP};
 use bc_proto::events::Event;
-use bc_proto::{Faction, FrameId, InputCmd, PilotKind};
+use bc_proto::{Faction, FrameId, InputCmd, Part, PilotKind, WeaponKind};
 use bc_sim::math::look_rotation;
 use bc_sim::{Sim, SimConfig};
 use glam::Vec3;
@@ -120,6 +120,7 @@ fn a_drone_run_dry_at_the_sector_edge_refuels_and_comes_back() {
 #[test]
 fn a_new_pilots_scout_keeps_its_post_and_goes_with_their_suit() {
     use bc_sim::content::salvage::{DOCK_CENTER, DOCK_RADIUS};
+    use bc_sim::handle::{Handle, SuitId};
     use bc_sim::sim::scouts::{WARY, post};
     for slot in 0..16 {
         let out = (post(slot) - DOCK_CENTER).length();
@@ -153,6 +154,34 @@ fn a_new_pilots_scout_keeps_its_post_and_goes_with_their_suit() {
         sim.step();
     }
     assert!(!sim.suits.valid(scout), "it stayed after its pilot had gone");
+    // Downed by somebody else, another takes its place, at the same post; by its own pilot, none does.
+    let mut sim = Sim::new(SimConfig { target_drones: 1, field_rocks: 0, ..SimConfig::default() });
+    let me = sim.launch_from(FrameId::Argo, Faction::Colonies, PilotKind::Human, &full, 7).unwrap();
+    let friend = sim
+        .spawn_at(
+            FrameId::Argo,
+            Faction::Colonies,
+            PilotKind::Human,
+            Vec3::splat(9_000.0),
+            glam::Quat::IDENTITY,
+        )
+        .unwrap();
+    let mut scout = sim.field_scout(me).unwrap();
+    for (shooter, replaced) in [(friend, true), (friend, true), (me, false)] {
+        sim.strike(scout.idx(), Part::Torso, 1e6, shooter.idx(), WeaponKind::BeamRifle);
+        for _ in 0..8 * 30 {
+            sim.set_input(me, ride);
+            sim.step();
+        }
+        assert!(!sim.suits.valid(scout), "downed and cleared away");
+        let next = (0..sim.suits.cap).find(|&i| sim.suits.used.get(i) && sim.is_scout(i));
+        assert_eq!(next.is_some(), replaced);
+        if let Some(i) = next {
+            assert_eq!(sim.suits.ai[i].quarry, Some(me));
+            assert!((sim.suits.flight[i].pos - post(me.idx())).length() < 1_600.0);
+            scout = SuitId(Handle { idx: i as u16, generation: sim.suits.generation[i] });
+        }
+    }
     // A sector without drones has no scouts.
     let mut quiet = Sim::new(SimConfig { target_drones: 0, field_rocks: 0, ..SimConfig::default() });
     let me = quiet.launch_from(FrameId::Argo, Faction::Colonies, PilotKind::Human, &full, 7).unwrap();

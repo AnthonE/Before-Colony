@@ -7,7 +7,8 @@
 //! circles its post until its pilot comes within [`WARY`] of it, and leaves everyone else alone
 //! unless somebody hurts it (so new pilots out together each have one to fight, not each other's too);
 //! fights closer in than a patrol's drone and shoots worse ([`SCOUT`](crate::ai::SCOUT)); and goes
-//! when its pilot's suit does. It's no part of the patrols: they neither count it nor give it orders.
+//! when its pilot's suit does. Downed by somebody else, another takes its place: without one, the
+//! nearest drone is a patrol's. It's no part of the patrols: they neither count it nor give it orders.
 
 use bc_proto::{Faction, FrameId, NO_SLOT, Part, PilotKind};
 use glam::Vec3;
@@ -51,6 +52,7 @@ impl Sim {
         ai.quarry = Some(id);
         ai.only = id.idx() as u16;
         ai.leash = WARY;
+        ai.owed = true;
         Some(scout)
     }
 
@@ -59,8 +61,8 @@ impl Sim {
         self.suits.pilot[i] == PilotKind::Drone && self.suits.ai[i].quarry.is_some()
     }
 
-    /// Every second: a scout that's been hurt goes after whoever is about, and one whose pilot's
-    /// suit is gone (docked, lost and cleared away) goes too.
+    /// Every second: a scout that's been hurt goes after whoever is about, one whose pilot's suit is
+    /// gone (docked, lost and cleared away) goes too, and one somebody else downed is replaced.
     pub(super) fn scout_step(&mut self) {
         for i in 0..self.suits.cap {
             if !self.suits.used.get(i) || !self.is_scout(i) {
@@ -69,6 +71,13 @@ impl Sim {
             let gone = self.suits.ai[i].quarry.is_none_or(|q| !self.suits.valid(q));
             if gone && self.suits.alive.get(i) {
                 self.suits.release(i);
+                continue;
+            }
+            if !self.suits.alive.get(i) {
+                let owed = core::mem::take(&mut self.suits.ai[i].owed);
+                if let Some(q) = self.suits.ai[i].quarry.filter(|q| owed && self.suits.alive.get(q.idx())) {
+                    let _ = self.field_scout(q);
+                }
                 continue;
             }
             let whole = frame(self.suits.frame[i]).part_hp;

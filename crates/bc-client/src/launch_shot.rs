@@ -109,10 +109,7 @@ pub fn begin_launch_shot(
     let p = bay_pose(bay, tick.floor() as u32, tick.fract() as f32);
     let (ahead, side, up) = (p.rot * -Vec3::X, p.rot * Vec3::Z, p.rot * -Vec3::Y);
     *shot = LaunchShot { since: Some(now), bay, ahead, side, up, count: shot.count + 1, ..default() };
-    ui.news(
-        format!("BAY {bay:02} · OUT OF ITS DOOR · HOME: AT REST IN THE DOCK'S RING OFF THE HUB'S MOUTH"),
-        false,
-    );
+    ui.news(format!("BAY {bay:02} · YOU'RE CLEAR OF THE DOOR"), false);
 }
 
 /// While the shot is on, the camera: placed round the suit as drawn, looking back at it (the door

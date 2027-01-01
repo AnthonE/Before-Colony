@@ -54,6 +54,10 @@ pub struct ObjectiveState {
     pub foot_mark: Option<String>,
     /// What the objectives were checked against.
     input: ObjectiveInput,
+    /// How to do it is up to read.
+    pub how_up: bool,
+    /// Where the objective's ◆ is drawn, flying: nothing else there needs a name.
+    pub marked: Option<Vec3>,
 }
 
 impl ObjectiveState {
@@ -92,7 +96,8 @@ pub fn setup_objectives(mut commands: Commands, font: Res<UiFont>) {
                 padding: UiRect::axes(Val::Px(x), Val::Px(y)),
                 ..default()
             },
-            BackgroundColor(PLATE),
+            // (Darker than the sight's: over the bay's yellow rails and pale walls.)
+            BackgroundColor(PLATE.with_alpha(0.93)),
         )
     };
     let line = |which, size, color| (which, words(Placed::Sight, f.text(size), size, color, Justify::Center));
@@ -121,7 +126,7 @@ pub fn setup_objectives(mut commands: Commands, font: Res<UiFont>) {
                 p.spawn(line(ObjectiveText::Far, 19.0, WHITE));
             });
             p.spawn((ObjectiveHow, plate(0.0, 12.0, 5.0))).with_children(|p| {
-                p.spawn(line(ObjectiveText::How, 14.0, WHITE))
+                p.spawn(line(ObjectiveText::How, 16.0, WHITE))
                     .insert(TextLayout::new(Justify::Center, LineBreak::WordBoundary));
             });
         });
@@ -200,7 +205,11 @@ pub fn update_objectives(
         ResMut<crate::instruments::Readings>,
         Res<crate::sight::FocusAt>,
     ),
-    mut since: Local<(Option<(Objective, Here)>, f64)>,
+    (time, hints, mut since): (
+        Res<Time<Real>>,
+        Res<crate::settings::HintState>,
+        Local<(Option<(Objective, Here)>, f64)>,
+    ),
 ) {
     let g = game.borrow();
     let core = &g.core;
@@ -250,6 +259,7 @@ pub fn update_objectives(
         sales: h.sales,
         standing: h.standing() > 0,
         armed: h.armed(),
+        unarmed: h.unarmed(),
         aces: h.aces_downed() > 0,
         smelting: h.smelting(),
         driving: onfoot.town.as_ref().is_some_and(|t| t.drive.is_some()),
@@ -264,8 +274,14 @@ pub fn update_objectives(
         settings.0.objectives_done = done;
         settings.0.drones_downed = downed;
     }
-    // Say so when one is done.
-    if let Some(o) = Objective::ALL.iter().find(|o| before & o.bit() == 0 && done & o.bit() != 0) {
+    // Say so when one is done (but not that the suit's mended, or they've come up to it, if it was
+    // never to do).
+    let news = |o: &&Objective| {
+        before & o.bit() == 0
+            && done & o.bit() != 0
+            && (!matches!(o, Objective::Mend | Objective::UpToYourSuit) || state.current == Some(**o))
+    };
+    if let Some(o) = Objective::ALL.iter().find(news) {
         ui.toast(format!("OBJECTIVE DONE · {}", o.title(survival)));
     }
     let from = view.map_or(Vec3::ZERO, |v| v.pos);
@@ -284,7 +300,9 @@ pub fn update_objectives(
                 town_foot::cab_mark(at, &town_cars.taken)
             }
             (None, Some(Objective::CarryAFare)) => t.hailing.first().map(|(r, _)| town_foot::rider_mark(r)),
-            (None, Some(Objective::UpToYourSuit)) => Some(town_foot::lift_mark(at, None)),
+            (None, Some(Objective::UpToYourSuit)) => {
+                Some(town_foot::Mark { name: "LIFT TO YOUR BAY".into(), ..town_foot::lift_mark(at, None) })
+            }
             _ => None,
         }?;
         let (p, far) = town_foot::mark_seen(&mark, at, town_at.s);
@@ -318,6 +336,7 @@ pub fn update_objectives(
     for mut v in &mut panel {
         v.set_if_neq(want);
     }
+    state.how_up = false;
     if let Some(o) = current {
         let progress =
             o.progress(&input, downed).map_or(String::new(), |(a, b)| format!("   {a}/{b}{}", unit(o)));
@@ -326,11 +345,17 @@ pub fn update_objectives(
         if since.0 != Some((o, here)) {
             *since = (Some((o, here)), now);
         }
+        // (How to walk or fly at all comes first, and this waits for it.)
+        let hinted = hints.first_up(&ui);
+        if hinted {
+            since.1 += time.delta_secs_f64();
+        }
         let title = format!("{}{progress}", o.title(survival));
         let far = far.map_or(String::new(), km);
         let secs = if afoot { HOW_ON_FOOT_SECS } else { HOW_SECS };
         // (From where the pilot is: the way there first.)
-        let words = if now - since.1 < secs { o.how_from(survival, here) } else { String::new() };
+        let words = if now - since.1 < secs && !hinted { o.how_from(survival, here) } else { String::new() };
+        state.how_up = shown && !words.is_empty();
         if shown && !afoot {
             readings.goal = bc_client_core::instruments::Goal { title, far, how: words };
         } else if shown {
@@ -358,6 +383,7 @@ pub fn update_objectives(
     }
 
     // The waypoint in the world: on its point, or at the edge of the view toward it.
+    state.marked = None;
     let Ok((mut node, mut vis)) = marker.single_mut() else { return };
     let point = state.waypoint.clone().map(|(p, name)| (p, name, p.distance(from))).or(mark);
     // (A fare aboard is led on to their square with the objectives done, too.)
@@ -393,6 +419,7 @@ pub fn update_objectives(
     {
         l.0 = words;
     }
+    state.marked = (!afoot).then_some(p);
     vis.set_if_neq(Visibility::Inherited);
 }
 

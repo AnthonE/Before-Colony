@@ -279,7 +279,8 @@ async fn push_fed(sector: &SectorShared, slot: u16, fed: Option<Fed>) {
 pub const ARRIVAL: &str = "ARRIVAL REGISTERED · THE CHARTER BOARD ADVANCES YOU 2,000 CR, AN ARGO AND A BEAM RIFLE FOR IT · WELCOME TO THE FIRST COLONY";
 
 /// And the first time they wake in the ring's town (`config::Start::Town`).
-pub const ARRIVAL_IN_TOWN: &str = "ARRIVAL REGISTERED · THE CHARTER BOARD ADVANCES YOU 2,000 CR, AN ARGO AND A BEAM RIFLE FOR IT · THEY'RE IN YOUR BAY, UP THE SPOKE'S LIFT";
+pub const ARRIVAL_IN_TOWN: &str =
+    "ARRIVAL REGISTERED · THE CHARTER BOARD ADVANCES YOU 2,000 CR AND AN ARGO, IN YOUR BAY UP THE SPOKE";
 
 impl Session<'_> {
     /// The roster's mark for the Pill.
@@ -2087,12 +2088,13 @@ impl Session<'_> {
         let cleared = |slot: u16| self.game.sector.slots[slot as usize].state() == SlotState::Free;
         if self.lost && self.slot().is_none_or(cleared) {
             // The wreck is gone: the pilot is back in the hangar (and, lost everything, advanced
-            // another suit, unless the tugs are still bringing their own wreck home).
+            // another suit, unless the tugs are still bringing their own wreck home: a new pilot
+            // doesn't wait for those).
             self.lost = false;
             self.unseat();
             self.place = Place::Hangar;
             self.send_place().await?;
-            if !self.towing {
+            if !self.towing || self.hangar.newcomer() {
                 self.advance().await?;
             }
             self.send_hangar().await?;

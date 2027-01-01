@@ -656,7 +656,7 @@ b.failed { color: var(--bad); font-weight: 400; }
   background: var(--glass);
 }
 /* (Under the objective's line and how to do it, over the sight.) */
-.toast { top: 23vh; max-width: calc(100vw - 32px); padding: var(--s2) var(--s4); font-size: 1.12rem; white-space: nowrap; }
+.toast { top: 26.5vh; max-width: calc(100vw - 32px); padding: var(--s2) var(--s4); font-size: 1.12rem; white-space: nowrap; }
 /* Under the suit's objective and how to do it, across the top. */
 .hint { top: 16.5vh; max-width: min(52rem, calc(100vw - 32px)); padding: var(--s3) var(--s4); font-size: 1.12rem; line-height: 1.45; box-shadow: inset 3px 0 0 var(--amber); }
 /* What's used where the pilot stands: its key as a cap (ui.js), then what it does. */
@@ -724,6 +724,9 @@ b.failed { color: var(--bad); font-weight: 400; }
   pointer-events: none;
 }
 .news.bad { color: var(--bad); }
+/* The colony's word: smaller; on foot under the middle of the view, clear of what the pilot's looking at. */
+.news.aside { max-width: min(52rem, calc(100vw - 32px)); padding: var(--s3) var(--s4); font-size: 1.2rem; letter-spacing: var(--track); }
+.news.aside.afoot { top: auto; bottom: 20%; }
 .debrief { position: fixed; left: 50%; top: calc(30% + 7.6rem); transform: translateX(-50%); width: min(30rem, calc(100vw - 32px)); box-sizing: border-box; padding: var(--s4) var(--s5); background: var(--ticks), var(--glass-deep); font-size: 1.15rem; color: var(--white); pointer-events: none; }
 .debrief-title { font-family: var(--label-font); font-weight: 600; font-size: var(--t-small); letter-spacing: var(--track); color: var(--label); margin-bottom: var(--s2); }
 .debrief-lines div, .debrief-net { display: flex; justify-content: space-between; gap: var(--s4); padding: 0.25rem 0; }

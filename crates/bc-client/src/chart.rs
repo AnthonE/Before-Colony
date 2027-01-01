@@ -1119,13 +1119,14 @@ fn clear_course(target: &mut NavTarget, g: &mut crate::net::Game, ui: &mut Ui) {
     g.nav = None;
 }
 
-/// N in flight: the auto-nav on the course set on the chart, or off.
+/// N in flight: the auto-nav on the course set on the chart, or to the objective's ◆ without one, or off.
 pub fn nav_key(
     keys: Res<ButtonInput<KeyCode>>,
     open: Res<MapOpen>,
     indoors: Res<crate::hangar::Indoors>,
     mut ui: ResMut<Ui>,
     mut target: ResMut<NavTarget>,
+    goal: Res<crate::map::ObjectiveState>,
     game: NonSend<GameClient>,
 ) {
     if open.0 || !ui.playing() || ui.panel_open() || indoors.0 || ui.on_foot || !keys.just_pressed(NAV_KEY) {
@@ -1136,7 +1137,7 @@ pub fn nav_key(
         ui.toast("AUTO-NAV OFF");
         return;
     }
-    match target.place {
+    match target.place.or_else(|| goal.current.and_then(|o| o.waypoint().place())) {
         Some(p) => set_course(&mut target, &mut g, &mut ui, p, true),
         None => ui.toast("AUTO-NAV: SET A COURSE ON THE CHART FIRST (M)"),
     }
@@ -2170,6 +2171,7 @@ fn setup_nav_marker(mut commands: Commands, font: Res<UiFont>) {
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn show_course(
     open: Res<MapOpen>,
+    goal: Res<crate::map::ObjectiveState>,
     target: Res<NavTarget>,
     ui: Res<Ui>,
     indoors: Res<crate::hangar::Indoors>,
@@ -2217,7 +2219,11 @@ pub fn show_course(
             .circle(Isometry3d::new(a.point, face), nav::ARRIVE_RANGE, glow(COURSE, 1.8, 0.9))
             .resolution(32);
     }
-    // The ◇: on the end, or at the view's edge toward it.
+    // The ◇: on the end, or at the view's edge toward it; none where the objective's ◆ is already.
+    if goal.marked.is_some_and(|p| p.distance(end) < 120.0) {
+        vis.set_if_neq(Visibility::Hidden);
+        return;
+    }
     let Some(rect) = cam.logical_viewport_rect() else { return };
     let on_screen = cam.world_to_viewport(cam_tf, end).ok().filter(|v| rect.contains(*v));
     let spot = on_screen.unwrap_or_else(|| {

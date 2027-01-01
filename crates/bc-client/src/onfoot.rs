@@ -692,7 +692,7 @@ pub fn drive_onfoot(
         log.push(format!("DEBRIEF · {paid} · NET {:+} CR", d.net()), d.net() >= 0);
     }
     for text in g.core.hangar.news.drain(..) {
-        ui.news(text.clone(), false);
+        ui.word(text.clone());
         log.push(text, true);
     }
 
@@ -1221,7 +1221,7 @@ pub fn drive_onfoot(
                 };
                 town_cars.driving = Some((car, seed));
                 t.take(car);
-                ui.toast("A CAR FROM THE KERB · W/S THROTTLE AND BRAKE · A/D THE WHEEL · SPACE HANDBRAKE · TAB THE VIEW");
+                ui.toast("A CAR FROM THE KERB · TAB THE VIEW");
             } else if let Some(c) = t.jack.take() {
                 // Out of the traffic and theirs: its driver's left standing, and says so (the server's
                 // told: the Watch minds, the more for one of its own).
@@ -1233,7 +1233,7 @@ pub fn drive_onfoot(
                 let car = c.vehicle();
                 town_cars.driving = Some((car, c.car.seed));
                 t.take(car);
-                ui.toast("TAKEN FROM ITS DRIVER · W/S THROTTLE AND BRAKE · A/D THE WHEEL · SPACE HANDBRAKE · TAB THE VIEW");
+                ui.toast("TAKEN FROM ITS DRIVER · TAB THE VIEW");
             }
         }
         // The Watch: what only this screen saw them do, told the server (it holds their heat, up
@@ -1613,6 +1613,8 @@ pub fn drive_onfoot(
                 let kmh = (v.speed.abs() * 3.6).round();
                 let aboard = g.core.hangar.fare.is_some();
                 let near = hailing.first().is_some_and(|(_, d)| *d < town_foot::PULL_UP);
+                // (Told how till they've carried one.)
+                let new = g.core.hangar.fares == 0;
                 let fare = match hail {
                     _ if *fare_there => " · F  SET YOUR FARE DOWN".into(),
                     _ if aboard || !near => String::new(),
@@ -1622,7 +1624,8 @@ pub fn drive_onfoot(
                         let to = bc_sim::colony::town::lift_name(to).to_uppercase();
                         format!(" · F  TAKE {who} TO {to}, {pay} CR")
                     }),
-                    None => " · PULL IN BY THEM AND STOP".into(),
+                    None if new => " · PULL IN BESIDE THEM AND STOP".into(),
+                    None => String::new(),
                 };
                 if v.speed.abs() < TOWN_GET_OUT {
                     format!("{kmh:.0} KM/H · E  GET OUT{fare}")
@@ -1672,11 +1675,9 @@ pub fn drive_onfoot(
         // And the way home: the nearest spoke's lift, once it's out of reach.
         let lift = me.town.as_ref().map_or(String::new(), |t| {
             let yaw = t.drive.map_or(t.walker.yaw, |v| v.yaw);
-            // With a fare aboard, the way to the square they asked for, and what they pay.
-            if let Some((to, pay)) = g.core.hangar.fare {
-                let (far, arrow) = town_foot::way_to_lift(t.feet(), yaw, Some(to));
-                let gate = bc_sim::colony::town::lift_name(to);
-                return format!(" · FARE FOR {gate} {arrow} {:.1} KM · {pay} CR", far / 1_000.0);
+            // With a fare aboard, what they pay (the ◆ leads to the square they asked for).
+            if let Some((_, pay)) = g.core.hangar.fare {
+                return format!(" · FARE {pay} CR");
             }
             match town_foot::way_to_a_lift(t.feet(), yaw) {
                 (far, _) if far < 25.0 => String::new(),

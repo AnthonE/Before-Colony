@@ -108,6 +108,8 @@ pub struct HideMarker(u8, u8);
 
 /// A landmark is named, and its hide spots marked, within this range of its surface (m).
 const LANDMARK_NEAR: f32 = 3_000.0;
+/// Two marks this near each other are of one place, m: one name will do.
+const SAME_SPOT: f32 = 120.0;
 /// The velocity vector is taken relative to a landmark within this range of its surface (m).
 const RELATIVE_NEAR: f32 = 2_000.0;
 /// With the grip armed this close to the colony's hull (m), the HUD says it can't grip there.
@@ -430,7 +432,12 @@ pub fn setup_hud(mut commands: Commands, font: Res<UiFont>, mut panels: ResMut<A
         ))
         .with_children(|p| {
             p.spawn((HudText::Status, label(f, 11.0, LABEL, abs(Some(14.0), None, Some(10.0), None))));
-            p.spawn((HudText::Feed, label(f, 12.0, AMBER, abs(None, Some(14.0), Some(10.0), None))));
+            // (On a plate: over the colony's lit floor it couldn't be read.)
+            p.spawn((
+                HudText::Feed,
+                label(f, 12.0, AMBER, abs(None, Some(14.0), Some(10.0), None)),
+                BackgroundColor(Color::srgba(0.02, 0.03, 0.05, 0.88)),
+            ));
             p.spawn((
                 GrabMarker,
                 ClearOfPanels,
@@ -757,7 +764,7 @@ pub fn update_hud(
     game: NonSend<GameClient>,
     controls: Res<Controls>,
     aim: Res<Aim>,
-    (chase, mut crosshair): (Res<Chase>, ResMut<SightAt>),
+    (chase, goal, mut crosshair): (Res<Chase>, Res<crate::map::ObjectiveState>, ResMut<SightAt>),
     mut texts: Query<(&HudText, &mut Text, &mut TextColor)>,
     mut reticle: Query<
         (&mut Node, &mut Text, &mut TextColor),
@@ -1261,13 +1268,15 @@ pub fn update_hud(
     for line in world.feed.iter().rev().take(6) {
         match *line {
             // With what: the weapon of the blow that breached it (Mecha Royale's kill feed).
-            FeedLine::Kill { victim, killer, weapon, .. } => feed.push_str(&format!(
+            // (Nobody did it: ejected, or flown into something.)
+            FeedLine::Kill { killer: NO_SLOT, ref names, .. } => {
+                feed.push_str(&format!("{} LOST THEIR SUIT\n", names[1]))
+            }
+            FeedLine::Kill { weapon, ref names, .. } => feed.push_str(&format!(
                 "{} > {}{}\n",
-                world.name_of(killer),
-                world.name_of(victim),
-                weapon
-                    .filter(|_| killer != NO_SLOT)
-                    .map_or(String::new(), |w| format!(" · {}", weapon_name(w)))
+                names[0],
+                names[1],
+                weapon.map_or(String::new(), |w| format!(" · {}", weapon_name(w)))
             )),
             FeedLine::Seizure { pilot, active, .. } => feed.push_str(&format!(
                 "{} {}\n",
@@ -1283,7 +1292,7 @@ pub fn update_hud(
             }
         }
     }
-    set(HudText::Feed, feed, None);
+    set(HudText::Feed, feed.trim_end().to_string(), None);
 
     // --- Alerts. ---
     let drawn = core.own_view().copied();
@@ -1616,6 +1625,8 @@ pub fn update_hud(
             ));
         }
     }
+    // (The objective's ◆ says it.)
+    dock_at = dock_at.filter(|(p, _)| goal.marked.is_none_or(|m| m.distance(*p) > SAME_SPOT));
     // Which way the suit drifts: ahead of the camera, or behind it (then the way it comes from).
     // On a body, over it; flying, relative to a landmark near enough to matter.
     let landmarks: Vec<(u8, bc_sim::bodies::BodyPose, f32, Vec3)> = bodies
@@ -1653,6 +1664,7 @@ pub fn update_hud(
         .hint
         .filter(|_| grip && feet.footing == Footing::Free && own_now.is_some())
         .map(|h| (h.point, "( _ )".to_string(), if h.catch { GREEN } else { AMBER }));
+    let clear = cam.logical_viewport_rect().map(|r| clear_view(r, chase.in_cockpit()));
     for (mut node, mut text, mut color, mut vis, grab, is_bore, is_velocity, is_ring, landmark, hide) in
         &mut markers
     {
@@ -1665,10 +1677,16 @@ pub fn update_hud(
         } else if is_ring {
             ring.clone()
         } else if let Some(&LandmarkMarker(k)) = landmark {
-            // Named while it's near, but not while standing on it.
+            // Named while it's near, but not while standing on it; of two about one middle (the hub and
+            // its spokes), the nearer.
+            let hid = |l: &(u8, bc_sim::bodies::BodyPose, f32, Vec3)| {
+                landmarks
+                    .iter()
+                    .any(|o| o.0 != l.0 && o.1.pos.distance(l.1.pos) < SAME_SPOT && (o.2, o.0) < (l.2, l.0))
+            };
             landmarks
                 .iter()
-                .find(|l| l.0 == k && l.2 < LANDMARK_NEAR && feet.body != Body::Landmark(k))
+                .find(|l| l.0 == k && l.2 < LANDMARK_NEAR && feet.body != Body::Landmark(k) && !hid(l))
                 .zip(drawn)
                 .map(|(l, v)| {
                     let rate = range_rate(v.flight_vel - l.1.point_vel(v.pos), l.3);
@@ -1691,7 +1709,8 @@ pub fn update_hud(
             dock_at.clone().map(|(p, s)| (p, s, AMBER))
         };
         match what.map(|(p, s, c)| (cam.world_to_viewport(cam_tf, p), s, c)) {
-            Some((Ok(p), s, c)) => {
+            // (Behind the dash, from the seat, it isn't in view.)
+            Some((Ok(p), s, c)) if clear.is_none_or(|r| r.contains(p)) => {
                 // Symbols are centred on their point (their `UiTransform`); labels start just left
                 // of theirs.
                 let (dx, dy) = if centred { (0.0, 0.0) } else { (-20.0, -8.0) };
@@ -2194,11 +2213,16 @@ pub fn update_caution(
     chase: Res<Chase>,
     mut at: Query<&mut Node, With<CautionAt>>,
 ) {
-    // Between the sight and the dash; from outside, between it and the weapons.
-    let top = Val::Percent(if chase.in_cockpit() { 69.0 } else { 75.5 });
+    // Between the sight and the dash, standing on it, clear of what's written by the arcs' feet; from
+    // outside, between the sight and the weapons.
+    let (top, bottom) = if chase.in_cockpit() {
+        (Val::Auto, Val::Percent((1.0 - DASH_TOP) * 100.0 + 1.5))
+    } else {
+        (Val::Percent(75.5), Val::Auto)
+    };
     for mut n in &mut at {
-        if n.top != top {
-            n.top = top;
+        if (n.top, n.bottom) != (top, bottom) {
+            (n.top, n.bottom) = (top, bottom);
         }
     }
     let (text, color) = alert
